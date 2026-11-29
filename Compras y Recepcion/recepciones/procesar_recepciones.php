@@ -252,6 +252,9 @@ try {
 
             // 1. Validaciones de Cabecera Física
             $proveedorId = null;
+            $numeroOrdenRef = null;
+            $nuevoEstadoOrden = null;
+
             if ($ordenId !== null && $ordenId > 0) {
                 $stmtOrd = $pdo->prepare("
                     SELECT id, proveedor_id, estado, numero_orden
@@ -269,6 +272,7 @@ try {
                     throw new Exception("La orden {$orden['numero_orden']} tiene estado '{$orden['estado']}' y no admite recepciones.");
                 }
                 $proveedorId = $orden['proveedor_id'];
+                $numeroOrdenRef = (string) $orden['numero_orden'];
             } else {
                 $ordenId = null;
                 if (empty($proveedorIdInput)) {
@@ -308,6 +312,7 @@ try {
             // Si es al CONTADO, validar método de pago (bóveda/banco externo, nunca caja POS)
             $metodoContadoRow = null;
             $cuentaContadoRow = null;
+            $tarjetaContado = null;
             $refContado = '';
 
             if ($condicionPago === 'CONTADO') {
@@ -324,7 +329,6 @@ try {
                     throw new Exception("El método de pago seleccionado para la compra al contado no es válido.");
                 }
 
-                $tarjetaContado = null;
                 $codMetContado = strtoupper((string) $metodoContadoRow['codigo']);
                 if (!in_array($codMetContado, ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'CHEQUE'], true)) {
                     throw new Exception("El método '{$codMetContado}' no está permitido para pagar recepciones al contado.");
@@ -544,6 +548,7 @@ try {
 
                 $lineasValidas[] = [
                     'producto_maestro_id' => $prodId,
+                    'producto_nombre' => $prodNombre,
                     'requiere_lote' => $requiereLote,
                     'numero_lote' => $lote,
                     'fecha_vencimiento' => $venc,
@@ -571,8 +576,10 @@ try {
             }
 
             $montoTotalFactura = 0.00;
+            $totalUnidadesRecibidas = 0;
             foreach ($lineasValidas as $lv) {
                 $montoTotalFactura += ($lv['cantidad_recibida_buena'] * $lv['costo_unitario_facturado']);
+                $totalUnidadesRecibidas += $lv['cantidad_recibida_buena'];
             }
             $montoTotalFactura = round($montoTotalFactura, 2);
 
@@ -703,6 +710,8 @@ try {
                 WHERE orden_compra_id = ? AND producto_maestro_id = ?
             ");
 
+            $lotesAuditoria = [];
+
             foreach ($lineasValidas as $l) {
                 $stmtInsDet->execute([
                     $recepcionId,
@@ -713,9 +722,6 @@ try {
                     $l['costo_unitario_facturado'],
                     $ordenId
                 ]);
-
-
-
 
                 if (!$l['requiere_lote']) {
                     // Producto sin control de lote (ej. Funda de Hielo): usa lote comodín 0
@@ -770,6 +776,16 @@ try {
                         $l['producto_maestro_id']
                     ]);
                 }
+
+                $lotesAuditoria[] = [
+                    'producto_maestro_id' => $l['producto_maestro_id'],
+                    'producto' => $l['producto_nombre'],
+                    'lote_id' => $loteId,
+                    'numero_lote' => $l['numero_lote'],
+                    'fecha_vencimiento' => $l['fecha_vencimiento'],
+                    'cantidad' => $l['cantidad_recibida_buena'],
+                    'costo_unitario' => $l['costo_unitario_facturado']
+                ];
             }
 
             // 2. Si proviene de Orden de Compra, actualizar el estado de la cabecera de la orden
@@ -889,7 +905,6 @@ try {
                     VALUES (?, ?)
                 ")->execute([$egresoId, $detallePagoId]);
 
-                // 4E. Subtipo bancario + movimiento trigger-safe si fue TRANSFERENCIA o CHEQUE
                 // 4E. Subtipo bancario / tarjeta + movimiento trigger-safe si fue TRANSFERENCIA o CHEQUE
                 $codMetContado = strtoupper((string) $metodoContadoRow['codigo']);
                 if (in_array($codMetContado, ['TRANSFERENCIA', 'CHEQUE'], true) && $cuentaContadoRow) {
@@ -954,6 +969,7 @@ try {
                                 $tarjetaContado['numero_autorizacion']
                             ]);
                 }
+
                 if (function_exists('registrarAuditoria')) {
                     registrarAuditoria(
                         $pdo,
@@ -976,6 +992,38 @@ try {
                         ]
                     );
                 }
+            }
+
+            // 5. Auditoría Forense JSONB de la Recepción Física (aplica tanto a CONTADO como a CREDITO)
+            if (function_exists('registrarAuditoria')) {
+                registrarAuditoria(
+                    $pdo,
+                    $usuarioId,
+                    null,
+                    'COMPRAS_REGISTRAR_RECEPCION',
+                    'compras.recepciones_compra',
+                    null,
+                    [
+                        'recepcion_id' => $recepcionId,
+                        'orden_compra_id' => $ordenId,
+                        'numero_orden' => $numeroOrdenRef,
+                        'estado_orden_actualizado' => $nuevoEstadoOrden,
+                        'proveedor_id' => $proveedorId,
+                        'proveedor' => $proveedorNombre,
+                        'almacen_id' => $almacenId,
+                        'almacen_nombre' => $almacenNombre,
+                        'numero_factura_proveedor' => $numFactura,
+                        'ncf_proveedor' => $ncfProveedor,
+                        'condicion_pago' => $condicionPago,
+                        'monto_total_factura' => $montoTotalFactura,
+                        'cxp_id' => $cxpId,
+                        'movimiento_kardex_id' => $movimientoId,
+                        'comprobante_egreso' => $numComprobanteContado,
+                        'total_lineas' => count($lotesAuditoria),
+                        'total_unidades' => $totalUnidadesRecibidas,
+                        'lotes' => $lotesAuditoria
+                    ]
+                );
             }
 
             $pdo->commit();

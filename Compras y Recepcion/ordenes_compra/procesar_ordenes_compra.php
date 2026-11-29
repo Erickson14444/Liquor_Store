@@ -7,16 +7,20 @@
  * ============================================================================
  */
 
+ini_set('display_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../../config/conexion.php';
+if (file_exists(__DIR__ . '/../../config/auditoria_helper.php')) {
+    require_once __DIR__ . '/../../config/auditoria_helper.php';
+}
 
 if (empty($_SESSION['usuario']['usuario_id'])) {
     echo json_encode([
         'ok' => false,
         'status' => 'error',
         'mensaje' => 'Sesión expirada o no iniciada.'
-    ]);
+    ], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -24,7 +28,7 @@ if (empty($_SESSION['usuario']['usuario_id'])) {
 $rawInput = file_get_contents('php://input');
 $jsonBody = !empty($rawInput) ? json_decode($rawInput, true) : null;
 $datos = is_array($jsonBody) ? array_merge($_GET, $jsonBody) : array_merge($_GET, $_POST);
-$accion = trim((string)($datos['accion'] ?? $_REQUEST['accion'] ?? ''));
+$accion = trim((string) ($datos['accion'] ?? $_REQUEST['accion'] ?? ''));
 
 try {
     switch ($accion) {
@@ -45,37 +49,37 @@ try {
 
             $maxSecuencia = 0;
             foreach ($ordenesHoy as $num) {
-                $partes = explode('-', (string)$num);
-                $sec = (int)end($partes);
+                $partes = explode('-', (string) $num);
+                $sec = (int) end($partes);
                 if ($sec > $maxSecuencia) {
                     $maxSecuencia = $sec;
                 }
             }
 
             $siguienteSecuencia = $maxSecuencia + 1;
-            $numeroSugerido = $prefix . str_pad((string)$siguienteSecuencia, 4, '0', STR_PAD_LEFT);
+            $numeroSugerido = $prefix . str_pad((string) $siguienteSecuencia, 4, '0', STR_PAD_LEFT);
 
             // Doble comprobación de seguridad
             $checkStmt = $pdo->prepare("SELECT 1 FROM compras.ordenes_compra WHERE numero_orden = ?");
             $checkStmt->execute([$numeroSugerido]);
             while ($checkStmt->fetch()) {
                 $siguienteSecuencia++;
-                $numeroSugerido = $prefix . str_pad((string)$siguienteSecuencia, 4, '0', STR_PAD_LEFT);
+                $numeroSugerido = $prefix . str_pad((string) $siguienteSecuencia, 4, '0', STR_PAD_LEFT);
                 $checkStmt->execute([$numeroSugerido]);
             }
 
             echo json_encode([
                 'ok' => true,
                 'numero_orden' => $numeroSugerido
-            ]);
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         // ====================================================================
         // 1.1. Buscar productos en catálogo (escalable para miles de SKUs)
         // ====================================================================
         case 'buscar_productos':
-            $q = trim((string)($_GET['q'] ?? ''));
-            $limit = max(1, min(50, (int)($_GET['limit'] ?? 20)));
+            $q = trim((string) ($_GET['q'] ?? ''));
+            $limit = max(1, min(50, (int) ($_GET['limit'] ?? 20)));
 
             $params = [];
             $where = "WHERE pm.id > 0";
@@ -120,21 +124,21 @@ try {
             ";
             $stmtCount = $pdo->prepare($countQuery);
             $stmtCount->execute($params);
-            $totalCoincidencias = (int)$stmtCount->fetchColumn();
+            $totalCoincidencias = (int) $stmtCount->fetchColumn();
 
             echo json_encode([
                 'ok' => true,
                 'productos' => $items,
                 'total_mostrados' => count($items),
                 'total_coincidencias' => $totalCoincidencias
-            ]);
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         // ====================================================================
         // 2. Obtener detalle de orden de compra y seguimiento
         // ====================================================================
         case 'obtener_detalle':
-            $ordenId = (int)($_GET['orden_id'] ?? 0);
+            $ordenId = (int) ($_GET['orden_id'] ?? 0);
             if ($ordenId <= 0) {
                 throw new Exception("ID de orden de compra inválido.");
             }
@@ -233,7 +237,7 @@ try {
                 'orden' => $orden,
                 'detalles' => $lineas,
                 'recepciones' => $recepciones
-            ]);
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         // ====================================================================
@@ -247,10 +251,10 @@ try {
             // Captura de datos
             $input = is_array($jsonBody) ? $jsonBody : $_POST;
 
-            $proveedor_id   = trim($input['proveedor_id'] ?? '');
-            $numero_orden   = trim($input['numero_orden'] ?? '');
-            $fecha_esperada = trim($input['fecha_esperada'] ?? '');
-            $detalles       = $input['detalles'] ?? [];
+            $proveedor_id = trim((string) ($input['proveedor_id'] ?? ''));
+            $numero_orden = trim((string) ($input['numero_orden'] ?? ''));
+            $fecha_esperada = trim((string) ($input['fecha_esperada'] ?? ''));
+            $detalles = $input['detalles'] ?? [];
 
             if (is_string($detalles)) {
                 $detalles = json_decode($detalles, true) ?: [];
@@ -261,12 +265,20 @@ try {
                 throw new Exception("Debe seleccionar un proveedor válido.");
             }
 
-            // Verificar existencia del proveedor
-            $stmtPrvCheck = $pdo->prepare("SELECT persona_id FROM identidad.proveedores WHERE persona_id = ?");
+            // Verificar existencia del proveedor y obtener razón social para auditoría
+            $stmtPrvCheck = $pdo->prepare("
+                SELECT pr.persona_id, p.nombre_razon_social
+                FROM identidad.proveedores pr
+                JOIN identidad.personas p ON p.persona_id = pr.persona_id
+                WHERE pr.persona_id = ?
+                LIMIT 1
+            ");
             $stmtPrvCheck->execute([$proveedor_id]);
-            if (!$stmtPrvCheck->fetch()) {
+            $provRow = $stmtPrvCheck->fetch(PDO::FETCH_ASSOC);
+            if (!$provRow) {
                 throw new Exception("El proveedor seleccionado no existe en el sistema.");
             }
+            $proveedorNombre = (string) ($provRow['nombre_razon_social'] ?? 'Proveedor');
 
             if (empty($numero_orden)) {
                 throw new Exception("El número de orden es obligatorio.");
@@ -297,14 +309,15 @@ try {
             }
 
             $productosVistos = [];
-            $montoTotalEstimado = 0;
+            $montoTotalEstimado = 0.00;
+            $totalUnidadesOrdenadas = 0;
             $lineasValidadas = [];
 
             foreach ($detalles as $idx => $fila) {
                 $numFila = $idx + 1;
-                $prodId = (int)($fila['producto_maestro_id'] ?? 0);
-                $cant   = (int)($fila['cantidad_ordenada'] ?? 0);
-                $costo  = (float)($fila['costo_pactado_unitario'] ?? 0);
+                $prodId = (int) ($fila['producto_maestro_id'] ?? 0);
+                $cant = (int) ($fila['cantidad_ordenada'] ?? 0);
+                $costo = (float) ($fila['costo_pactado_unitario'] ?? 0);
 
                 if ($prodId <= 0) {
                     throw new Exception("Fila {$numFila}: Debe seleccionar un producto maestro válido.");
@@ -326,10 +339,11 @@ try {
 
                 $subtotal = round($cant * $costo, 2);
                 $montoTotalEstimado += $subtotal;
+                $totalUnidadesOrdenadas += $cant;
 
                 $lineasValidadas[] = [
-                    'producto_maestro_id'    => $prodId,
-                    'cantidad_ordenada'      => $cant,
+                    'producto_maestro_id' => $prodId,
+                    'cantidad_ordenada' => $cant,
                     'costo_pactado_unitario' => round($costo, 2)
                 ];
             }
@@ -363,7 +377,7 @@ try {
                 $montoTotalEstimado,
                 $fechaEsperadaValida
             ]);
-            $ordenId = (int)$stmtInsCab->fetchColumn();
+            $ordenId = (int) $stmtInsCab->fetchColumn();
 
             $stmtInsDet = $pdo->prepare("
                 INSERT INTO compras.orden_compra_detalles (
@@ -384,6 +398,29 @@ try {
                 ]);
             }
 
+            if (function_exists('registrarAuditoria')) {
+                registrarAuditoria(
+                    $pdo,
+                    $usuarioId,
+                    null,
+                    'COMPRAS_CREAR_ORDEN',
+                    'compras.ordenes_compra',
+                    null,
+                    [
+                        'orden_id' => $ordenId,
+                        'numero_orden' => $numero_orden,
+                        'proveedor_id' => $proveedor_id,
+                        'proveedor' => $proveedorNombre,
+                        'estado' => 'PENDIENTE',
+                        'fecha_esperada' => $fechaEsperadaValida,
+                        'monto_total_estimado' => $montoTotalEstimado,
+                        'total_lineas' => count($lineasValidadas),
+                        'total_unidades' => $totalUnidadesOrdenadas,
+                        'detalles' => $lineasValidadas
+                    ]
+                );
+            }
+
             $pdo->commit();
 
             // Intento de envío de correo al proveedor (en archivo modular separado)
@@ -401,7 +438,7 @@ try {
                 'orden_id' => $ordenId,
                 'numero_orden' => $numero_orden,
                 'correo' => $resCorreo
-            ]);
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         // ====================================================================
@@ -412,29 +449,64 @@ try {
                 throw new Exception("No cuenta con permisos autorizados para cancelar órdenes.");
             }
 
-            $ordenId = (int)($datos['orden_id'] ?? $_POST['orden_id'] ?? 0);
+            $ordenId = (int) ($datos['orden_id'] ?? $_POST['orden_id'] ?? 0);
             if ($ordenId <= 0) {
                 throw new Exception("ID de orden inválido.");
             }
 
-            $stmtVerif = $pdo->prepare("SELECT estado FROM compras.ordenes_compra WHERE id = ?");
-            $stmtVerif->execute([$ordenId]);
-            $estadoActual = $stmtVerif->fetchColumn();
+            $usuarioId = $_SESSION['usuario']['usuario_id'];
 
-            if (!$estadoActual) {
+            $pdo->beginTransaction();
+
+            $stmtVerif = $pdo->prepare("
+                SELECT oc.id, oc.numero_orden, oc.estado, oc.monto_total_estimado,
+                       p.nombre_razon_social AS proveedor_nombre
+                FROM compras.ordenes_compra oc
+                JOIN identidad.personas p ON p.persona_id = oc.proveedor_id
+                WHERE oc.id = ?
+                FOR UPDATE OF oc
+            ");
+            $stmtVerif->execute([$ordenId]);
+            $ordActual = $stmtVerif->fetch(PDO::FETCH_ASSOC);
+
+            if (!$ordActual) {
                 throw new Exception("La orden de compra no existe.");
             }
-            if ($estadoActual !== 'PENDIENTE') {
+            if ($ordActual['estado'] !== 'PENDIENTE') {
                 throw new Exception("Solo se pueden cancelar órdenes que estén en estado 'PENDIENTE' sin recepciones iniciadas.");
             }
 
             $stmtCancel = $pdo->prepare("UPDATE compras.ordenes_compra SET estado = 'CANCELADA' WHERE id = ?");
             $stmtCancel->execute([$ordenId]);
 
+            if (function_exists('registrarAuditoria')) {
+                registrarAuditoria(
+                    $pdo,
+                    $usuarioId,
+                    null,
+                    'COMPRAS_CANCELAR_ORDEN',
+                    'compras.ordenes_compra',
+                    [
+                        'orden_id' => $ordenId,
+                        'numero_orden' => $ordActual['numero_orden'],
+                        'estado' => $ordActual['estado'],
+                        'monto_total_estimado' => (float) $ordActual['monto_total_estimado']
+                    ],
+                    [
+                        'orden_id' => $ordenId,
+                        'numero_orden' => $ordActual['numero_orden'],
+                        'proveedor' => $ordActual['proveedor_nombre'],
+                        'estado' => 'CANCELADA'
+                    ]
+                );
+            }
+
+            $pdo->commit();
+
             echo json_encode([
                 'ok' => true,
-                'mensaje' => "La orden de compra #{$ordenId} ha sido cancelada."
-            ]);
+                'mensaje' => "La orden de compra {$ordActual['numero_orden']} ha sido cancelada."
+            ], JSON_UNESCAPED_UNICODE);
             break;
 
         // ====================================================================
@@ -445,7 +517,7 @@ try {
                 throw new Exception("No cuenta con permisos autorizados para enviar correos de órdenes.");
             }
 
-            $ordenId = (int)($datos['orden_id'] ?? $_GET['orden_id'] ?? 0);
+            $ordenId = (int) ($datos['orden_id'] ?? $_GET['orden_id'] ?? 0);
             if ($ordenId <= 0) {
                 throw new Exception("ID de orden no válido.");
             }
@@ -453,7 +525,7 @@ try {
             require_once __DIR__ . '/correo/enviar_correo_orden.php';
             $resCorreo = enviarCorreoOrdenAlProveedor($pdo, $ordenId);
 
-            echo json_encode($resCorreo);
+            echo json_encode($resCorreo, JSON_UNESCAPED_UNICODE);
             break;
 
         default:
@@ -464,11 +536,17 @@ try {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+
+    $mensaje = 'No se pudo completar la operación en Órdenes de Compra. Verifica los datos e intenta nuevamente.';
+    if ($e->getCode() === '23505') {
+        $mensaje = 'Ya existe una orden de compra con ese número o un producto repetido en la orden.';
+    }
+
     echo json_encode([
         'ok' => false,
         'status' => 'error',
-        'mensaje' => 'Error de Base de Datos PostgreSQL: ' . $e->getMessage()
-    ]);
+        'mensaje' => $mensaje
+    ], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
@@ -477,5 +555,5 @@ try {
         'ok' => false,
         'status' => 'error',
         'mensaje' => $e->getMessage()
-    ]);
+    ], JSON_UNESCAPED_UNICODE);
 }
