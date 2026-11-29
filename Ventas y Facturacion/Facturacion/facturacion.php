@@ -1457,9 +1457,27 @@ foreach ($secuenciasFiscales as $sec) {
       <form id="formPedidoDelivery" onsubmit="confirmarPedidoDeliveryModal(event)">
         <div class="modal-body">
           <div class="form-group">
-            <label for="selectZonaDelivery" class="form-label">ZONA DE ENTREGA (SUMA TARIFA A LA FACTURA) *:</label>
-            <select id="selectZonaDelivery" class="form-control" required
-              onchange="cargarRepartidoresZonaTripleFiltro()">
+            <label for="inputBuscarZonaDelivery" class="form-label">ZONA DE ENTREGA (SUMA TARIFA A LA FACTURA) *:</label>
+            <input type="text" id="inputBuscarZonaDelivery" class="form-control" autocomplete="off"
+              placeholder="🔍 Buscar zona por nombre o tarifa..."
+              oninput="filtrarListaZonasDelivery()"
+              style="margin-bottom: 8px;" />
+            <div id="listaZonasDeliveryModal"
+              style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px; max-height: 155px; overflow-y: auto; padding: 6px; border: 1px solid #e6ddd0; border-radius: 8px; background: #fcfaf7;">
+              <?php foreach ($zonasDelivery as $z): ?>
+                <button type="button" class="pos-zona-pick-btn"
+                  data-zona-id="<?= (int) $z['id'] ?>"
+                  data-zona-buscar="<?= htmlspecialchars(mb_strtolower($z['nombre'] . ' ' . $z['tarifa_envio'], 'UTF-8')) ?>"
+                  onclick="seleccionarZonaDeliveryRapida(<?= (int) $z['id'] ?>)"
+                  style="text-align: left; padding: 8px 10px; border: 1px solid #e2d8c8; border-radius: 7px; background: #fff; cursor: pointer; transition: all 0.12s; display: flex; flex-direction: column; gap: 2px;">
+                  <span style="font-weight: 700; font-size: 0.83rem; color: #2c2017;"><?= htmlspecialchars($z['nombre']) ?></span>
+                  <span style="font-size: 0.74rem; color: #7a6b5d;">
+                    RD$ <?= number_format((float) $z['tarifa_envio'], 2) ?> • ~<?= (int) $z['tiempo_promedio_min'] ?> min
+                  </span>
+                </button>
+              <?php endforeach; ?>
+            </div>
+            <select id="selectZonaDelivery" style="display: none;" onchange="cargarRepartidoresZonaTripleFiltro()">
               <option value="" data-nombre="" data-tarifa="0">-- Seleccione la Zona --</option>
               <?php foreach ($zonasDelivery as $z): ?>
                 <option value="<?= (int) $z['id'] ?>" data-nombre="<?= htmlspecialchars($z['nombre']) ?>"

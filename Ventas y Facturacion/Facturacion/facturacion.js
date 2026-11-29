@@ -806,19 +806,53 @@ function quitarCuponPos() {
 function abrirModalPedidoDelivery() {
   const selZona = document.getElementById('selectZonaDelivery');
   const inpDir = document.getElementById('inputDireccionDelivery');
+  const inpBuscarZona = document.getElementById('inputBuscarZonaDelivery');
+  if (inpBuscarZona) {
+    inpBuscarZona.value = '';
+    filtrarListaZonasDelivery();
+  }
+
   if (pedidoDeliveryConfig.activo) {
     selZona.value = String(pedidoDeliveryConfig.zona_id || '');
     inpDir.value = pedidoDeliveryConfig.direccion_destino || '';
+    resaltarZonaDeliveryActiva(selZona.value);
     cargarRepartidoresZonaTripleFiltro(pedidoDeliveryConfig.repartidor_id);
   } else {
     selZona.value = '';
     inpDir.value = '';
+    resaltarZonaDeliveryActiva('');
     document.getElementById('inputRepartidorSeleccionado').value = '';
     document.getElementById('listaRepartidoresZonaModal').innerHTML =
       '<div class="pos-rep-empty-msg">Selecciona una zona arriba para evaluar repartidores en turno y con capacidad libre.</div>';
     document.getElementById('badgeCountRepZona').textContent = 'Seleccione una zona';
   }
   abrirModal('modalPedidoDelivery');
+}
+
+function filtrarListaZonasDelivery() {
+  const q = (document.getElementById('inputBuscarZonaDelivery')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#listaZonasDeliveryModal .pos-zona-pick-btn').forEach((btn) => {
+    const txt = btn.getAttribute('data-zona-buscar') || '';
+    btn.style.display = (!q || txt.includes(q)) ? 'flex' : 'none';
+  });
+}
+
+function resaltarZonaDeliveryActiva(zonaId) {
+  const zStr = String(zonaId || '');
+  document.querySelectorAll('#listaZonasDeliveryModal .pos-zona-pick-btn').forEach((btn) => {
+    const esAct = zStr !== '' && btn.getAttribute('data-zona-id') === zStr;
+    btn.style.borderColor = esAct ? '#c48a3a' : '#e2d8c8';
+    btn.style.background = esAct ? '#fdf5e6' : '#fff';
+    btn.style.boxShadow = esAct ? '0 0 0 2px rgba(196,138,58,0.22)' : 'none';
+  });
+}
+
+function seleccionarZonaDeliveryRapida(zonaId) {
+  const selZona = document.getElementById('selectZonaDelivery');
+  if (!selZona) return;
+  selZona.value = String(zonaId);
+  resaltarZonaDeliveryActiva(zonaId);
+  cargarRepartidoresZonaTripleFiltro();
 }
 
 async function cargarRepartidoresZonaTripleFiltro(preseleccionadoId = '') {
