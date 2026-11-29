@@ -302,9 +302,6 @@ $badgesEstado = [
                 </div>
 
                 <div style="display: flex; gap: 10px; align-items: center;">
-                    <a href="../recepciones/recepciones.php" class="btn btn-secondary" style="text-decoration: none;">
-                        🏷️ Ir a Recepciones
-                    </a>
                     <?php if ($puedeCrear): ?>
                         <button type="button" class="btn btn-gold" onclick="abrirModalNuevaOrden()">
                             + Nueva Orden de Compra

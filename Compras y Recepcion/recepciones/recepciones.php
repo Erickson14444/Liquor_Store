@@ -385,10 +385,6 @@ if ($pdo) {
                                 style="background: #a66e2e; color: #fff; border-radius: 12px; padding: 1px 7px; font-size: 0.72rem; font-weight: 700;"><?= count($ordenesPendientes) ?></span>
                         <?php endif; ?>
                     </button>
-                    <a href="../ordenes_compra/ordenes_compra.php" class="btn btn-secondary btn-sm"
-                        style="height: 36px; padding: 0 14px; background: #fff; border: 1px solid var(--border-light); text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
-                        📥 Ver Órdenes de Compra
-                    </a>
                 </div>
             </div>
 
@@ -446,7 +442,7 @@ if ($pdo) {
                 <div style="display: flex; gap: 12px; align-items: center;">
                     <div style="flex: 1;">
                         <input type="text" id="inputBuscarTablaRecepciones" class="form-control"
-                            placeholder="🔍 Buscar en historial por N° recepción, factura física, NCF, proveedor..."
+                            placeholder="🔍 Buscar en historial por factura física, NCF, proveedor u orden..."
                             oninput="filtrarTablaRecepciones()" style="height: 38px; width: 500px; max-width: 100%;" />
                     </div>
                 </div>
@@ -466,7 +462,6 @@ if ($pdo) {
                     <table class="data-table" id="tablaHistorialRecepciones">
                         <thead>
                             <tr>
-                                <th># Recepción</th>
                                 <th>N° Factura Física</th>
                                 <th>NCF DGII</th>
                                 <th>Proveedor</th>
@@ -481,17 +476,14 @@ if ($pdo) {
                         <tbody>
                             <?php if (empty($historialRecepciones)): ?>
                                 <tr>
-                                    <td colspan="10" class="text-center" style="padding: 24px; color: var(--text-muted);">
+                                    <td colspan="9" class="text-center" style="padding: 24px; color: var(--text-muted);">
                                         No se han registrado recepciones físicas de mercancía en el sistema aún.
                                     </td>
                                 </tr>
                             <?php else: ?>
                                 <?php foreach ($historialRecepciones as $hr): ?>
                                     <tr
-                                        data-texto="<?= strtolower(htmlspecialchars($hr['id'] . ' ' . $hr['numero_factura_proveedor'] . ' ' . ($hr['ncf_proveedor'] ?? '') . ' ' . $hr['proveedor_nombre'] . ' ' . ($hr['numero_orden'] ?? ''))) ?>">
-                                        <td style="font-weight: 700; font-family: var(--font-mono); color: var(--accent-gold);">
-                                            #<?= (int) $hr['id'] ?>
-                                        </td>
+                                        data-texto="<?= strtolower(htmlspecialchars($hr['numero_factura_proveedor'] . ' ' . ($hr['ncf_proveedor'] ?? '') . ' ' . $hr['proveedor_nombre'] . ' ' . ($hr['numero_orden'] ?? ''))) ?>">
                                         <td style="font-weight: 600;">
                                             <?= htmlspecialchars($hr['numero_factura_proveedor']) ?>
                                         </td>
@@ -1009,7 +1001,7 @@ if ($pdo) {
                 <button type="button" class="modal-close" onclick="cerrarModalRecepcion()">&times;</button>
             </div>
 
-            <div class="modal-body" style="max-height: calc(85vh - 120px); overflow-y: auto;" id="cuerpoVerRecepcion">
+            <div class="modal-body" style="display: block; max-height: 76vh; overflow-y: auto; padding: 14px 18px;" id="cuerpoVerRecepcion">
                 <!-- Se llena dinámicamente vía fetch -->
             </div>
 

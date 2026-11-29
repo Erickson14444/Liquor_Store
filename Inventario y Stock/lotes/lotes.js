@@ -131,11 +131,8 @@ function renderizarConsultaLotes() {
 
     return `
       <tr class="fila-lote-click" onclick="verDetalleLote(${Number(lt.id)})">
-        <td>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <span style="font-size: 0.72rem; font-weight: 700; color: #8a7b70; background: #f3ece2; padding: 2px 6px; border-radius: 4px;">#${index + 1}</span>
-            <span class="code-inline" style="font-weight: 700; color: #a66e2e;">${escapeHtml(lt.numero_lote)}</span>
-          </div>
+        <td style="white-space: nowrap;">
+          <span class="code-inline" style="font-weight: 700; color: #a66e2e;">${escapeHtml(lt.numero_lote)}</span>
         </td>
         <td>
           <div style="font-weight: 700; color: #211813;">${escapeHtml(lt.producto_nombre)}</div>

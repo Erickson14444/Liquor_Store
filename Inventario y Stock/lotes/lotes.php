@@ -112,13 +112,27 @@ if ($pdo) {
       background: #fff;
       border: 1px solid #eadecd;
       border-radius: 10px;
-      padding: 12px 16px;
+      padding: 10px 14px;
       margin-bottom: 16px;
       display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
+      flex-wrap: nowrap;
+      gap: 8px;
       align-items: center;
-      justify-content: space-between;
+    }
+    .fefo-toolbar .search-box {
+      flex: 1 1 180px;
+      min-width: 160px;
+    }
+    .fefo-toolbar .form-control {
+      height: 36px;
+      font-size: 0.82rem;
+      padding: 0 26px 0 9px;
+      flex-shrink: 0;
+    }
+    @media (max-width: 1100px) {
+      .fefo-toolbar {
+        flex-wrap: wrap;
+      }
     }
     .fefo-progress-wrap {
       width: 110px;
@@ -181,11 +195,6 @@ if ($pdo) {
           <h1 class="page-title">Consulta de Lotes y Vencimientos</h1>
           <p class="page-subtitle">Monitoreo dinámico en tiempo real de existencias por lote, semáforo de caducidad y prioridad de salida (Solo Consulta)</p>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="badge" style="background: #fdf3e2; color: #794a15; border: 1px solid #e4c99b; padding: 7px 12px; font-weight: 700; font-size: 0.78rem;">
-            🔒 Modo Consulta Auditoría FEFO
-          </span>
-        </div>
       </div>
 
       <!-- TARJETAS DINÁMICAS DE INDICADORES FEFO (CLICKEABLES PARA FILTRAR) -->
@@ -229,48 +238,48 @@ if ($pdo) {
 
       <!-- BARRA DE FILTROS DINÁMICOS -->
       <div class="fefo-toolbar">
-        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; flex: 1;">
-          <div class="search-box" style="min-width: 260px; flex: 1;">
-            <span class="search-icon">🔍</span>
-            <input
-              type="text"
-              id="buscadorLotes"
-              placeholder="Buscar lote, SKU, producto, marca o bodega..."
-              oninput="renderizarConsultaLotes()"
-            />
-          </div>
-
-          <select id="filtroCategoria" class="form-control" style="width: 175px; height: 38px;" onchange="renderizarConsultaLotes()">
-            <option value="">📁 Todas las Categorías</option>
-            <?php foreach ($categorias as $cat): ?>
-              <option value="<?= htmlspecialchars($cat['nombre']) ?>"><?= htmlspecialchars($cat['nombre']) ?></option>
-            <?php endforeach; ?>
-          </select>
-
-          <select id="filtroMarca" class="form-control" style="width: 165px; height: 38px;" onchange="renderizarConsultaLotes()">
-            <option value="">🏷️ Todas las Marcas</option>
-            <?php foreach ($marcas as $mar): ?>
-              <option value="<?= htmlspecialchars($mar['nombre']) ?>"><?= htmlspecialchars($mar['nombre']) ?></option>
-            <?php endforeach; ?>
-          </select>
-
-          <select id="filtroStock" class="form-control" style="width: 170px; height: 38px;" onchange="renderizarConsultaLotes()">
-            <option value="TODOS">📊 Con y Sin Existencia</option>
-            <option value="CON_STOCK">✅ Solo con Stock (&gt; 0)</option>
-            <option value="AGOTADOS">⚪ Solo Agotados (0 uds)</option>
-          </select>
-
-          <select id="ordenLotes" class="form-control" style="width: 215px; height: 38px;" onchange="renderizarConsultaLotes()">
-            <option value="FEFO_ASC">⏳ Prioridad FEFO (Vencen primero)</option>
-            <option value="FEFO_DESC">📅 Vencimiento más lejano</option>
-            <option value="STOCK_DESC">📦 Mayor existencia primero</option>
-            <option value="STOCK_ASC">📉 Menor existencia primero</option>
-            <option value="SKU_ASC">🔤 Producto / SKU (A - Z)</option>
-          </select>
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input
+            type="text"
+            id="buscadorLotes"
+            placeholder="Buscar lote, SKU, producto, marca o bodega..."
+            oninput="renderizarConsultaLotes()"
+          />
         </div>
 
-        <button type="button" class="btn btn-sm btn-outline" onclick="limpiarFiltrosLotes()" style="height: 38px;">
-          🔄 Restablecer
+        <select id="filtroCategoria" class="form-control" style="width: 145px;" onchange="renderizarConsultaLotes()">
+          <option value="">📁 Categorías</option>
+          <?php foreach ($categorias as $cat): ?>
+            <option value="<?= htmlspecialchars($cat['nombre']) ?>"><?= htmlspecialchars($cat['nombre']) ?></option>
+          <?php endforeach; ?>
+        </select>
+
+        <select id="filtroMarca" class="form-control" style="width: 130px;" onchange="renderizarConsultaLotes()">
+          <option value="">🏷️ Marcas</option>
+          <?php foreach ($marcas as $mar): ?>
+            <option value="<?= htmlspecialchars($mar['nombre']) ?>"><?= htmlspecialchars($mar['nombre']) ?></option>
+          <?php endforeach; ?>
+        </select>
+
+        <select id="filtroStock" class="form-control" style="width: 145px;" onchange="renderizarConsultaLotes()">
+          <option value="TODOS">📊 Existencia</option>
+          <option value="CON_STOCK">✅ Con Stock (&gt; 0)</option>
+          <option value="AGOTADOS">⚪ Agotados (0 uds)</option>
+        </select>
+
+        <select id="ordenLotes" class="form-control" style="width: 175px;" onchange="renderizarConsultaLotes()">
+          <option value="FEFO_ASC">⏳ Prioridad FEFO</option>
+          <option value="FEFO_DESC">📅 Venc. más lejano</option>
+          <option value="STOCK_DESC">📦 Mayor existencia</option>
+          <option value="STOCK_ASC">📉 Menor existencia</option>
+          <option value="SKU_ASC">🔤 Producto / SKU (A-Z)</option>
+        </select>
+
+        <button type="button" class="btn btn-sm btn-outline" onclick="limpiarFiltrosLotes()"
+          style="height: 36px; padding: 0 10px; font-size: 0.8rem; white-space: nowrap; flex-shrink: 0;"
+          title="Limpiar filtros">
+          🔄 Limpiar
         </button>
       </div>
 
@@ -288,7 +297,7 @@ if ($pdo) {
           <table class="data-table">
             <thead>
               <tr>
-                <th>PRIORIDAD / LOTE</th>
+                <th>LOTE</th>
                 <th>PRODUCTO MAESTRO (SKU)</th>
                 <th>CATEGORÍA &amp; MARCA</th>
                 <th>UBICACIÓN</th>
@@ -312,7 +321,7 @@ if ($pdo) {
 
   <!-- MODAL DE SOLO CONSULTA: FICHA TÉCNICA DEL LOTE -->
   <div id="modalDetalleLote" class="modal-overlay" onclick="if(event.target===this) cerrarDetalleLote()">
-    <div class="modal-box">
+    <div class="modal-box" style="max-width: 680px; width: 92%;">
       <div class="modal-header">
         <h2 class="modal-title" id="detTituloLote">Ficha de Trazabilidad del Lote</h2>
       </div>

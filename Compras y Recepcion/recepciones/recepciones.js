@@ -795,8 +795,8 @@ function renderizarContenedorProductos() {
                     </td>
                     <td style="padding: 6px 4px; vertical-align: middle;">${tdLoteHtml}</td>
                     <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">${tdVencHtml}</td>
-                    <td style="padding: 6px 8px; text-align: right; vertical-align: middle;">
-                        <span class="subtotal-lote" style="font-family: var(--font-mono); font-weight: 700; font-size: 0.82rem; color: #211813;">RD$ ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <td style="padding: 6px 8px; text-align: right; vertical-align: middle; white-space: nowrap;">
+                        <span class="subtotal-lote" style="font-family: var(--font-mono); font-weight: 700; font-size: 0.82rem; color: #211813; white-space: nowrap;">RD$ ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                     </td>
                     <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">
                         ${esPrimerLote && item.lotes.length === 1 ? `
@@ -819,7 +819,7 @@ function renderizarContenedorProductos() {
                     <th style="padding: 7px 4px; text-align: right; width: 110px; white-space: nowrap;">COSTO (RD$) *</th>
                     <th style="padding: 7px 4px; text-align: left; width: 105px; white-space: nowrap;">LOTE *</th>
                     <th style="padding: 7px 4px; text-align: center; width: 120px; white-space: nowrap;">VENCIMIENTO *</th>
-                    <th style="padding: 7px 8px; text-align: right; width: 95px; white-space: nowrap;">SUBTOTAL</th>
+                    <th style="padding: 7px 8px; text-align: right; width: 112px; white-space: nowrap;">SUBTOTAL</th>
                     <th style="padding: 7px 4px; text-align: center; width: 30px;"></th>
                 </tr>
             </thead>
@@ -1281,7 +1281,7 @@ async function verComprobanteRecepcion(recepcionId) {
         const egreso = data.egreso || null;
 
         if (titulo) {
-            titulo.textContent = `Comprobante de Recepción #${rec.id} — Factura ${rec.numero_factura_proveedor}`;
+            titulo.textContent = `Comprobante de Recepción — Factura ${rec.numero_factura_proveedor}`;
         }
 
         let lineasHtml = '';
@@ -1368,8 +1368,8 @@ async function verComprobanteRecepcion(recepcionId) {
                     <span style="font-size: 0.75rem; color: var(--text-muted);">${det.length} lote(s) registrado(s)</span>
                 </div>
 
-                <div class="table-wrapper" style="margin-top: 6px; border: 1px solid var(--border-light); border-radius: 6px;">
-                    <table class="data-table">
+                <div class="table-wrapper" style="margin-top: 6px; border: 1px solid var(--border-light); border-radius: 6px; max-height: 360px; overflow-y: auto;">
+                    <table class="data-table" style="font-size: 0.84rem;">
                         <thead>
                             <tr>
                                 <th>Producto</th>
