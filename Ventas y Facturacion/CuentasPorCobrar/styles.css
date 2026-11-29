@@ -469,3 +469,60 @@
   color: #d45448;
   border: 1px solid #f9ccc7;
 }
+
+/* ==================== TABLAS COMPACTAS SIN SCROLL HORIZONTAL ==================== */
+.cxc-table-wrap {
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.cxc-table-compact {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.cxc-table-compact thead th {
+  padding: 9px 8px;
+  font-size: 0.67rem;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.cxc-table-compact tbody td {
+  padding: 9px 8px;
+  font-size: 0.81rem;
+  vertical-align: middle;
+  word-break: break-word;
+}
+
+.cxc-table-compact .cxc-doc-concept {
+  font-size: 0.75rem;
+  color: var(--text-muted, #8c8173);
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.cxc-table-compact .cxc-actions-cell {
+  display: flex;
+  gap: 5px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.cxc-table-compact .cxc-actions-cell .btn-sm {
+  padding: 5px 8px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .cxc-table-wrap {
+    overflow-x: auto;
+  }
+}

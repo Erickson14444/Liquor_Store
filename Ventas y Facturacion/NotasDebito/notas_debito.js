@@ -193,7 +193,7 @@ function agregarLineaCargo(desc = '', precio = 0.00, cant = 1, llevaItbis = true
 
 function eliminarLineaCargo(idTemp) {
     if (LINEAS_ND.length <= 1) {
-        alert("Debe mantener al menos una línea de cargo en la Nota de Débito.");
+        mostrarToastSistema("Debe mantener al menos una línea de cargo en la Nota de Débito.");
         return;
     }
     LINEAS_ND = LINEAS_ND.filter(l => l.id_temp !== idTemp);
@@ -320,29 +320,29 @@ async function guardarNotaDebito(e) {
 
     const facturaId = parseInt(document.getElementById('ndFacturaId')?.value, 10);
     if (!facturaId) {
-        alert("Por favor busque y seleccione la factura origen a la cual aplicar la Nota de Débito.");
+        mostrarToastSistema("Por favor busque y seleccione la factura origen a la cual aplicar la Nota de Débito.");
         return;
     }
 
     const concepto = document.getElementById('ndConceptoCargo')?.value.trim();
     if (!concepto) {
-        alert("Debe ingresar el concepto legal del cargo.");
+        mostrarToastSistema("Debe ingresar el concepto legal del cargo.");
         return;
     }
 
     if (LINEAS_ND.length === 0) {
-        alert("Debe agregar al menos una línea de cargo.");
+        mostrarToastSistema("Debe agregar al menos una línea de cargo.");
         return;
     }
 
     for (let i = 0; i < LINEAS_ND.length; i++) {
         const lin = LINEAS_ND[i];
         if (!lin.descripcion_cargo.trim()) {
-            alert(`La línea #${i + 1} no tiene descripción del cargo.`);
+            mostrarToastSistema(`La línea #${i + 1} no tiene descripción del cargo.`);
             return;
         }
         if (lin.precio_unitario <= 0) {
-            alert(`La línea "${lin.descripcion_cargo}" debe tener un precio mayor a RD$ 0.00.`);
+            mostrarToastSistema(`La línea "${lin.descripcion_cargo}" debe tener un precio mayor a RD$ 0.00.`);
             return;
         }
     }
@@ -350,7 +350,7 @@ async function guardarNotaDebito(e) {
     const supId = document.getElementById('ndSupervisorId')?.value;
     const pin = document.getElementById('ndPinAutorizacion')?.value.trim();
     if (!supId || !pin) {
-        alert("Se requiere la autorización y PIN de supervisor para emitir un comprobante fiscal B03.");
+        mostrarToastSistema("Se requiere la autorización y PIN de supervisor para emitir un comprobante fiscal B03.");
         return;
     }
 
@@ -386,15 +386,15 @@ async function guardarNotaDebito(e) {
 
         const json = await resp.json();
         if (json.status === 'success') {
-            alert(`✅ ${json.message}\nNCF: ${json.ncf_nota_debito}\nDeuda en CxC: RD$ ${parseFloat(json.monto_total).toFixed(2)}`);
+            mostrarToastSistema(`✅ ${json.message}\nNCF: ${json.ncf_nota_debito} | Deuda en CxC: RD$ ${parseFloat(json.monto_total).toFixed(2)}`);
             cerrarModal('modalEmitirNd');
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1200);
         } else {
-            alert(`✕ Error al emitir Nota de Débito: ${json.message}`);
+            mostrarToastSistema(`✕ Error al emitir Nota de Débito: ${json.message}`);
         }
     } catch (err) {
         console.error(err);
-        alert("Ocurrió un error inesperado al comunicarse con el servidor.");
+        mostrarToastSistema("Ocurrió un error inesperado al comunicarse con el servidor.");
     } finally {
         if (btn) {
             btn.disabled = false;

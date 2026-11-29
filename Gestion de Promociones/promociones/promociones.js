@@ -175,29 +175,29 @@ function agregarReglaAlCarrito(silencioso = false) {
 
   // Validaciones según tipo de regla
   if (isNaN(cantidad) || cantidad < 1) {
-    if (!silencioso) alert('La cantidad mínima requerida debe ser al menos 1.');
+    if (!silencioso) mostrarToastSistema('La cantidad mínima requerida debe ser al menos 1.');
     return false;
   }
 
   if (tipo === 'CROSS_SELLING') {
     if (!prodAId || prodAId <= 0) {
-      if (!silencioso) alert('En Cross-Selling debes seleccionar el Producto A (Condición de Compra).');
+      if (!silencioso) mostrarToastSistema('En Cross-Selling debes seleccionar el Producto A (Condición de Compra).');
       return false;
     }
     if (!prodBId || prodBId <= 0) {
-      if (!silencioso) alert('En Cross-Selling debes seleccionar el Producto B (Producto con Beneficio en Combo).');
+      if (!silencioso) mostrarToastSistema('En Cross-Selling debes seleccionar el Producto B (Producto con Beneficio en Combo).');
       return false;
     }
   }
 
   if ((beneficioPorcentaje === null || isNaN(beneficioPorcentaje) || beneficioPorcentaje <= 0) &&
       (beneficioMontoFijo === null || isNaN(beneficioMontoFijo) || beneficioMontoFijo <= 0)) {
-    if (!silencioso) alert('Debes indicar un % de Descuento (1% a 100%) o un Monto Fijo de Rebaja en RD$.');
+    if (!silencioso) mostrarToastSistema('Debes indicar un % de Descuento (1% a 100%) o un Monto Fijo de Rebaja en RD$.');
     return false;
   }
 
   if (beneficioPorcentaje !== null && (beneficioPorcentaje <= 0 || beneficioPorcentaje > 100)) {
-    if (!silencioso) alert('El porcentaje de descuento debe estar entre 0.5% y 100%.');
+    if (!silencioso) mostrarToastSistema('El porcentaje de descuento debe estar entre 0.5% y 100%.');
     return false;
   }
 
@@ -446,17 +446,17 @@ function guardarCampanaConReglas(e) {
   const montoMinimo = parseFloat(document.getElementById('monto_minimo_factura').value || '0');
 
   if (!nombre) {
-    alert('El nombre de la campaña promocional es obligatorio.');
+    mostrarToastSistema('El nombre de la campaña promocional es obligatorio.');
     return;
   }
 
   if (tipo === 'HAPPY_HOUR') {
     if (!horaInicio || !horaFin) {
-      alert('Para una campaña de tipo HAPPY_HOUR debes especificar la Hora de Inicio y la Hora de Fin.');
+      mostrarToastSistema('Para una campaña de tipo HAPPY_HOUR debes especificar la Hora de Inicio y la Hora de Fin.');
       return;
     }
     if (diasSeleccionados.length === 0) {
-      alert('Para una campaña de tipo HAPPY_HOUR debes marcar al menos un día de la semana.');
+      mostrarToastSistema('Para una campaña de tipo HAPPY_HOUR debes marcar al menos un día de la semana.');
       return;
     }
   }
@@ -475,7 +475,7 @@ function guardarCampanaConReglas(e) {
   }
 
   if (carritoReglas.length === 0) {
-    alert('Debes agregar al menos una regla al "Carrito de Reglas" (Paso 2 → + Agregar Regla al Carrito) antes de guardar la campaña.');
+    mostrarToastSistema('Debes agregar al menos una regla al "Carrito de Reglas" (Paso 2 → + Agregar Regla al Carrito) antes de guardar la campaña.');
     return;
   }
 
@@ -517,19 +517,19 @@ function guardarCampanaConReglas(e) {
       } else {
         btn.disabled = false;
         btn.textContent = textoOriginal;
-        alert(data.message || 'Error al guardar la campaña promocional.');
+        mostrarToastSistema(data.message || 'Error al guardar la campaña promocional.');
       }
     })
     .catch(err => {
       console.error(err);
       btn.disabled = false;
       btn.textContent = textoOriginal;
-      alert('Error de red al comunicarse con el servidor.');
+      mostrarToastSistema('Error de red al comunicarse con el servidor.');
     });
 }
 
-function cerrarModal(forzar = false) {
-  if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+async function cerrarModal(forzar = false) {
+  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
   document.getElementById('modalPromo').classList.remove('open');
 }
 
@@ -560,13 +560,13 @@ function toggleEstadoPromo(promoId, isChecked, checkboxEl) {
         mostrarToast(data.message);
       } else {
         checkboxEl.checked = !isChecked;
-        alert(data.message || 'Error al actualizar el estado.');
+        mostrarToastSistema(data.message || 'Error al actualizar el estado.');
       }
     })
     .catch(err => {
       console.error(err);
       checkboxEl.checked = !isChecked;
-      alert('Error al comunicarse con el servidor.');
+      mostrarToastSistema('Error al comunicarse con el servidor.');
     });
 }
 

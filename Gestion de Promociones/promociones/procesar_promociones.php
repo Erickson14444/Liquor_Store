@@ -5,7 +5,7 @@
  * Tablas: promociones.promociones_campanas, promociones.promociones_detalles
  */
 
-require_once __DIR__ . '/../config/conexion.php';
+require_once __DIR__ . '/../../config/conexion.php';
 
 // Leer payload JSON enviado desde el Carrito de Reglas (o fallback a $_POST)
 $rawInput = file_get_contents('php://input');

@@ -437,7 +437,7 @@ function verDetalleCupon(cuponId) {
 
   const c = (window.CUPONES_DATA || []).find(item => item.id == cuponId);
   if (!c) {
-    alert('No se pudo encontrar el detalle del cupón.');
+    mostrarToastSistema('No se pudo encontrar el detalle del cupón.');
     return;
   }
 
@@ -502,7 +502,7 @@ function imprimirTicketCupon(cuponId) {
   if (!modalTicket) modalTicket = document.getElementById('modalTicket');
   const c = (window.CUPONES_DATA || []).find(item => item.id == cuponId);
   if (!c) {
-    alert('No se pudo cargar el cupón para impresión.');
+    mostrarToastSistema('No se pudo cargar el cupón para impresión.');
     return;
   }
 
@@ -533,8 +533,8 @@ function ejecutarImpresionTicket() {
 /**
  * ANULAR CUPÓN DISPONIBLE
  */
-function anularCupon(cuponId, codigo) {
-  if (!confirm(`¿Está seguro de que desea anular el cupón promocional [${codigo}]?\n\nEsta acción cambiará su estado a ANULADO y ya no podrá ser canjeado en facturación.`)) {
+async function anularCupon(cuponId, codigo) {
+  if (!(await confirmarAccionSistema({ titulo: '¿Anular Cupón Promocional?', mensaje: `¿Está seguro de que desea anular el cupón promocional [${codigo}]?\n\nEsta acción cambiará su estado a ANULADO y ya no podrá ser canjeado en facturación.`, textoConfirmar: 'Sí, Anular Cupón', textoCancelar: 'Cancelar', tipo: 'peligro' }))) {
     return;
   }
 
@@ -550,13 +550,13 @@ function anularCupon(cuponId, codigo) {
     .then(res => res.json())
     .then(data => {
       if (data.status === 'success') {
-        alert(data.message || 'Cupón anulado.');
-        window.location.reload();
+        mostrarToastSistema(data.message || 'Cupón anulado.');
+        setTimeout(() => window.location.reload(), 900);
       } else {
-        alert('Error: ' + (data.message || 'No se pudo anular el cupón.'));
+        mostrarToastSistema('Error: ' + (data.message || 'No se pudo anular el cupón.'));
       }
     })
     .catch(() => {
-      alert('Error de conexión al anular el cupón.');
+      mostrarToastSistema('Error de conexión al anular el cupón.');
     });
 }

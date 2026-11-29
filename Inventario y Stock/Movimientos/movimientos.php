@@ -633,11 +633,11 @@ $badgesTipo = [
     <!-- MODAL VER DETALLE DEL MOVIMIENTO                                         -->
     <!-- ======================================================================== -->
     <div id="modalDetalle" class="modal-overlay" onclick="if(event.target.id==='modalDetalle') cerrarModalDetalle()">
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-lg" style="max-width: 980px; width: 94vw;">
             <div class="modal-header">
                 <h2 class="modal-title" id="detalleTitulo">Detalle del Movimiento de Inventario</h2>
             </div>
-            <div class="modal-body" id="detalleContenido">
+            <div class="modal-body" id="detalleContenido" style="max-height: 82vh; overflow-y: auto;">
                 <p style="color: #888;">Cargando información...</p>
             </div>
             <div class="modal-footer">
@@ -735,7 +735,7 @@ $badgesTipo = [
 
     <div id="toast" class="toast"></div>
 
-    <script src="movimientos.js?v=3"></script>
+    <script src="movimientos.js?v=<?= time() ?>"></script>
 </body>
 
 </html>

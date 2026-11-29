@@ -30,8 +30,8 @@ function abrirModal() {
       setTimeout(() => document.getElementById('nombre').focus(), 100);
     }
 
-    function cerrarModal(forzar = false) {
-      if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+    async function cerrarModal(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       document.getElementById('modalAlmacen').classList.remove('open');
     }
 
@@ -46,7 +46,7 @@ function abrirModal() {
       const nombre = document.getElementById('nombre').value.trim();
 
       if (!nombre) {
-        alert('Por favor ingrese el nombre del almacén.');
+        mostrarToastSistema('Por favor ingrese el nombre del almacén.');
         return;
       }
 
@@ -69,10 +69,10 @@ function abrirModal() {
           cerrarModal(true);
           location.reload();
         } else {
-          alert('Aviso: ' + (data.message || 'No se pudo guardar el almacén.'));
+          mostrarToastSistema('Aviso: ' + (data.message || 'No se pudo guardar el almacén.'));
         }
       } catch (err) {
-        alert('Error de comunicación con el servidor.');
+        mostrarToastSistema('Error de comunicación con el servidor.');
       } finally {
         btn.textContent = origText;
         btn.disabled = false;
@@ -101,12 +101,12 @@ function abrirModal() {
         } else {
           checkboxEl.checked = !checked;
           if (toggleText) toggleText.textContent = (!checked) ? 'Activo' : 'Inactivo';
-          alert('Aviso: ' + (data.message || 'No se pudo cambiar el estado.'));
+          mostrarToastSistema('Aviso: ' + (data.message || 'No se pudo cambiar el estado.'));
         }
       } catch (err) {
         checkboxEl.checked = !checked;
         if (toggleText) toggleText.textContent = (!checked) ? 'Activo' : 'Inactivo';
-        alert('Error de conexión con el servidor.');
+        mostrarToastSistema('Error de conexión con el servidor.');
       }
     }
 

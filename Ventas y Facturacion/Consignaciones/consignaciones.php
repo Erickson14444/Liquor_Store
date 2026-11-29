@@ -301,55 +301,55 @@ if ($pdo) {
                         <input type="text" id="filtroTextoActivas" class="form-control" placeholder="Buscar por cliente, evento o No..." oninput="filtrarTablaActivas()" style="width: 260px;" />
                     </div>
 
-                    <div class="table-wrapper">
-                        <table class="data-table" id="tablaActivas">
+                    <div class="table-wrapper csg-table-wrap">
+                        <table class="data-table csg-table-compact" id="tablaActivas">
                             <thead>
                                 <tr>
-                                    <th>No. Consignación</th>
-                                    <th>Cliente / Empresa</th>
-                                    <th>Evento</th>
-                                    <th>Responsable</th>
-                                    <th>Despacho</th>
+                                    <th>Consignación / Despacho</th>
+                                    <th>Cliente / Evento</th>
                                     <th>Retorno Previsto</th>
-                                    <th class="text-center">Botellas (Desp / Dev)</th>
-                                    <th class="text-right">Fianza</th>
-                                    <th class="text-center">Estado</th>
-                                    <th class="text-center" style="min-width: 195px;">Acciones</th>
+                                    <th class="text-center">Botellas</th>
+                                    <th class="text-right">Fianza / Estado</th>
+                                    <th class="text-center" style="width: 175px;">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($listaActivas)): ?>
-                                        <tr><td colspan="10" style="text-align: center; padding: 36px; color: var(--text-muted);">No hay consignaciones activas en este momento.</td></tr>
+                                        <tr><td colspan="6" style="text-align: center; padding: 36px; color: var(--text-muted);">No hay consignaciones activas en este momento.</td></tr>
                                 <?php else: ?>
                                         <?php foreach ($listaActivas as $csg):
                                             $diasRest = (int) $csg['dias_restantes'];
                                             $alertaRetorno = ($diasRest < 0)
                                                 ? '<span class="badge-mora">' . abs($diasRest) . 'd Vencida</span>'
-                                                : (($diasRest === 0) ? '<span class="badge-hoy">Vence Hoy</span>' : '<span class="badge-plazo">' . $diasRest . 'd restantes</span>');
+                                                : (($diasRest === 0) ? '<span class="badge-hoy">Vence Hoy</span>' : '<span class="badge-plazo">' . $diasRest . 'd rest.</span>');
                                             ?>
                                                 <tr class="fila-csg"
                                                     data-id="<?= (int) $csg['id'] ?>"
                                                     data-numero="<?= htmlspecialchars($csg['numero_consignacion']) ?>"
                                                     data-cliente="<?= htmlspecialchars($csg['cliente_nombre']) ?>"
                                                     data-evento="<?= htmlspecialchars($csg['nombre_evento']) ?>">
-                                                    <td><span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($csg['numero_consignacion']) ?></span></td>
+                                                    <td style="white-space: nowrap;">
+                                                        <span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($csg['numero_consignacion']) ?></span>
+                                                        <div class="cell-sub">Desp.: <?= htmlspecialchars(substr((string) $csg['fecha_despacho'], 0, 10)) ?></div>
+                                                    </td>
                                                     <td>
                                                         <strong><?= htmlspecialchars($csg['cliente_nombre']) ?></strong>
-                                                        <div style="font-size: 0.76rem; color: var(--text-muted);"><?= htmlspecialchars($csg['cliente_rnc'] ?: 'S/D') ?></div>
+                                                        <span class="cell-sub" style="margin-left: 4px;">(<?= htmlspecialchars($csg['cliente_rnc'] ?: 'S/D') ?>)</span>
+                                                        <div class="cell-sub"><strong><?= htmlspecialchars($csg['nombre_evento']) ?></strong> • Resp.: <?= htmlspecialchars($csg['responsable_evento']) ?></div>
                                                     </td>
-                                                    <td><strong><?= htmlspecialchars($csg['nombre_evento']) ?></strong></td>
-                                                    <td style="font-size: 0.84rem;"><?= htmlspecialchars($csg['responsable_evento']) ?></td>
-                                                    <td style="font-size: 0.82rem; white-space: nowrap;"><?= htmlspecialchars(substr((string) $csg['fecha_despacho'], 0, 10)) ?></td>
-                                                    <td style="font-size: 0.82rem; white-space: nowrap;"><?= htmlspecialchars($csg['fecha_estimada_retorno']) ?><br /><?= $alertaRetorno ?></td>
+                                                    <td style="white-space: nowrap;">
+                                                        <div style="font-size: 0.81rem; font-weight: 600;"><?= htmlspecialchars($csg['fecha_estimada_retorno']) ?></div>
+                                                        <div style="margin-top: 2px;"><?= $alertaRetorno ?></div>
+                                                    </td>
                                                     <td class="text-center" style="white-space: nowrap;">
                                                         <span class="badge badge-info">📦 <?= (int) $csg['total_despachado'] ?> / <?= (int) $csg['total_devuelto'] ?></span>
                                                     </td>
-                                                    <td class="text-right" style="font-family: var(--font-mono); font-weight: 700; color: #2e7d52; white-space: nowrap;">
-                                                        RD$ <?= number_format((float) $csg['monto_deposito_garantia'], 2) ?>
+                                                    <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
+                                                        <div style="font-weight: 700; color: #2e7d52;">RD$ <?= number_format((float) $csg['monto_deposito_garantia'], 2) ?></div>
+                                                        <div style="margin-top: 2px;"><span class="badge badge-warning" style="font-size: 0.68rem;">DESPACHADA</span></div>
                                                     </td>
-                                                    <td class="text-center"><span class="badge badge-warning">DESPACHADA</span></td>
                                                     <td class="text-center">
-                                                        <div style="display: inline-flex; gap: 4px; align-items: center;">
+                                                        <div class="csg-actions-cell">
                                                             <button type="button" class="btn btn-sm btn-outline" onclick="abrirModalDetalle(<?= (int) $csg['id'] ?>)" title="Ver expediente">🔍</button>
                                                             <button type="button" class="btn btn-sm btn-secondary" onclick="abrirModalRetorno(<?= (int) $csg['id'] ?>)" title="Registrar conteo físico de retorno">📦 Retorno</button>
                                                             <button type="button" class="btn btn-sm btn-gold" onclick="abrirModalLiquidacion(<?= (int) $csg['id'] ?>)" style="background: #2e7d52; color: #fff; border-color: #2e7d52;" title="Liquidar y Facturar">💰 Liquidar</button>
@@ -373,37 +373,44 @@ if ($pdo) {
                             <span class="badge-count"><?= count($listaPendientes) ?> eventos críticos</span>
                         </div>
                     </div>
-                    <div class="table-wrapper">
-                        <table class="data-table">
+                    <div class="table-wrapper csg-table-wrap">
+                        <table class="data-table csg-table-compact">
                             <thead>
                                 <tr>
-                                    <th>No. Consignación</th><th>Cliente</th><th>Evento</th><th>Contacto / Teléfono</th>
-                                    <th>Fecha Retorno</th><th class="text-center">Semáforo</th><th class="text-right">Fianza</th><th class="text-center">Acción</th>
+                                    <th>Consignación</th><th>Cliente / Evento</th><th>Contacto / Tel.</th>
+                                    <th>Retorno / Semáforo</th><th class="text-right">Fianza</th><th class="text-center">Acción</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($listaPendientes)): ?>
-                                        <tr><td colspan="8" style="text-align: center; padding: 36px; color: var(--text-muted);">No hay consignaciones vencidas ni próximas a vencer.</td></tr>
+                                        <tr><td colspan="6" style="text-align: center; padding: 36px; color: var(--text-muted);">No hay consignaciones vencidas ni próximas a vencer.</td></tr>
                                 <?php else: ?>
                                         <?php foreach ($listaPendientes as $pnd): ?>
                                                 <tr>
-                                                    <td><span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($pnd['numero_consignacion']) ?></span></td>
-                                                    <td><strong><?= htmlspecialchars($pnd['cliente_nombre']) ?></strong></td>
-                                                    <td><?= htmlspecialchars($pnd['nombre_evento']) ?></td>
-                                                    <td><?= htmlspecialchars($pnd['responsable_evento']) ?> (<?= htmlspecialchars($pnd['cliente_telefono'] ?: 'Sin Tel.') ?>)</td>
-                                                    <td><?= htmlspecialchars($pnd['fecha_estimada_retorno']) ?></td>
-                                                    <td class="text-center">
-                                                        <?php if ((int) $pnd['dias_restantes'] < 0): ?>
-                                                                <span class="badge-mora"><?= abs((int) $pnd['dias_restantes']) ?> DÍAS VENCIDO</span>
-                                                        <?php elseif ((int) $pnd['dias_restantes'] === 0): ?>
-                                                                <span class="badge-hoy">VENCE HOY</span>
-                                                        <?php else: ?>
-                                                                <span class="badge-alerta">VENCE EN <?= (int) $pnd['dias_restantes'] ?> DÍAS</span>
-                                                        <?php endif; ?>
+                                                    <td style="white-space: nowrap;"><span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($pnd['numero_consignacion']) ?></span></td>
+                                                    <td>
+                                                        <strong><?= htmlspecialchars($pnd['cliente_nombre']) ?></strong>
+                                                        <div class="cell-sub"><?= htmlspecialchars($pnd['nombre_evento']) ?></div>
                                                     </td>
-                                                    <td class="text-right" style="font-family: var(--font-mono); font-weight: 700;">RD$ <?= number_format((float) $pnd['monto_deposito_garantia'], 2) ?></td>
+                                                    <td>
+                                                        <div><?= htmlspecialchars($pnd['responsable_evento']) ?></div>
+                                                        <div class="cell-sub"><?= htmlspecialchars($pnd['cliente_telefono'] ?: 'Sin Tel.') ?></div>
+                                                    </td>
+                                                    <td style="white-space: nowrap;">
+                                                        <div style="font-weight: 600;"><?= htmlspecialchars($pnd['fecha_estimada_retorno']) ?></div>
+                                                        <div style="margin-top: 2px;">
+                                                            <?php if ((int) $pnd['dias_restantes'] < 0): ?>
+                                                                    <span class="badge-mora"><?= abs((int) $pnd['dias_restantes']) ?>d VENCIDO</span>
+                                                            <?php elseif ((int) $pnd['dias_restantes'] === 0): ?>
+                                                                    <span class="badge-hoy">VENCE HOY</span>
+                                                            <?php else: ?>
+                                                                    <span class="badge-alerta">VENCE EN <?= (int) $pnd['dias_restantes'] ?>d</span>
+                                                            <?php endif; ?>
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-right" style="font-family: var(--font-mono); font-weight: 700; white-space: nowrap;">RD$ <?= number_format((float) $pnd['monto_deposito_garantia'], 2) ?></td>
                                                     <td class="text-center">
-                                                        <button type="button" class="btn btn-sm btn-secondary" onclick="abrirModalRetorno(<?= (int) $pnd['id'] ?>)">📦 Registrar Retorno</button>
+                                                        <button type="button" class="btn btn-sm btn-secondary" onclick="abrirModalRetorno(<?= (int) $pnd['id'] ?>)">📦 Retorno</button>
                                                     </td>
                                                 </tr>
                                         <?php endforeach; ?>
@@ -423,36 +430,43 @@ if ($pdo) {
                             <span class="badge-count"><?= count($listaLiquidadas) ?> liquidadas</span>
                         </div>
                     </div>
-                    <div class="table-wrapper">
-                        <table class="data-table">
+                    <div class="table-wrapper csg-table-wrap">
+                        <table class="data-table csg-table-compact">
                             <thead>
                                 <tr>
-                                    <th>No. Consignación</th><th>Cliente</th><th>Evento</th>
-                                    <th class="text-center">Desp.</th><th class="text-center">Dev.</th><th class="text-center">Cons.</th>
-                                    <th class="text-right">Fianza</th><th>Factura Fiscal</th><th class="text-right">Total Facturado</th><th class="text-center">Detalle</th>
+                                    <th>Consignación</th><th>Cliente / Evento</th>
+                                    <th class="text-center">Desp / Dev / Cons</th>
+                                    <th>Factura Fiscal</th><th class="text-right">Facturado / Fianza</th><th class="text-center">Detalle</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($listaLiquidadas)): ?>
-                                        <tr><td colspan="10" style="text-align: center; padding: 36px; color: var(--text-muted);">Aún no se han liquidado consignaciones.</td></tr>
+                                        <tr><td colspan="6" style="text-align: center; padding: 36px; color: var(--text-muted);">Aún no se han liquidado consignaciones.</td></tr>
                                 <?php else: ?>
                                         <?php foreach ($listaLiquidadas as $liq): ?>
                                                 <tr>
-                                                    <td><span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($liq['numero_consignacion']) ?></span></td>
-                                                    <td><strong><?= htmlspecialchars($liq['cliente_nombre']) ?></strong></td>
-                                                    <td><?= htmlspecialchars($liq['nombre_evento']) ?></td>
-                                                    <td class="text-center"><?= (int) $liq['total_despachado'] ?></td>
-                                                    <td class="text-center" style="color: #2e7d52; font-weight: 700;"><?= (int) $liq['total_devuelto'] ?></td>
-                                                    <td class="text-center" style="color: #b53d32; font-weight: 700;"><?= (int) $liq['total_consumido'] ?></td>
-                                                    <td class="text-right" style="font-family: var(--font-mono);">RD$ <?= number_format((float) $liq['monto_deposito_garantia'], 2) ?></td>
+                                                    <td style="white-space: nowrap;"><span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($liq['numero_consignacion']) ?></span></td>
+                                                    <td>
+                                                        <strong><?= htmlspecialchars($liq['cliente_nombre']) ?></strong>
+                                                        <div class="cell-sub"><?= htmlspecialchars($liq['nombre_evento']) ?></div>
+                                                    </td>
+                                                    <td class="text-center" style="white-space: nowrap; font-family: var(--font-mono);">
+                                                        <span><?= (int) $liq['total_despachado'] ?></span> /
+                                                        <span style="color: #2e7d52; font-weight: 700;"><?= (int) $liq['total_devuelto'] ?></span> /
+                                                        <span style="color: #b53d32; font-weight: 700;"><?= (int) $liq['total_consumido'] ?></span>
+                                                    </td>
                                                     <td>
                                                         <?php if ($liq['numero_factura']): ?>
-                                                                <span class="code-inline" style="color: #1e6091; font-weight: 700;"><?= htmlspecialchars($liq['numero_factura']) ?> (<?= htmlspecialchars($liq['ncf'] ?: 'S/C') ?>)</span>
+                                                                <span class="code-inline" style="color: #1e6091; font-weight: 700;"><?= htmlspecialchars($liq['numero_factura']) ?></span>
+                                                                <div class="cell-sub"><?= htmlspecialchars($liq['ncf'] ?: 'S/C') ?></div>
                                                         <?php else: ?>
                                                                 <span class="badge badge-info">SIN CONSUMO</span>
                                                         <?php endif; ?>
                                                     </td>
-                                                    <td class="text-right" style="font-family: var(--font-mono); font-weight: 700; color: #1e6091;">RD$ <?= number_format((float) ($liq['monto_facturado'] ?? 0), 2) ?></td>
+                                                    <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
+                                                        <div style="font-weight: 700; color: #1e6091;">RD$ <?= number_format((float) ($liq['monto_facturado'] ?? 0), 2) ?></div>
+                                                        <div class="cell-sub">Fianza: RD$ <?= number_format((float) $liq['monto_deposito_garantia'], 2) ?></div>
+                                                    </td>
                                                     <td class="text-center"><button type="button" class="btn btn-sm btn-outline" onclick="abrirModalDetalle(<?= (int) $liq['id'] ?>)">🔍 Ver</button></td>
                                                 </tr>
                                         <?php endforeach; ?>
@@ -825,6 +839,8 @@ if ($pdo) {
             </div>
         </div>
     </div>
+
+    <div id="toast" class="toast"></div>
 
     <script>
         const CLIENTES_LISTA     = <?= json_encode($clientesList, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;

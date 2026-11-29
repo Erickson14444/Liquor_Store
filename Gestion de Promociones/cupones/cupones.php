@@ -8,7 +8,7 @@
  * ============================================================================
  */
 
-require_once __DIR__ . '/../config/conexion.php';
+require_once __DIR__ . '/../../config/conexion.php';
 
 $cupones = [];
 $campanas = [];
@@ -103,7 +103,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House &amp; Ice • Gestión de Cupones &amp; Descuentos</title>
-  <link rel="stylesheet" href="styles.css?v=20" />
+  <link rel="stylesheet" href="../styles.css?v=20" />
   <style>
     /* ESTILOS ESPECÍFICOS DE CUPONES Y DESCUENTOS */
     .kpi-grid-cupones {
@@ -489,7 +489,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
         <span></span>
         <span></span>
       </button>
-      <a href="../Login y Menu/menu.php" class="topbar-brand" style="text-decoration: none;">
+      <a href="../../Login y Menu/menu.php" class="topbar-brand" style="text-decoration: none;">
         <span class="brand-title">HOUSE &amp; ICE</span>
         <span class="brand-dot">•</span>
         <span class="brand-subtitle">Sistema Administrativo</span>
@@ -512,7 +512,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 
   <div class="app-container">
     <!-- MENÚ LATERAL UNIFICADO -->
-    <?php include __DIR__ . '/../sidebar.php'; ?>
+    <?php include __DIR__ . '/../../sidebar.php'; ?>
 
     <!-- CONTENIDO PRINCIPAL -->
     <main class="main-content">
@@ -534,7 +534,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
         </div>
 
         <div style="display: flex; gap: 10px; align-items: center;">
-          <a href="promociones.php" class="btn btn-gold" style="text-decoration: none;">
+          <a href="../promociones/promociones.php" class="btn btn-gold" style="text-decoration: none;">
             🎁 Reglas y Campañas
           </a>
         </div>
@@ -744,7 +744,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                       <?php endif; ?>
                     </td>
                     <td class="text-center">
-                      <a href="promociones.php" class="btn btn-action-cupon btn-view" style="text-decoration: none;">
+                      <a href="../promociones/promociones.php" class="btn btn-action-cupon btn-view" style="text-decoration: none;">
                         ⚙️ Reglas
                       </a>
                     </td>

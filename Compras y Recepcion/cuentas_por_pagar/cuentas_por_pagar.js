@@ -161,7 +161,7 @@ function alCambiarSeleccionItem(chk, actualizar = true) {
             (PROVEEDOR_ACTUAL_SELECCION && PROVEEDOR_ACTUAL_SELECCION !== provId) ||
             (MONEDA_ACTUAL_SELECCION && MONEDA_ACTUAL_SELECCION !== monedaId)
         ) {
-            alert('Solo puede consolidar facturas de un mismo suplidor y una misma moneda. Se reiniciará la selección anterior.');
+            mostrarToastSistema('Solo puede consolidar facturas de un mismo suplidor y una misma moneda. Se reiniciará la selección anterior.');
             limpiarSeleccion();
             chk.checked = true;
         }
@@ -349,7 +349,7 @@ function alCambiarCondicionGasto() {
 async function guardarGastoManual(e) {
     e.preventDefault();
     if (!document.getElementById('suplidorGastoId').value) {
-        alert('Debe seleccionar un suplidor de la lista.');
+        mostrarToastSistema('Debe seleccionar un suplidor de la lista.');
         document.getElementById('inputBuscarProveedorCxp')?.focus();
         return;
     }
@@ -365,14 +365,14 @@ async function guardarGastoManual(e) {
         const resp = await fetch('procesar_cxp.php', { method: 'POST', body: formData });
         const data = await leerJsonSeguro(resp);
         if (data.ok) {
-            alert(data.mensaje);
+            mostrarToastSistema(data.mensaje);
             cerrarModal('modalGastoManual');
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1100);
         } else {
-            alert('Error: ' + data.mensaje);
+            mostrarToastSistema('Error: ' + data.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión al guardar el gasto: ' + err.message);
+        mostrarToastSistema('Error de conexión al guardar el gasto: ' + err.message);
     } finally {
         btn.disabled = false;
         btn.textContent = 'Guardar Obligación';
@@ -398,7 +398,7 @@ function calcularBaseSugeridaRetencion(baseCalculo, totalBruto) {
 
 async function abrirModalDesembolso() {
     if (FACTURAS_SELECCIONADAS.size === 0) {
-        alert('Debe seleccionar al menos una factura para liquidar.');
+        mostrarToastSistema('Debe seleccionar al menos una factura para liquidar.');
         return;
     }
 
@@ -463,7 +463,7 @@ async function abrirModalDesembolso() {
 
 function agregarLineaRetencion(retId = null, base = 'SUBTOTAL', porc = 0, renderizar = true) {
     if (!CATALOGO_RETENCIONES || CATALOGO_RETENCIONES.length === 0) {
-        alert('No hay retenciones fiscales activas en el catálogo.');
+        mostrarToastSistema('No hay retenciones fiscales activas en el catálogo.');
         return;
     }
 
@@ -471,7 +471,7 @@ function agregarLineaRetencion(retId = null, base = 'SUBTOTAL', porc = 0, render
     if (!retId) {
         const disponible = CATALOGO_RETENCIONES.find(c => !yaUsadas.has(parseInt(c.id, 10)));
         if (!disponible) {
-            alert('Ya agregó todas las retenciones fiscales disponibles del catálogo.');
+            mostrarToastSistema('Ya agregó todas las retenciones fiscales disponibles del catálogo.');
             return;
         }
         retId = parseInt(disponible.id, 10);
@@ -552,7 +552,7 @@ function renderizarContenedorRetenciones() {
 function alCambiarSelectRetencion(idTemp, select) {
     const nuevoRetId = parseInt(select.value, 10);
     if (RETENCIONES_SELECCIONADAS.some(r => r.id_temp !== idTemp && parseInt(r.retencion_id, 10) === nuevoRetId)) {
-        alert('Esa retención fiscal ya está seleccionada en otra línea.');
+        mostrarToastSistema('Esa retención fiscal ya está seleccionada en otra línea.');
         renderizarContenedorRetenciones();
         return;
     }
@@ -599,7 +599,7 @@ function agregarLineaSplitPago(metodoId = null, monto = 0.00) {
 
 function eliminarLineaSplit(idTemp) {
     if (PAGOS_SPLIT_LINEAS.length <= 1) {
-        alert('Debe mantener al menos un método de pago para el desembolso.');
+        mostrarToastSistema('Debe mantener al menos un método de pago para el desembolso.');
         return;
     }
     PAGOS_SPLIT_LINEAS = PAGOS_SPLIT_LINEAS.filter(p => p.id_temp !== idTemp);
@@ -891,15 +891,15 @@ async function procesarLiquidacionDesembolso(e) {
         const data = await leerJsonSeguro(resp);
 
         if (data.ok) {
-            alert('¡Éxito! ' + data.mensaje);
+            mostrarToastSistema('¡Éxito! ' + data.mensaje);
             cerrarModal('modalDesembolso');
             limpiarSeleccion();
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1100);
         } else {
-            alert('Error en Desembolso: ' + data.mensaje);
+            mostrarToastSistema('Error en Desembolso: ' + data.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión en liquidación: ' + err.message);
+        mostrarToastSistema('Error de conexión en liquidación: ' + err.message);
     } finally {
         procesandoDesembolso = false;
         if (btn) {
@@ -961,14 +961,14 @@ async function guardarAjusteCxp(e) {
         const resp = await fetch('procesar_cxp.php', { method: 'POST', body: formData });
         const data = await leerJsonSeguro(resp);
         if (data.ok) {
-            alert('¡Ajuste aplicado! ' + data.mensaje);
+            mostrarToastSistema('¡Ajuste aplicado! ' + data.mensaje);
             cerrarModal('modalAjuste');
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1100);
         } else {
-            alert('Error al aplicar ajuste: ' + data.mensaje);
+            mostrarToastSistema('Error al aplicar ajuste: ' + data.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión en autorización: ' + err.message);
+        mostrarToastSistema('Error de conexión en autorización: ' + err.message);
     } finally {
         btn.disabled = false;
         btn.textContent = 'Autorizar y Aplicar';
@@ -1161,14 +1161,14 @@ async function procesarLiquidacionDGII(e) {
         const resp = await fetch('procesar_cxp.php', { method: 'POST', body: formData });
         const data = await leerJsonSeguro(resp);
         if (data && data.ok) {
-            alert('¡Liquidación DGII Exitosa!\n' + data.mensaje);
+            mostrarToastSistema('¡Liquidación DGII Exitosa!\n' + data.mensaje);
             cerrarModal('modalLiquidarRetencionesDGII');
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1200);
         } else {
-            alert('Error al liquidar retenciones DGII: ' + (data.mensaje || 'Error desconocido.'));
+            mostrarToastSistema('Error al liquidar retenciones DGII: ' + (data.mensaje || 'Error desconocido.'));
         }
     } catch (err) {
-        alert('Error de conexión con el servidor: ' + err.message);
+        mostrarToastSistema('Error de conexión con el servidor: ' + err.message);
     } finally {
         if (btn) {
             btn.disabled = false;

@@ -197,20 +197,44 @@ $badgesMetodo = [
             background: #fdf5ea;
         }
 
+        #modalNuevaDevolucion .modal-box.modal-xl {
+            max-width: 1180px;
+            width: 96vw;
+        }
+
+        #modalNuevaDevolucion .carrito-reglas-wrapper {
+            max-height: 320px;
+        }
+
+        #modalNuevaDevolucion .carrito-reglas-table th,
+        #modalNuevaDevolucion .carrito-reglas-table td {
+            padding: 6px 10px;
+            line-height: 1.25;
+            font-size: 0.83rem;
+            vertical-align: middle;
+        }
+
+        #modalNuevaDevolucion .carrito-reglas-table select.form-control {
+            height: 28px;
+            padding: 2px 6px;
+            font-size: 0.8rem;
+        }
+
         .dev-qty-control {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 3px;
         }
 
         .dev-qty-btn {
-            width: 26px;
-            height: 28px;
+            width: 24px;
+            height: 26px;
             border: 1px solid #d4c4b0;
             background: #faf6f0;
             color: #211813;
-            border-radius: 6px;
+            border-radius: 5px;
             font-weight: 800;
+            font-size: 0.9rem;
             cursor: pointer;
         }
 
@@ -220,13 +244,14 @@ $badgesMetodo = [
         }
 
         .dev-qty-input {
-            width: 54px;
-            height: 28px;
+            width: 48px;
+            height: 26px;
             text-align: center;
             font-weight: 700;
             border: 1px solid #d4c4b0;
-            border-radius: 6px;
+            border-radius: 5px;
             font-family: monospace;
+            font-size: 0.85rem;
         }
 
         .dev-total-strip {
@@ -331,13 +356,12 @@ $badgesMetodo = [
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <?php if ($infoB04): ?>
                             <span class="badge-count"
-                                style="background: #fdf5ea; color: #794a15; border: 1px solid #d4a359; font-family: monospace;">
-                                Próximo NCF:
-                                <?= htmlspecialchars($infoB04['proximo']) ?> (
-                                <?= $infoB04['restantes'] ?> disp.)
+                                style="height: 40px; padding: 0 16px; display: inline-flex; align-items: center; border-radius: var(--radius-sm); font-size: 0.86rem; box-sizing: border-box; background: #fdf5ea; color: #794a15; border: 1px solid #d4a359; font-family: monospace;">
+                                Próximo NCF: <?= htmlspecialchars($infoB04['proximo']) ?> (<?= $infoB04['restantes'] ?> disp.)
                             </span>
                     <?php else: ?>
-                            <span class="badge-count" style="background: #ffebee; color: #c62828; border: 1px solid #ef9a9a;">
+                            <span class="badge-count"
+                                style="height: 40px; padding: 0 16px; display: inline-flex; align-items: center; border-radius: var(--radius-sm); font-size: 0.86rem; box-sizing: border-box; background: #ffebee; color: #c62828; border: 1px solid #ef9a9a;">
                                 ⚠️ Sin secuencia B04 activa
                             </span>
                     <?php endif; ?>
@@ -512,8 +536,10 @@ $badgesMetodo = [
                                                 </td>
                                                 <td class="text-right" style="padding-right: 20px; white-space: nowrap;">
                                                     <button type="button" class="btn-sm btn-outline"
-                                                        onclick="verDetalleDevolucion(<?= (int) $dv['id'] ?>)">Ver / Imprimir
-                                                        B04</button>
+                                                        onclick="verDetalleDevolucion(<?= (int) $dv['id'] ?>)">Ver</button>
+                                                    <a href="PDF/ver_pdf_devolucion.php?id=<?= (int) $dv['id'] ?>" target="_blank"
+                                                        class="btn-sm btn-outline" style="text-decoration: none;"
+                                                        title="Ver / Descargar Nota de Crédito PDF Oficial">📄 PDF</a>
                                                 </td>
                                             </tr>
                                     <?php endforeach; ?>
@@ -548,7 +574,7 @@ $badgesMetodo = [
             </div>
 
             <form id="formNuevaDevolucion" onsubmit="guardarDevolucion(event)">
-                <div class="modal-body" style="max-height: 74vh; overflow-y: auto;">
+                <div class="modal-body" style="max-height: 82vh; overflow-y: auto;">
 
                     <!-- BLOQUE 1: BUSCAR Y SELECCIONAR FACTURA ORIGINAL -->
                     <div class="promo-block-card">
@@ -706,16 +732,17 @@ $badgesMetodo = [
     <!-- ======================================================================== -->
     <div id="modalDetalleB04" class="modal-overlay"
         onclick="if(event.target.id==='modalDetalleB04') cerrarModal('modalDetalleB04')">
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-lg" style="max-width: 1020px; width: 94vw;">
             <div class="modal-header no-print">
                 <h3 class="modal-title" id="detB04Titulo">Nota de Crédito B04</h3>
                 <button type="button" class="btn-close" onclick="cerrarModal('modalDetalleB04')">&times;</button>
             </div>
-            <div class="modal-body" id="areaImpresionB04" style="max-height: 72vh; overflow-y: auto;">
+            <div class="modal-body" id="areaImpresionB04" style="max-height: 82vh; overflow-y: auto;">
                 <p style="color: #888;">Consultando Nota de Crédito...</p>
             </div>
             <div class="modal-footer no-print">
-                <button type="button" class="btn btn-outline" onclick="window.print()">🖨️ Imprimir / PDF</button>
+                <a id="btnPdfModalB04" href="#" target="_blank" class="btn btn-outline" style="text-decoration: none;">📄 PDF</a>
+                <button type="button" class="btn btn-outline" onclick="imprimirPdfDirecto(document.getElementById('btnPdfModalB04').getAttribute('href'))">🖨️ Imprimir</button>
                 <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalDetalleB04')">Cerrar</button>
             </div>
         </div>

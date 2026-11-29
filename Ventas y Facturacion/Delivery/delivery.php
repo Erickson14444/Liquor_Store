@@ -335,7 +335,7 @@ foreach ($pedidos as $p) {
   <!-- ========================================================================= -->
   <div class="modal-overlay" id="modalDetallePedido"
     onclick="if(event.target.id==='modalDetallePedido') cerrarModalDetallePedido()">
-    <div class="modal-box modal-lg" style="max-width: 720px;">
+    <div class="modal-box modal-lg" style="max-width: 980px; width: 94vw;">
       <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
         <div>
           <h2 class="modal-title" id="detPedTitulo" style="margin: 0;">Detalle del Pedido Delivery</h2>

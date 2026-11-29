@@ -126,8 +126,8 @@ let cajasData = _datosCajas ? JSON.parse(_datosCajas.dataset.cajas || '[]') : []
     }
 
     // CERRAR MODAL
-    function cerrarModal(forzar = false) {
-      if (!forzar && !confirm("¿Estás seguro de que deseas cancelar?")) return;
+    async function cerrarModal(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       modalCaja.classList.remove("open");
       formCaja.reset();
       editandoId = null;
@@ -186,7 +186,7 @@ let cajasData = _datosCajas ? JSON.parse(_datosCajas.dataset.cajas || '[]') : []
     }
 
     // ELIMINAR CAJA
-    function eliminarCaja(id) {
+    async function eliminarCaja(id) {
       const caja = cajasData.find(c => c.id === id);
       if (!caja) return;
 
@@ -195,7 +195,7 @@ let cajasData = _datosCajas ? JSON.parse(_datosCajas.dataset.cajas || '[]') : []
         return;
       }
 
-      if (confirm(`¿Estás seguro de que deseas eliminar la caja "${caja.nombre_equipo}"?`)) {
+      if (await confirmarAccionSistema({ titulo: '¿Eliminar Caja POS?', mensaje: `¿Estás seguro de que deseas eliminar la caja "${caja.nombre_equipo}"?`, textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' })) {
         cajasData = cajasData.filter(c => c.id !== id);
         showToast(`Caja "${caja.nombre_equipo}" eliminada`);
         renderTabla(inputBuscar.value);

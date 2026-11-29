@@ -319,7 +319,7 @@ function renderTablaPedidos(q) {
 }
 
 async function despacharPedido(pedidoId, numFactura) {
-  if (!confirm(`¿Confirmas la salida del motorista para ${numFactura}?\n\nEl pedido pasará a EN_CAMINO y la factura quedará bloqueada en EN_TRANSITO.`)) {
+  if (!(await confirmarAccionSistema({ titulo: '¿Despachar Pedido?', mensaje: `¿Confirmas la salida del motorista para ${numFactura}?\n\nEl pedido pasará a EN_CAMINO y la factura quedará bloqueada en EN_TRANSITO.`, textoConfirmar: 'Sí, Despachar', textoCancelar: 'Cancelar' }))) {
     return;
   }
 
@@ -343,7 +343,7 @@ async function despacharPedido(pedidoId, numFactura) {
 }
 
 async function marcarPedidoEntregado(pedidoId, numFactura) {
-  if (!confirm(`¿Confirmas que el pedido ${numFactura} fue ENTREGADO al cliente?\n\nSe sellará la hora de entrega, se medirá la eficiencia y se liberará capacidad del repartidor.`)) {
+  if (!(await confirmarAccionSistema({ titulo: '¿Confirmar Entrega?', mensaje: `¿Confirmas que el pedido ${numFactura} fue ENTREGADO al cliente?\n\nSe sellará la hora de entrega, se medirá la eficiencia y se liberará capacidad del repartidor.`, textoConfirmar: 'Sí, Entregado', textoCancelar: 'Cancelar' }))) {
     return;
   }
 
@@ -643,8 +643,8 @@ function abrirEditarHorario(repartidorId, diaSemana, horaInicio) {
   modalHorario.classList.add("open");
 }
 
-function cerrarModalHorario(forzar = false) {
-  if (!forzar && !confirm("¿Estás seguro de que deseas cancelar?")) return;
+async function cerrarModalHorario(forzar = false) {
+  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
   if (modalHorario) modalHorario.classList.remove("open");
 }
 
@@ -665,8 +665,8 @@ function abrirEditarZona(repartidorId, zonaId) {
   modalZonaAsignacion.classList.add("open");
 }
 
-function cerrarModalZona(forzar = false) {
-  if (!forzar && !confirm("¿Estás seguro de que deseas cancelar?")) return;
+async function cerrarModalZona(forzar = false) {
+  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
   if (modalZonaAsignacion) modalZonaAsignacion.classList.remove("open");
 }
 
@@ -723,7 +723,7 @@ async function guardarHorario(e) {
 
 async function eliminarHorario(repartidorId, diaSemana, horaInicio) {
   const diaTexto = DIAS_SEMANA[Number(diaSemana)] || `Día ${diaSemana}`;
-  if (!confirm(`¿Eliminar el horario del ${diaTexto} (${horaInicio})?`)) return;
+  if (!(await confirmarAccionSistema({ titulo: '¿Eliminar Horario?', mensaje: `¿Eliminar el horario del ${diaTexto} (${horaInicio})?`, textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) return;
 
   const fd = new FormData();
   fd.append("action", "eliminar_horario");
@@ -829,7 +829,7 @@ async function toggleRutaPrincipal(repartidorId, zonaId, checked) {
 }
 
 async function eliminarZonaAsignada(repartidorId, zonaId) {
-  if (!confirm("¿Eliminar esta asignación de zona al repartidor?")) return;
+  if (!(await confirmarAccionSistema({ titulo: '¿Eliminar Zona Asignada?', mensaje: '¿Eliminar esta asignación de zona al repartidor?', textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) return;
 
   const fd = new FormData();
   fd.append("action", "eliminar_zona");

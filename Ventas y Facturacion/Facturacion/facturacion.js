@@ -484,9 +484,9 @@ function quitarProductoDelCarrito(pmId) {
   recalcularCarritoServidor();
 }
 
-function limpiarCarritoConConfirmacion() {
+async function limpiarCarritoConConfirmacion() {
   if (carritoRaw.length === 0) return;
-  if (!confirm('¿Deseas vaciar todos los productos del carrito?')) return;
+  if (!(await confirmarAccionSistema({ titulo: '¿Vaciar carrito?', mensaje: '¿Deseas vaciar todos los productos del carrito?', textoConfirmar: 'Sí, Vaciar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) return;
   carritoRaw = [];
   cuponCodigoActivo = '';
   document.getElementById('inputCodigoCupon').value = '';
@@ -1299,10 +1299,17 @@ async function confirmarYGuardarFactura() {
     cerrarModal('modalCobroSplit');
     mostrarToast(data.mensaje || 'Factura emitida con éxito.');
     if (data.cupon_emitido) {
-      alert(`🎁 CUPÓN CASHBACK GENERADO\n\nCódigo: ${data.cupon_emitido.codigo_cupon}\nValor: ${formatearMoneda(data.cupon_emitido.monto_credito)}\nVence: ${data.cupon_emitido.fecha_vencimiento}`);
+      mostrarToastSistema(`🎁 CUPÓN CASHBACK GENERADO\nCódigo: ${data.cupon_emitido.codigo_cupon} | Valor: ${formatearMoneda(data.cupon_emitido.monto_credito)} | Vence: ${data.cupon_emitido.fecha_vencimiento}`, 5500);
     }
 
-    setTimeout(() => window.location.reload(), 900);
+    if (data.factura_id && typeof imprimirPdfDirecto === 'function') {
+      const urlTicket = `ticket/ver_ticket_factura.php?id=${encodeURIComponent(data.factura_id)}`;
+      imprimirPdfDirecto(urlTicket, () => {
+        setTimeout(() => window.location.reload(), 400);
+      });
+    } else {
+      setTimeout(() => window.location.reload(), data.cupon_emitido ? 2400 : 900);
+    }
   } catch (err) {
     mostrarToast('Error de red al emitir la factura.', 'error');
     btn.disabled = false;
@@ -1534,6 +1541,10 @@ async function guardarClienteRapido(e) {
 async function verDetalleFactura(facturaId) {
   const titulo = document.getElementById('detFacTitulo');
   const body = document.getElementById('detFacBody');
+  const btnTicket = document.getElementById('btnTicketDetFacPos');
+  if (btnTicket) {
+    btnTicket.href = `ticket/ver_ticket_factura.php?id=${encodeURIComponent(facturaId)}`;
+  }
   titulo.textContent = 'Detalle de Factura';
   body.innerHTML = '<p style="color:#888;">Consultando factura...</p>';
   abrirModal('modalDetalleFactura');

@@ -242,7 +242,8 @@ function renderTablaHistorial(lista, totalGlobal) {
           </span>
         </td>
         <td class="text-right no-print" style="white-space:nowrap; padding-right:18px;">
-          <button type="button" class="btn-sm btn-outline" onclick="verComprobanteVenta(${Number(f.id)})">Ver / Imprimir</button>
+          <button type="button" class="btn-sm btn-outline" onclick="verComprobanteVenta(${Number(f.id)})">Ver</button>
+          <a href="PDF/ver_pdf_factura.php?id=${Number(f.id)}" target="_blank" class="btn-sm btn-outline" style="text-decoration:none;" title="Ver / Descargar Comprobante PDF Oficial">📄 PDF</a>
           ${btnAnular}
         </td>
       </tr>
@@ -256,6 +257,10 @@ function renderTablaHistorial(lista, totalGlobal) {
 async function verComprobanteVenta(facturaId) {
     const tit = document.getElementById('detFacTitulo');
     const body = document.getElementById('areaImpresionFactura');
+    const btnPdf = document.getElementById('btnPdfModalFac');
+    if (btnPdf) btnPdf.href = `PDF/ver_pdf_factura.php?id=${encodeURIComponent(facturaId)}&formato=carta`;
+    const btnTicket = document.getElementById('btnTicketModalFac');
+    if (btnTicket) btnTicket.href = `../Facturacion/ticket/ver_ticket_factura.php?id=${encodeURIComponent(facturaId)}`;
 
     tit.textContent = 'Detalle de Comprobante';
     body.innerHTML = '<p style="color:#888;">Consultando comprobante fiscal...</p>';

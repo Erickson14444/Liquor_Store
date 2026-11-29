@@ -542,6 +542,7 @@ try {
         $documento = trim((string) ($datos['documento_identidad'] ?? ''));
         $nombre = trim((string) ($datos['nombre_razon_social'] ?? ''));
         $telefono = trim((string) ($datos['telefono_principal'] ?? ''));
+        $fechaNac = trim((string) ($datos['fecha_nacimiento'] ?? ''));
         $email = trim((string) ($datos['email'] ?? ''));
         $categoria = strtoupper(trim((string) ($datos['categoria_cliente'] ?? 'REGULAR')));
 
@@ -553,31 +554,72 @@ try {
             throw new Exception('El número de documento y el nombre/razón social son obligatorios.');
         }
 
+        $docLimpio = preg_replace('/[\s\-\.]+/', '', $documento);
+        if ($tipoDocumento === 'CEDULA' && strlen($docLimpio) !== 11) {
+            throw new Exception('La Cédula debe contener exactamente 11 dígitos.');
+        }
+        if ($tipoDocumento === 'RNC' && strlen($docLimpio) !== 9) {
+            throw new Exception('El RNC debe contener exactamente 9 dígitos.');
+        }
+        if ($tipoDocumento === 'PASAPORTE' && strlen($docLimpio) < 6) {
+            throw new Exception('El Pasaporte debe tener al menos 6 caracteres.');
+        }
+
         $tipoPersona = ($tipoDocumento === 'RNC') ? 'JURIDICA' : 'FISICA';
+
+        if ($tipoPersona === 'FISICA') {
+            if ($fechaNac === '') {
+                throw new Exception('La fecha de nacimiento es obligatoria para clientes persona física (mayores de 18 años).');
+            }
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaNac)) {
+                throw new Exception('El formato de la fecha de nacimiento no es válido.');
+            }
+            $dtNac = DateTimeImmutable::createFromFormat('Y-m-d', $fechaNac);
+            $hoy = new DateTimeImmutable('today');
+            if (!$dtNac || $dtNac->format('Y-m-d') !== $fechaNac || $dtNac > $hoy) {
+                throw new Exception('La fecha de nacimiento ingresada no es válida.');
+            }
+            $edad = $dtNac->diff($hoy)->y;
+            if ($edad < 18) {
+                throw new Exception("No se puede registrar al cliente: debe ser mayor de 18 años (edad calculada: {$edad} años).");
+            }
+        } else {
+            $fechaNac = '';
+        }
 
         $pdo->beginTransaction();
 
-        $stPer = $pdo->prepare("SELECT persona_id FROM identidad.personas WHERE documento_identidad = ? LIMIT 1");
-        $stPer->execute([$documento]);
+        $stPer = $pdo->prepare("
+            SELECT persona_id FROM identidad.personas
+            WHERE UPPER(REPLACE(REPLACE(documento_identidad, '-', ''), ' ', '')) = UPPER(?)
+               OR UPPER(documento_identidad) = UPPER(?)
+            LIMIT 1
+        ");
+        $stPer->execute([$docLimpio, $documento]);
         $personaId = $stPer->fetchColumn();
 
         if ($personaId) {
             $stChk = $pdo->prepare("SELECT persona_id FROM identidad.clientes WHERE persona_id = ? LIMIT 1");
             $stChk->execute([$personaId]);
             if ($stChk->fetchColumn()) {
-                throw new Exception('Ya existe un cliente registrado con ese documento.');
+                throw new Exception('Este cliente ya se encuentra registrado en el sistema.');
+            }
+            if ($fechaNac !== '' && $tipoPersona === 'FISICA') {
+                $pdo->prepare("UPDATE identidad.personas SET fecha_nacimiento = COALESCE(fecha_nacimiento, ?) WHERE persona_id = ?")
+                    ->execute([$fechaNac, $personaId]);
             }
         } else {
             $stInsPer = $pdo->prepare("
                 INSERT INTO identidad.personas
-                    (persona_id, tipo_documento, documento_identidad, nombre_razon_social, email, telefono_principal, tipo_persona, estado)
-                VALUES (uuid_generate_v4(), ?, ?, ?, ?, ?, ?, TRUE)
+                    (persona_id, tipo_documento, documento_identidad, nombre_razon_social, fecha_nacimiento, email, telefono_principal, tipo_persona, estado)
+                VALUES (uuid_generate_v4(), ?, ?, ?, ?, ?, ?, ?, TRUE)
                 RETURNING persona_id
             ");
             $stInsPer->execute([
                 $tipoDocumento,
                 $documento,
                 $nombre,
+                ($fechaNac !== '' && $tipoPersona === 'FISICA') ? $fechaNac : null,
                 $email !== '' ? $email : null,
                 $telefono !== '' ? $telefono : null,
                 $tipoPersona,

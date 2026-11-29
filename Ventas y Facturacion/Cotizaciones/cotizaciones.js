@@ -218,8 +218,8 @@ async function abrirEditarCotizacion(cotizacionId) {
     }
 }
 
-function cerrarModalCotizacion(forzar = false) {
-    if (!forzar && carritoCotRaw.length > 0 && !confirm('Tienes productos en la cotización. ¿Seguro que deseas cerrar sin guardar?')) {
+async function cerrarModalCotizacion(forzar = false) {
+    if (!forzar && carritoCotRaw.length > 0 && !(await confirmarAccionSistema({ titulo: '¿Cerrar cotización?', mensaje: 'Tienes productos en la cotización. ¿Seguro que deseas cerrar sin guardar?', textoConfirmar: 'Sí, Cerrar', textoCancelar: 'Volver' }))) {
         return;
     }
     cerrarModal('modalCotizacion');
@@ -454,6 +454,26 @@ async function recalcularCotizacionServidor() {
     }
 }
 
+function etiquetaImpuestoCot(imp, compacto = false) {
+    const cod = String(imp?.siglas || '').toUpperCase().trim();
+    const mapa = compacto
+        ? {
+            ITBIS_18: 'ITBIS 18%',
+            ITBIS_16: 'ITBIS 16%',
+            ISC_ADVAL_10: 'Selectivo 10%',
+            ISC_ESP: 'Selectivo Esp.',
+        }
+        : {
+            ITBIS_18: 'ITBIS (18%)',
+            ITBIS_16: 'ITBIS (16%)',
+            ISC_ADVAL_10: 'Selectivo al Consumo (10%)',
+            ISC_ESP: 'Selectivo Específico',
+        };
+    if (mapa[cod]) return mapa[cod];
+    if (imp?.nombre && String(imp.nombre).trim() !== '') return String(imp.nombre).trim();
+    return cod.replace(/_/g, ' ');
+}
+
 function renderizarCarritoCot(calc) {
     const tbody = document.getElementById('cotTablaCarritoBody');
     const badge = document.getElementById('cotContadorCarrito');
@@ -469,7 +489,7 @@ function renderizarCarritoCot(calc) {
 
     tbody.innerHTML = calc.lineas.map((ln) => {
         const pills = (ln.impuestos_detalle || []).map((di) =>
-            `<span class="cot-tax-pill">${escapeHtml(di.siglas)}: ${fmtMonedaCot(di.monto_impuesto)}</span>`
+            `<span class="cot-tax-pill">${escapeHtml(etiquetaImpuestoCot(di, true))}: ${fmtMonedaCot(di.monto_impuesto)}</span>`
         ).join('');
 
         const stockAlert = (ln.unidades_base > ln.stock_global_disponible)
@@ -525,7 +545,7 @@ function renderizarTotalesCot() {
     const pills = document.getElementById('cotPillsImp');
     if (pills) {
         pills.innerHTML = (c?.resumen_impuestos || []).map((ri) =>
-            `<span class="cot-tax-pill">${escapeHtml(ri.siglas)}: ${fmtMonedaCot(ri.monto)}</span>`
+            `<span class="cot-tax-pill">${escapeHtml(etiquetaImpuestoCot(ri))}: ${fmtMonedaCot(ri.monto)}</span>`
         ).join('');
     }
 }
@@ -636,7 +656,7 @@ async function verDetalleCotizacion(cotizacionId) {
         }).join('');
 
         const impPills = (data.resumen_impuestos || []).map((ri) =>
-            `<span class="cot-tax-pill">${escapeHtml(ri.siglas)}: ${sim} ${Number(ri.monto).toFixed(2)}</span>`
+            `<span class="cot-tax-pill">${escapeHtml(etiquetaImpuestoCot(ri))}: ${sim} ${Number(ri.monto).toFixed(2)}</span>`
         ).join('');
 
         body.innerHTML = `
@@ -688,7 +708,8 @@ async function verDetalleCotizacion(cotizacionId) {
       </div>
     `;
 
-        let botonesFooter = `<button type="button" class="btn btn-outline" onclick="window.print()">🖨️ Imprimir / PDF</button>`;
+        let botonesFooter = `<a href="PDF/ver_pdf_cotizacion.php?id=${c.id}" target="_blank" class="btn btn-outline" style="text-decoration:none;">📄 PDF</a>`;
+        botonesFooter += `<button type="button" class="btn btn-outline" onclick="imprimirPdfDirecto('PDF/ver_pdf_cotizacion.php?id=${c.id}')">🖨️ Imprimir</button>`;
         if (c.estado === 'PENDIENTE') {
             botonesFooter += `<a href="../Facturacion/facturacion.php?cotizacion_id=${c.id}" class="btn btn-gold" style="text-decoration:none;">🛒 Convertir a Factura en POS</a>`;
         }
@@ -702,13 +723,181 @@ async function verDetalleCotizacion(cotizacionId) {
 // ============================================================================
 // CLIENTE RÁPIDO, CANCELACIÓN Y FILTROS DE TABLA
 // ============================================================================
+let TIMER_BUSCAR_PER_COT = null;
+
 function abrirModalClienteRapidoCot() {
     document.getElementById('formClienteRapidoCot')?.reset();
+    const fb = document.getElementById('cliCotPersonaFeedback');
+    if (fb) {
+        fb.textContent = '';
+        fb.style.display = 'none';
+    }
+    aplicarMascaraDocClienteCot();
     abrirModal('modalClienteRapidoCot');
+    setTimeout(() => document.getElementById('cliCotDoc')?.focus(), 80);
+}
+
+function aplicarMascaraDocClienteCot() {
+    const tipo = document.getElementById('cliCotTipoDoc')?.value || 'CEDULA';
+    const inp = document.getElementById('cliCotDoc');
+    const grpNac = document.getElementById('grupoCliCotFechaNac');
+    const inpNac = document.getElementById('cliCotFechaNac');
+
+    if (tipo === 'RNC') {
+        if (grpNac) grpNac.style.display = 'none';
+        if (inpNac) { inpNac.required = false; inpNac.value = ''; }
+    } else {
+        if (grpNac) grpNac.style.display = '';
+        if (inpNac) inpNac.required = true;
+    }
+
+    if (!inp) return;
+    if (tipo === 'PASAPORTE') {
+        inp.maxLength = 20;
+        inp.placeholder = 'A1234567';
+        inp.value = inp.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase();
+    } else {
+        const dig = inp.value.replace(/\D/g, '');
+        if (tipo === 'RNC') {
+            inp.maxLength = 11;
+            inp.placeholder = '101-12345-6';
+            const d = dig.slice(0, 9);
+            inp.value = d.length > 8 ? `${d.slice(0, 3)}-${d.slice(3, 8)}-${d.slice(8, 9)}` : (d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d);
+        } else {
+            inp.maxLength = 13;
+            inp.placeholder = '001-1234567-8';
+            const d = dig.slice(0, 11);
+            inp.value = d.length > 10 ? `${d.slice(0, 3)}-${d.slice(3, 10)}-${d.slice(10, 11)}` : (d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d);
+        }
+    }
+
+    const limpio = inp.value.replace(/[^0-9A-Za-z]/g, '');
+    const listo = (tipo === 'CEDULA' && limpio.length === 11) || (tipo === 'RNC' && limpio.length === 9) || (tipo === 'PASAPORTE' && limpio.length >= 6);
+    if (listo) {
+        clearTimeout(TIMER_BUSCAR_PER_COT);
+        TIMER_BUSCAR_PER_COT = setTimeout(buscarPersonaClienteCot, 280);
+    } else {
+        const fb = document.getElementById('cliCotPersonaFeedback');
+        if (fb) fb.style.display = 'none';
+    }
+}
+
+async function buscarPersonaClienteCot() {
+    const doc = (document.getElementById('cliCotDoc')?.value || '').trim();
+    const limpio = doc.replace(/[^0-9A-Za-z]/g, '');
+    const fb = document.getElementById('cliCotPersonaFeedback');
+    if (limpio.length < 6) {
+        if (fb) fb.style.display = 'none';
+        return;
+    }
+    try {
+        const res = await fetch('../../Gestion de Identidad/clientes/procesar_clientes.php?documento=' + encodeURIComponent(doc));
+        const data = await res.json();
+        if (!data.encontrado || !data.persona) {
+            if (fb) fb.style.display = 'none';
+            return;
+        }
+        const p = data.persona;
+        if (p.nombre_razon_social) document.getElementById('cliCotNombre').value = p.nombre_razon_social;
+        if (p.telefono_principal) {
+            const t = document.getElementById('cliCotTel');
+            t.value = p.telefono_principal;
+            formatearTelefonoCot(t);
+        }
+        if (p.email) {
+            const em = document.getElementById('cliCotEmail');
+            if (em) em.value = p.email;
+        }
+        if (p.fecha_nacimiento) {
+            const fn = document.getElementById('cliCotFechaNac');
+            if (fn) fn.value = String(p.fecha_nacimiento).substring(0, 10);
+        }
+        if (p.categoria_cliente) {
+            const cat = document.getElementById('cliCotCategoria');
+            if (cat) cat.value = p.categoria_cliente;
+        }
+        if (fb) {
+            fb.textContent = p.codigo_cliente
+                ? `✓ Cliente existente (${p.codigo_cliente}). Datos cargados.`
+                : '✓ Persona localizada en directorio. Datos y fecha de nacimiento cargados.';
+            fb.style.display = 'block';
+        }
+    } catch (err) {}
+}
+
+function formatearTelefonoCot(input) {
+    const d = input.value.replace(/\D/g, '').slice(0, 10);
+    if (!d) input.value = '';
+    else if (d.length <= 3) input.value = `(${d}`;
+    else if (d.length <= 6) input.value = `(${d.slice(0, 3)}) ${d.slice(3)}`;
+    else input.value = `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6, 10)}`;
+}
+
+function calcularEdadExactaCot(fechaIso) {
+    const partes = String(fechaIso || '').split('-').map(Number);
+    if (partes.length !== 3 || partes.some(isNaN)) return null;
+    const [anio, mes, dia] = partes;
+    const hoy = new Date();
+    let edad = hoy.getFullYear() - anio;
+    const difMes = (hoy.getMonth() + 1) - mes;
+    if (difMes < 0 || (difMes === 0 && hoy.getDate() < dia)) {
+        edad--;
+    }
+    return edad;
 }
 
 async function guardarClienteRapidoCot(e) {
     e.preventDefault();
+    const tipoDoc = document.getElementById('cliCotTipoDoc').value;
+    const doc = document.getElementById('cliCotDoc').value.trim();
+    const docLimpio = doc.replace(/[^0-9A-Za-z]/g, '');
+    const nombre = document.getElementById('cliCotNombre').value.trim();
+    const tel = document.getElementById('cliCotTel').value.trim();
+    const telDig = tel.replace(/\D/g, '');
+    const fechaNac = (document.getElementById('cliCotFechaNac')?.value || '').trim();
+
+    if (tipoDoc === 'CEDULA' && docLimpio.length !== 11) {
+        mostrarToast('La Cédula debe contener exactamente 11 dígitos (000-0000000-0).', true);
+        document.getElementById('cliCotDoc')?.focus();
+        return;
+    }
+    if (tipoDoc === 'RNC' && docLimpio.length !== 9) {
+        mostrarToast('El RNC debe contener exactamente 9 dígitos (000-00000-0).', true);
+        document.getElementById('cliCotDoc')?.focus();
+        return;
+    }
+    if (tipoDoc === 'PASAPORTE' && docLimpio.length < 6) {
+        mostrarToast('El Pasaporte debe tener al menos 6 caracteres.', true);
+        document.getElementById('cliCotDoc')?.focus();
+        return;
+    }
+    if (nombre.length < 2) {
+        mostrarToast('Ingresa el nombre completo o razón social del cliente.', true);
+        document.getElementById('cliCotNombre')?.focus();
+        return;
+    }
+    if (tel !== '' && telDig.length !== 10) {
+        mostrarToast('El teléfono debe tener 10 dígitos (ej. (809) 555-0101).', true);
+        document.getElementById('cliCotTel')?.focus();
+        return;
+    }
+    if (tipoDoc !== 'RNC') {
+        if (fechaNac === '') {
+            mostrarToast('La fecha de nacimiento es obligatoria para personas físicas (mayores de 18 años).', true);
+            document.getElementById('cliCotFechaNac')?.focus();
+            return;
+        }
+        const edad = calcularEdadExactaCot(fechaNac);
+        if (edad === null || edad < 0) {
+            mostrarToast('La fecha de nacimiento ingresada no es válida.', true);
+            return;
+        }
+        if (edad < 18) {
+            mostrarToast(`No se puede registrar el cliente: debe ser mayor de 18 años (edad ingresada: ${edad} años).`, true);
+            return;
+        }
+    }
+
     const btn = document.getElementById('btnGuardarCliCot');
     btn.disabled = true;
     try {
@@ -717,11 +906,13 @@ async function guardarClienteRapidoCot(e) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 accion: 'crear_cliente_rapido',
-                tipo_documento: document.getElementById('cliCotTipoDoc').value,
-                documento_identidad: document.getElementById('cliCotDoc').value.trim(),
-                nombre_razon_social: document.getElementById('cliCotNombre').value.trim(),
-                telefono_principal: document.getElementById('cliCotTel').value.trim(),
-                email: document.getElementById('cliCotEmail').value.trim()
+                tipo_documento: tipoDoc,
+                documento_identidad: doc,
+                nombre_razon_social: nombre,
+                telefono_principal: tel,
+                fecha_nacimiento: fechaNac,
+                email: document.getElementById('cliCotEmail').value.trim(),
+                categoria_cliente: document.getElementById('cliCotCategoria')?.value || 'REGULAR'
             })
         });
         const data = await res.json();

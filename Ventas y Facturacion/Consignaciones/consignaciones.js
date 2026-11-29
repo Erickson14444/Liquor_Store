@@ -53,6 +53,17 @@ function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100;
 }
 
+let TIMER_TOAST_CSG = null;
+function mostrarToast(msg, tipo = 'error') {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.remove('toast-exito', 'toast-error');
+    t.classList.add(tipo === 'exito' ? 'toast-exito' : 'toast-error', 'show');
+    clearTimeout(TIMER_TOAST_CSG);
+    TIMER_TOAST_CSG = setTimeout(() => t.classList.remove('show'), 3800);
+}
+
 function obtenerMetodoPorCodigoCsg(cod) {
     return CATALOGO_METODOS.find(m => String(m.codigo).toUpperCase() === cod) || CATALOGO_METODOS[0];
 }
@@ -465,7 +476,7 @@ function alCambiarCantidadItemDespacho(idx, val) {
     }
 
     if (restante > 0) {
-        alert(`Solo hay ${c - restante} unidades disponibles entre todos los lotes del almacén. Se asignó el máximo en orden FEFO.`);
+        mostrarToast(`Solo hay ${c - restante} uds. disponibles. Se asignó el máximo en orden FEFO.`);
     }
 
     renderizarCarritoDespacho();
@@ -504,7 +515,7 @@ async function guardarNuevaConsignacion(e) {
     if (procesandoAccionCsg) return;
 
     if (CARRITO_DESPACHO.length === 0) {
-        alert('Debe agregar al menos un artículo para el despacho.');
+        mostrarToast('Debe agregar al menos un artículo para el despacho.');
         return;
     }
 
@@ -521,7 +532,7 @@ async function guardarNuevaConsignacion(e) {
     const pin = document.getElementById('csgPin')?.value.trim();
 
     if (!clienteId || !evento || !responsable || !fechaRetorno || !supervisorId || !pin) {
-        alert('Complete todos los campos obligatorios y la autorización del supervisor.');
+        mostrarToast('Complete todos los campos obligatorios y la autorización del supervisor.');
         return;
     }
 
@@ -574,13 +585,13 @@ async function guardarNuevaConsignacion(e) {
         });
         const res = await leerJsonSeguro(resp);
         if (res.ok) {
-            alert(res.mensaje);
-            window.location.reload();
+            mostrarToast(res.mensaje, 'exito');
+            setTimeout(() => window.location.reload(), 900);
         } else {
-            alert('Error en Consignación: ' + res.mensaje);
+            mostrarToast('Error en Consignación: ' + res.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión al procesar la consignación: ' + err.message);
+        mostrarToast('Error de conexión al procesar la consignación: ' + err.message);
     } finally {
         procesandoAccionCsg = false;
         btn.disabled = false;
@@ -595,7 +606,7 @@ async function abrirModalRetorno(csgId) {
     try {
         const resp = await fetch(`procesar_consignaciones.php?accion=obtener_detalle_consignacion&id=${encodeURIComponent(csgId)}`);
         const res = await leerJsonSeguro(resp);
-        if (!res.ok) { alert(res.mensaje); return; }
+        if (!res.ok) { mostrarToast(res.mensaje); return; }
 
         const csg = res.data.consignacion;
         const det = res.data.detalles || [];
@@ -640,7 +651,7 @@ async function abrirModalRetorno(csgId) {
         alCambiarInputRetorno();
         abrirModal('modalRetornoFisico');
     } catch (err) {
-        alert('No se pudo abrir el registro de retorno: ' + err.message);
+        mostrarToast('No se pudo abrir el registro de retorno: ' + err.message);
     }
 }
 
@@ -678,7 +689,7 @@ async function guardarRetornoFisico(e) {
     const pin = document.getElementById('retPin')?.value.trim();
 
     if (!csgId || !supervisorId || !pin) {
-        alert('Debe completar la autorización del supervisor con su PIN.');
+        mostrarToast('Debe completar la autorización del supervisor con su PIN.');
         return;
     }
 
@@ -701,13 +712,13 @@ async function guardarRetornoFisico(e) {
         });
         const res = await leerJsonSeguro(resp);
         if (res.ok) {
-            alert(res.mensaje);
-            window.location.reload();
+            mostrarToast(res.mensaje, 'exito');
+            setTimeout(() => window.location.reload(), 900);
         } else {
-            alert('Error en Retorno: ' + res.mensaje);
+            mostrarToast('Error en Retorno: ' + res.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión al registrar retorno: ' + err.message);
+        mostrarToast('Error de conexión al registrar retorno: ' + err.message);
     } finally {
         procesandoAccionCsg = false;
         btn.disabled = false;
@@ -722,7 +733,7 @@ async function abrirModalLiquidacion(csgId) {
     try {
         const resp = await fetch(`procesar_consignaciones.php?accion=obtener_detalle_consignacion&id=${encodeURIComponent(csgId)}`);
         const res = await leerJsonSeguro(resp);
-        if (!res.ok) { alert(res.mensaje); return; }
+        if (!res.ok) { mostrarToast(res.mensaje); return; }
 
         CONSIGNACION_ACTUAL = res.data;
         const csg = res.data.consignacion;
@@ -809,7 +820,7 @@ async function abrirModalLiquidacion(csgId) {
 
         abrirModal('modalLiquidacionFinanciera');
     } catch (err) {
-        alert('No se pudo preparar la liquidación: ' + err.message);
+        mostrarToast('No se pudo preparar la liquidación: ' + err.message);
     }
 }
 
@@ -874,7 +885,7 @@ function agregarFilaSplitLiq(metodoId = null, monto = null) {
 
 function eliminarFilaSplitLiq(idTemp) {
     if (LIQ_PAGOS_SPLIT.length <= 1) {
-        alert('Debe mantener al menos un instrumento de pago para cubrir la diferencia.');
+        mostrarToast('Debe mantener al menos un instrumento de pago para cubrir la diferencia.');
         return;
     }
     LIQ_PAGOS_SPLIT = LIQ_PAGOS_SPLIT.filter(p => p.id_temp !== idTemp);
@@ -975,7 +986,7 @@ function alCambiarMetodoSplitLiq(idTemp, sel) {
             LIQ_PAGOS_SPLIT = LIQ_PAGOS_SPLIT.filter(x => x.id_temp !== idTemp);
             renderizarSplitLiq();
             recalcularCuadreLiq();
-            alert('Ya existe una línea en Efectivo; el monto se consolidó automáticamente en ella.');
+            mostrarToast('Ya existe una línea en Efectivo; el monto se consolidó automáticamente en ella.');
             return;
         }
     }
@@ -1045,7 +1056,7 @@ async function guardarLiquidacionFinanciera(e) {
     const pin = document.getElementById('liqPin')?.value.trim();
 
     if (!csgId || !supervisorId || !pin) {
-        alert('Debe autorizar la liquidación con el supervisor y su PIN.');
+        mostrarToast('Debe autorizar la liquidación con el supervisor y su PIN.');
         return;
     }
 
@@ -1073,13 +1084,13 @@ async function guardarLiquidacionFinanciera(e) {
         });
         const res = await leerJsonSeguro(resp);
         if (res.ok) {
-            alert(res.mensaje);
-            window.location.reload();
+            mostrarToast(res.mensaje, 'exito');
+            setTimeout(() => window.location.reload(), 900);
         } else {
-            alert('Error en Liquidación: ' + res.mensaje);
+            mostrarToast('Error en Liquidación: ' + res.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión al liquidar consignación: ' + err.message);
+        mostrarToast('Error de conexión al liquidar consignación: ' + err.message);
     } finally {
         procesandoAccionCsg = false;
         btn.disabled = false;
@@ -1094,7 +1105,7 @@ async function abrirModalDetalle(csgId) {
     try {
         const resp = await fetch(`procesar_consignaciones.php?accion=obtener_detalle_consignacion&id=${encodeURIComponent(csgId)}`);
         const res = await leerJsonSeguro(resp);
-        if (!res.ok) { alert(res.mensaje); return; }
+        if (!res.ok) { mostrarToast(res.mensaje); return; }
 
         const csg = res.data.consignacion;
         const det = res.data.detalles || [];
@@ -1168,6 +1179,6 @@ async function abrirModalDetalle(csgId) {
 
         abrirModal('modalDetalleConsignacion');
     } catch (err) {
-        alert('No se pudo abrir el detalle: ' + err.message);
+        mostrarToast('No se pudo abrir el detalle: ' + err.message);
     }
 }

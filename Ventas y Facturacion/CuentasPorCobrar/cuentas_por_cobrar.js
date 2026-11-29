@@ -162,7 +162,7 @@ function alCambiarSeleccionItemCxc(chk) {
             (CLIENTE_ACTUAL_SELECCION && CLIENTE_ACTUAL_SELECCION !== clienteId) ||
             (MONEDA_ACTUAL_SELECCION && MONEDA_ACTUAL_SELECCION !== monedaId)
         ) {
-            alert('Solo puede consolidar deudas de un mismo cliente y una misma moneda en un recibo.');
+            mostrarToastSistema('Solo puede consolidar deudas de un mismo cliente y una misma moneda en un recibo.');
             chk.checked = false;
             return;
         }
@@ -219,7 +219,7 @@ function toggleSelectAllCxc(masterChk) {
     });
 
     if (mezclado) {
-        alert('Las deudas visibles pertenecen a varios clientes o monedas distintas. Filtre primero por un cliente específico.');
+        mostrarToastSistema('Las deudas visibles pertenecen a varios clientes o monedas distintas. Filtre primero por un cliente específico.');
         masterChk.checked = false;
         return;
     }
@@ -311,7 +311,7 @@ function obtenerFaltanteCobro() {
 
 async function abrirModalCobro() {
     if (FACTURAS_SELECCIONADAS.size === 0) {
-        alert('Debe seleccionar al menos una deuda para cobrar.');
+        mostrarToastSistema('Debe seleccionar al menos una deuda para cobrar.');
         return;
     }
 
@@ -427,7 +427,7 @@ function agregarLineaSplitCobro(metodoId = null, monto = null) {
 
 function eliminarLineaSplitCobro(idTemp) {
     if (PAGOS_SPLIT_COBROS.length <= 1) {
-        alert('Debe mantener al menos un instrumento de pago para el cobro.');
+        mostrarToastSistema('Debe mantener al menos un instrumento de pago para el cobro.');
         return;
     }
     PAGOS_SPLIT_COBROS = PAGOS_SPLIT_COBROS.filter(p => p.id_temp !== idTemp);
@@ -563,7 +563,7 @@ function alCambiarMetodoSplitCobro(idTemp, select) {
     const codigo = String(opt.getAttribute('data-codigo') || 'EFECTIVO').toUpperCase();
 
     if (['EFECTIVO', 'TARJETA'].includes(codigo) && (!SESION_CAJA_ACTIVA || !SESION_CAJA_ACTIVA.id)) {
-        alert('⚠️ Atención: Para cobros en Efectivo o Tarjeta necesitas un turno de caja ABIERTO en Control de Caja. Para cobros bancarios usa Transferencia o Cheque.');
+        mostrarToastSistema('⚠️ Atención: Para cobros en Efectivo o Tarjeta necesitas un turno de caja ABIERTO en Control de Caja. Para cobros bancarios usa Transferencia o Cheque.');
     }
 
     if (codigo === 'EFECTIVO') {
@@ -574,7 +574,7 @@ function alCambiarMetodoSplitCobro(idTemp, select) {
             PAGOS_SPLIT_COBROS = PAGOS_SPLIT_COBROS.filter(p => p.id_temp !== idTemp);
             renderizarSplitCobros();
             recalcularTotalesCobro();
-            alert('Ya existe una línea en Efectivo; el monto se consolidó automáticamente en ella.');
+            mostrarToastSistema('Ya existe una línea en Efectivo; el monto se consolidó automáticamente en ella.');
             return;
         }
     }
@@ -714,15 +714,15 @@ async function procesarLiquidacionCobro(e) {
         const data = await leerJsonSeguro(resp);
 
         if (data.ok) {
-            alert('¡Éxito! ' + data.mensaje);
+            mostrarToastSistema('¡Éxito! ' + data.mensaje);
             cerrarModal('modalCobro');
             limpiarSeleccionCxc();
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1100);
         } else {
-            alert('Error en Cobro: ' + data.mensaje);
+            mostrarToastSistema('Error en Cobro: ' + data.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión en cobro: ' + err.message);
+        mostrarToastSistema('Error de conexión en cobro: ' + err.message);
     } finally {
         procesandoCobro = false;
         if (btn) {
@@ -774,14 +774,14 @@ async function procesarAjusteCxc(e) {
         const resp = await fetch('procesar_cxc.php?accion=registrar_ajuste', { method: 'POST', body: formData });
         const data = await leerJsonSeguro(resp);
         if (data.ok) {
-            alert('¡Ajuste exitoso! ' + data.mensaje);
+            mostrarToastSistema('¡Ajuste exitoso! ' + data.mensaje);
             cerrarModal('modalAjusteCxc');
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1100);
         } else {
-            alert('Error al aplicar ajuste: ' + data.mensaje);
+            mostrarToastSistema('Error al aplicar ajuste: ' + data.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión al procesar ajuste: ' + err.message);
+        mostrarToastSistema('Error de conexión al procesar ajuste: ' + err.message);
     } finally {
         btn.disabled = false;
         btn.textContent = 'Aplicar Ajuste Contable';
@@ -992,11 +992,11 @@ document.addEventListener('click', (e) => {
 async function procesarRegistroCargo(e) {
     e.preventDefault();
     if (!document.getElementById('cxcCargoClienteId').value) {
-        alert('Debe seleccionar un cliente.');
+        mostrarToastSistema('Debe seleccionar un cliente.');
         return;
     }
     if (!document.getElementById('cxcCargoFacturaId').value) {
-        alert('Debe buscar y seleccionar la factura fiscal que modifica esta Nota de Débito (B03).');
+        mostrarToastSistema('Debe buscar y seleccionar la factura fiscal que modifica esta Nota de Débito (B03).');
         document.getElementById('inputBuscarFacturaCxc')?.focus();
         return;
     }
@@ -1012,14 +1012,14 @@ async function procesarRegistroCargo(e) {
         const resp = await fetch('procesar_cxc.php?accion=registrar_nota_debito_cargo', { method: 'POST', body: formData });
         const data = await leerJsonSeguro(resp);
         if (data.ok) {
-            alert('¡Éxito! ' + data.mensaje);
+            mostrarToastSistema('¡Éxito! ' + data.mensaje);
             cerrarModal('modalCargo');
-            window.location.reload();
+            setTimeout(() => window.location.reload(), 1100);
         } else {
-            alert('Error al registrar cargo: ' + data.mensaje);
+            mostrarToastSistema('Error al registrar cargo: ' + data.mensaje);
         }
     } catch (err) {
-        alert('Error de conexión: ' + err.message);
+        mostrarToastSistema('Error de conexión: ' + err.message);
     } finally {
         btn.disabled = false;
         btn.textContent = 'Emitir Nota de Débito (B03)';

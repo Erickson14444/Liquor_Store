@@ -329,7 +329,8 @@ function renderMovimientosBancarios(lista) {
           ${signo} ${fmtMoney(m.monto, sim)}
         </td>
         <td style="text-align:right; padding-right:18px; white-space:nowrap;">
-          <button type="button" class="btn btn-beige btn-sm" onclick="verDetalleMovimiento(${Number(m.id)})">🔍 Ver Volante</button>
+          <button type="button" class="btn btn-beige btn-sm" onclick="verDetalleMovimiento(${Number(m.id)})">Ver</button>
+          <a href="PDF/ver_pdf_movimiento.php?id=${Number(m.id)}" target="_blank" class="btn btn-beige btn-sm" style="text-decoration:none;" title="Ver / Descargar Volante PDF Oficial">📄 PDF</a>
         </td>
       </tr>
     `;
@@ -339,6 +340,8 @@ function renderMovimientosBancarios(lista) {
 async function verDetalleMovimiento(movimientoId) {
     const tit = document.getElementById('detMovTitulo');
     const body = document.getElementById('areaImpresionVolante');
+    const btnPdf = document.getElementById('btnPdfModalMov');
+    if (btnPdf) btnPdf.href = `PDF/ver_pdf_movimiento.php?id=${encodeURIComponent(movimientoId)}`;
 
     tit.textContent = `Movimiento Bancario #${movimientoId}`;
     body.innerHTML = '<p style="color:#8a7b70;">Consultando comprobante bancario...</p>';

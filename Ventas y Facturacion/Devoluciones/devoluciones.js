@@ -66,9 +66,9 @@ function abrirModalNuevaDevolucion() {
     setTimeout(() => document.getElementById('dev_fac_buscar')?.focus(), 90);
 }
 
-function cerrarModalDevolucion(forzar = false) {
+async function cerrarModalDevolucion(forzar = false) {
     const totalSel = estadoDevolucion.reduce((a, b) => a + (Number(b.cantidad) || 0), 0);
-    if (!forzar && totalSel > 0 && !confirm('Tienes artículos marcados para devolución. ¿Cerrar sin emitir la B04?')) {
+    if (!forzar && totalSel > 0 && !(await confirmarAccionSistema({ titulo: '¿Cerrar devolución?', mensaje: 'Tienes artículos marcados para devolución. ¿Cerrar sin emitir la B04?', textoConfirmar: 'Sí, Cerrar', textoCancelar: 'Volver' }))) {
         return;
     }
     cerrarModal('modalNuevaDevolucion');
@@ -413,16 +413,16 @@ async function guardarDevolucion(e) {
         mostrarToast(data.mensaje || 'Nota de Crédito B04 emitida.');
 
         if (data.codigo_credito) {
-            alert(
-                `♻️ NOTA DE CRÉDITO B04 EMITIDA\n\n` +
-                `NCF: ${data.ncf_nota_credito}\n` +
-                `Código Saldo a Favor: ${data.codigo_credito}\n` +
-                `Monto disponible: RD$ ${Number(data.saldo_disponible || 0).toFixed(2)}\n` +
-                `Vence: ${data.fecha_vencimiento_saldo} (15 días)`
+            mostrarToastSistema(
+                `♻️ NOTA DE CRÉDITO B04 EMITIDA\n` +
+                `NCF: ${data.ncf_nota_credito} | Código Saldo a Favor: ${data.codigo_credito}\n` +
+                `Monto disponible: RD$ ${Number(data.saldo_disponible || 0).toFixed(2)} | Vence: ${data.fecha_vencimiento_saldo} (15 días)`,
+                5500
             );
+            setTimeout(() => window.location.reload(), 2400);
+        } else {
+            setTimeout(() => window.location.reload(), 900);
         }
-
-        setTimeout(() => window.location.reload(), 900);
     } catch (err) {
         mostrarToast('Error de red al emitir la Nota de Crédito.', true);
         btn.disabled = false;
@@ -436,6 +436,8 @@ async function guardarDevolucion(e) {
 async function verDetalleDevolucion(devolucionId) {
     const tit = document.getElementById('detB04Titulo');
     const body = document.getElementById('areaImpresionB04');
+    const btnPdf = document.getElementById('btnPdfModalB04');
+    if (btnPdf) btnPdf.href = `PDF/ver_pdf_devolucion.php?id=${encodeURIComponent(devolucionId)}`;
 
     tit.textContent = 'Nota de Crédito B04';
     body.innerHTML = '<p style="color:#888;">Consultando Nota de Crédito...</p>';

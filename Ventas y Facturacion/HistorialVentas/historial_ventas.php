@@ -470,17 +470,18 @@ $inicioDeMes = date('Y-m-01');
     <!-- ======================================================================== -->
     <div id="modalComprobanteVenta" class="modal-overlay"
         onclick="if(event.target.id==='modalComprobanteVenta') cerrarModal('modalComprobanteVenta')">
-        <div class="modal-box modal-lg" style="max-width: 760px;">
+        <div class="modal-box modal-lg" style="max-width: 1020px; width: 94vw;">
             <div class="modal-header no-print">
                 <h3 class="modal-title" id="detFacTitulo">Detalle de Comprobante</h3>
                 <button type="button" class="btn-close" onclick="cerrarModal('modalComprobanteVenta')">&times;</button>
             </div>
-            <div class="modal-body" id="areaImpresionFactura" style="max-height: 74vh; overflow-y: auto;">
+            <div class="modal-body" id="areaImpresionFactura" style="max-height: 82vh; overflow-y: auto;">
                 <p style="color: #888;">Consultando factura...</p>
             </div>
             <div class="modal-footer no-print">
-                <button type="button" class="btn btn-outline" onclick="imprimirComprobanteIndividual()">🖨️ Reimprimir /
-                    PDF</button>
+                <a id="btnTicketModalFac" href="#" target="_blank" class="btn btn-outline" style="text-decoration: none;" title="Ver / Imprimir Ticket Térmico 80mm">🧾 Ticket 80mm</a>
+                <a id="btnPdfModalFac" href="#" target="_blank" class="btn btn-outline" style="text-decoration: none;" title="Ver / Descargar Factura Tamaño Carta">📄 PDF Carta</a>
+                <button type="button" class="btn btn-outline" onclick="imprimirPdfDirecto(document.getElementById('btnPdfModalFac').getAttribute('href'))">🖨️ Imprimir</button>
                 <button type="button" class="btn btn-secondary"
                     onclick="cerrarModal('modalComprobanteVenta')">Cerrar</button>
             </div>

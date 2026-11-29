@@ -169,8 +169,8 @@ function editarUsuario(u) {
   document.getElementById('modalUsuario').classList.add('open');
 }
 
-function cerrarModal(forzar = false) {
-  if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+async function cerrarModal(forzar = false) {
+  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
   document.getElementById('modalUsuario').classList.remove('open');
 }
 
@@ -194,14 +194,14 @@ function toggleEstadoUsuario(usuarioId, checked, checkboxEl) {
       } else {
         if (checkboxEl) checkboxEl.checked = !checked;
         if (toggleText) toggleText.textContent = (!checked) ? 'Activo' : 'Inactivo';
-        alert(data.message || 'Error al cambiar estado');
+        mostrarToastSistema(data.message || 'Error al cambiar estado');
       }
     })
     .catch(err => {
       if (checkboxEl) checkboxEl.checked = !checked;
       if (toggleText) toggleText.textContent = (!checked) ? 'Activo' : 'Inactivo';
       console.error(err);
-      alert('Error al comunicarse con el servidor.');
+      mostrarToastSistema('Error al comunicarse con el servidor.');
     });
 }
 

@@ -96,10 +96,9 @@ if (!function_exists('obtenerSupervisoresAutorizados')) {
                   WHERE ur.usuario_id = u.usuario_id
                     AND r.es_activo = TRUE
                     AND (
-                        UPPER(perm.clave_sistema) = 'AUTORIZAR_CON_PIN' 
+                        UPPER(perm.clave_sistema) = 'AUTORIZAR_CON_PIN'
+                        OR UPPER(perm.clave_sistema) = 'SUPERVISOR_PIN'
                         OR UPPER(perm.clave_sistema) LIKE '%PIN%'
-                        OR UPPER(r.nombre) LIKE '%SUPERVISOR%'
-                        OR UPPER(r.nombre) LIKE '%ADMIN%'
                     )
               )
             ORDER BY nombre_completo ASC
@@ -140,10 +139,9 @@ if (!function_exists('validarPinSupervisor')) {
                        WHERE ur.usuario_id = u.usuario_id
                          AND r.es_activo = TRUE
                          AND (
-                             UPPER(perm.clave_sistema) = 'AUTORIZAR_CON_PIN' 
+                             UPPER(perm.clave_sistema) = 'AUTORIZAR_CON_PIN'
+                             OR UPPER(perm.clave_sistema) = 'SUPERVISOR_PIN'
                              OR UPPER(perm.clave_sistema) LIKE '%PIN%'
-                             OR UPPER(r.nombre) LIKE '%SUPERVISOR%'
-                             OR UPPER(r.nombre) LIKE '%ADMIN%'
                          )
                    ) AS tiene_permiso_pin
             FROM seguridad.usuarios u

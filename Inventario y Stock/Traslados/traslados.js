@@ -19,12 +19,15 @@ function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
+let TIMER_TOAST_TRA = null;
 function mostrarToast(msg) {
     const t = document.getElementById('toast');
     if (!t) return;
+    t.style.zIndex = '9999';
     t.textContent = msg;
     t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), 3200);
+    clearTimeout(TIMER_TOAST_TRA);
+    TIMER_TOAST_TRA = setTimeout(() => t.classList.remove('show'), 3800);
 }
 
 // ============================================================================
@@ -44,17 +47,41 @@ function abrirModalNuevoTraslado() {
 
     limpiarConstructorLinea();
     renderizarCarrito();
+    validarAlmacenesDistintos(false);
     document.getElementById('modalNuevoTraslado').classList.add('open');
 }
 
-function cerrarModalNuevoTraslado(forzar = false) {
-    if (!forzar && carritoTraslado.length > 0 && !confirm('Tienes líneas en el carrito del traslado. ¿Seguro que deseas cancelar?')) {
+async function cerrarModalNuevoTraslado(forzar = false) {
+    if (!forzar && carritoTraslado.length > 0 && !(await confirmarAccionSistema({ titulo: '¿Cancelar traslado?', mensaje: 'Tienes líneas en el carrito del traslado. ¿Seguro que deseas cancelar?', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) {
         return;
     }
     document.getElementById('modalNuevoTraslado').classList.remove('open');
 }
 
+function validarAlmacenesDistintos(mostrarAviso = true) {
+    const selOrigen = document.getElementById('almacen_origen_id');
+    const selDestino = document.getElementById('almacen_destino_id');
+    const aviso = document.getElementById('avisoMismoAlmacen');
+    const origenId = selOrigen ? selOrigen.value : '';
+    const destinoId = selDestino ? selDestino.value : '';
+    const sonIguales = (origenId !== '' && destinoId !== '' && origenId === destinoId);
+
+    if (aviso) {
+        aviso.style.display = sonIguales ? 'block' : 'none';
+    }
+    if (sonIguales && mostrarAviso) {
+        const msg = '⚠️ El almacén de origen y el de destino no pueden ser el mismo.';
+        if (typeof mostrarToastSistema === 'function') {
+            mostrarToastSistema(msg);
+        } else {
+            mostrarToast(msg);
+        }
+    }
+    return !sonIguales;
+}
+
 function alCambiarAlmacenOrigen() {
+    validarAlmacenesDistintos(true);
     if (carritoTraslado.length > 0) {
         carritoTraslado = [];
         renderizarCarrito();
@@ -65,12 +92,16 @@ function alCambiarAlmacenOrigen() {
     }
 }
 
+function alCambiarAlmacenDestino() {
+    validarAlmacenesDistintos(true);
+}
+
 async function buscarPorCodigoBarra() {
     const origenId = document.getElementById('almacen_origen_id').value;
     const codigo = document.getElementById('linea_barcode').value.trim();
 
     if (!origenId) {
-        alert('Primero selecciona el almacén de origen en el Paso 1.');
+        mostrarToast('Primero selecciona el almacén de origen en el Paso 1.');
         document.getElementById('almacen_origen_id').focus();
         return;
     }
@@ -94,7 +125,7 @@ async function buscarPorCodigoBarra() {
         document.getElementById('linea_cantidad').select();
     } catch (err) {
         console.error(err);
-        alert('Error de red al buscar el código de barras.');
+        mostrarToast('Error de red al buscar el código de barras.');
     }
 }
 
@@ -121,7 +152,7 @@ async function cargarDatosProductoEnOrigen(codigoBarraPreseleccion = '') {
         return;
     }
     if (!origenId) {
-        alert('Selecciona primero el almacén de origen en el Paso 1.');
+        mostrarToast('Selecciona primero el almacén de origen en el Paso 1.');
         document.getElementById('linea_producto_id').value = '';
         selLote.innerHTML = '<option value="">-- Primero selecciona Almacén Origen --</option>';
         return;
@@ -133,7 +164,7 @@ async function cargarDatosProductoEnOrigen(codigoBarraPreseleccion = '') {
         const data = await res.json();
 
         if (data.status !== 'success') {
-            alert(data.message || 'No se pudieron consultar los lotes.');
+            mostrarToast(data.message || 'No se pudieron consultar los lotes.');
             return;
         }
 
@@ -180,7 +211,7 @@ async function cargarDatosProductoEnOrigen(codigoBarraPreseleccion = '') {
         }
     } catch (err) {
         console.error(err);
-        alert('Error de red al consultar stock en almacén origen.');
+        mostrarToast('Error de red al consultar stock en almacén origen.');
     }
 }
 
@@ -212,11 +243,11 @@ function limpiarConstructorLinea() {
 function agregarLineaAlCarrito() {
     const origenId = document.getElementById('almacen_origen_id').value;
     if (!origenId) {
-        alert('Primero selecciona el almacén de origen en el Paso 1.');
+        mostrarToast('Primero selecciona el almacén de origen en el Paso 1.');
         return;
     }
     if (!productoActualInfo) {
-        alert('Selecciona un producto maestro antes de agregar al traslado.');
+        mostrarToast('Selecciona un producto maestro antes de agregar al traslado.');
         return;
     }
 
@@ -227,13 +258,13 @@ function agregarLineaAlCarrito() {
     const cantPres = parseInt(document.getElementById('linea_cantidad').value || '0', 10);
 
     if (isNaN(cantPres) || cantPres < 1) {
-        alert('La cantidad debe ser un número entero mayor o igual a 1.');
+        mostrarToast('La cantidad debe ser un número entero mayor o igual a 1.');
         return;
     }
 
     const selLote = document.getElementById('linea_lote_id');
     if (selLote.value === '') {
-        alert('Debes seleccionar un lote con stock disponible.');
+        mostrarToast('Debes seleccionar un lote con stock disponible.');
         return;
     }
 
@@ -249,7 +280,7 @@ function agregarLineaAlCarrito() {
     const acumuladas = (existente ? existente.cantidad_unidades : 0) + totalUnidades;
 
     if (acumuladas > disponible) {
-        alert(`Stock disponible insuficiente para ${productoActualInfo.sku} (${loteTexto}). Disponible: ${disponible} uds., intentando trasladar: ${acumuladas} uds.`);
+        mostrarToast(`Solo hay ${disponible} uds. disponibles para ${productoActualInfo.sku} (${loteTexto}).`);
         return;
     }
 
@@ -325,15 +356,15 @@ async function emitirTraslado(e) {
     const destinoId = parseInt(document.getElementById('almacen_destino_id').value || '0', 10);
 
     if (origenId <= 0 || destinoId <= 0) {
-        alert('Debes seleccionar almacén origen y almacén destino.');
+        mostrarToast('Debes seleccionar almacén origen y almacén destino.');
         return;
     }
     if (origenId === destinoId) {
-        alert('El almacén origen y el almacén destino no pueden ser el mismo.');
+        mostrarToast('El almacén origen y el almacén destino no pueden ser el mismo.');
         return;
     }
     if (carritoTraslado.length === 0) {
-        alert('Agrega al menos un producto al carrito del traslado.');
+        mostrarToast('Agrega al menos un producto al carrito del traslado.');
         return;
     }
 
@@ -367,13 +398,13 @@ async function emitirTraslado(e) {
         } else {
             btn.disabled = false;
             btn.textContent = txtOriginal;
-            alert(data.message || 'Error al emitir traslado.');
+            mostrarToast(data.message || 'Error al emitir traslado.');
         }
     } catch (err) {
         console.error(err);
         btn.disabled = false;
         btn.textContent = txtOriginal;
-        alert('Error de red al comunicarse con el servidor.');
+        mostrarToast('Error de red al comunicarse con el servidor.');
     }
 }
 
@@ -385,7 +416,7 @@ function abrirModalCatalogo() {
     const origenId = selAlm ? selAlm.value : '';
 
     if (!origenId) {
-        alert('Primero selecciona el almacén de origen en el Paso 1 para consultar existencias reales.');
+        mostrarToast('Primero selecciona el almacén de origen en el Paso 1 para consultar existencias reales.');
         if (selAlm) selAlm.focus();
         return;
     }
@@ -537,7 +568,7 @@ async function abrirModalRecibir(trasladoId) {
         const data = await res.json();
 
         if (data.status !== 'success') {
-            alert(data.message || 'No se pudo cargar el traslado.');
+            mostrarToast(data.message || 'No se pudo cargar el traslado.');
             cerrarModalRecibir();
             return;
         }
@@ -589,7 +620,7 @@ async function abrirModalRecibir(trasladoId) {
         evaluarFaltantesRecepcion();
     } catch (err) {
         console.error(err);
-        alert('Error de red al cargar el traslado.');
+        mostrarToast('Error de red al cargar el traslado.');
         cerrarModalRecibir();
     }
 }
@@ -664,17 +695,17 @@ async function confirmarRecepcion(e) {
 
     if (hayFaltantes) {
         if (justificacion.length < 5) {
-            alert('Indica la justificación del faltante o rotura (mínimo 5 caracteres).');
+            mostrarToast('Indica la justificación del faltante o rotura (mínimo 5 caracteres).');
             document.getElementById('recibirJustificacion').focus();
             return;
         }
         if (!supervisorId) {
-            alert('Selecciona el supervisor que autoriza la merma automática.');
+            mostrarToast('Selecciona el supervisor que autoriza la merma automática.');
             document.getElementById('recibirSupervisorId').focus();
             return;
         }
         if (!/^\d{4,6}$/.test(pin)) {
-            alert('Ingresa un PIN de supervisor válido (4 a 6 dígitos).');
+            mostrarToast('Ingresa un PIN de supervisor válido (4 a 6 dígitos).');
             document.getElementById('recibirPin').focus();
             return;
         }
@@ -707,13 +738,13 @@ async function confirmarRecepcion(e) {
         } else {
             btn.disabled = false;
             btn.textContent = txtOriginal;
-            alert(data.message || 'Error al confirmar la recepción.');
+            mostrarToast(data.message || 'Error al confirmar la recepción.');
         }
     } catch (err) {
         console.error(err);
         btn.disabled = false;
         btn.textContent = txtOriginal;
-        alert('Error de red al comunicarse con el servidor.');
+        mostrarToast('Error de red al comunicarse con el servidor.');
     }
 }
 
@@ -742,11 +773,11 @@ async function confirmarCancelacion(e) {
     const pin = document.getElementById('cancelarPin').value.trim();
 
     if (justificacion.length < 5) {
-        alert('Indica el motivo de cancelación (mínimo 5 caracteres).');
+        mostrarToast('Indica el motivo de cancelación (mínimo 5 caracteres).');
         return;
     }
     if (!supervisorId || !/^\d{4,6}$/.test(pin)) {
-        alert('Debes seleccionar un supervisor y digitar un PIN válido (4 a 6 dígitos).');
+        mostrarToast('Debes seleccionar un supervisor y digitar un PIN válido (4 a 6 dígitos).');
         return;
     }
 
@@ -776,13 +807,13 @@ async function confirmarCancelacion(e) {
         } else {
             btn.disabled = false;
             btn.textContent = txtOriginal;
-            alert(data.message || 'Error al cancelar el traslado.');
+            mostrarToast(data.message || 'Error al cancelar el traslado.');
         }
     } catch (err) {
         console.error(err);
         btn.disabled = false;
         btn.textContent = txtOriginal;
-        alert('Error de red al cancelar el traslado.');
+        mostrarToast('Error de red al cancelar el traslado.');
     }
 }
 

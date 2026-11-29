@@ -296,8 +296,8 @@ function editarPresentacion(pres) {
   document.getElementById('modalPresentacion').classList.add('open');
 }
 
-function cerrarModal(forzar = false) {
-  if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+async function cerrarModal(forzar = false) {
+  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
   document.getElementById('modalPresentacion').classList.remove('open');
 }
 

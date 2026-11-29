@@ -111,9 +111,9 @@ $inicioDeMes = date('Y-m-01');
 
         .kf-alm-pill {
             display: inline-block;
-            font-size: 0.71rem;
+            font-size: 0.69rem;
             font-weight: 700;
-            padding: 2px 7px;
+            padding: 1px 6px;
             border-radius: 99px;
             background: #f3ece1;
             color: #5a3818;
@@ -124,11 +124,50 @@ $inicioDeMes = date('Y-m-01');
 
         .kf-badge {
             display: inline-block;
-            font-size: 0.71rem;
+            font-size: 0.7rem;
             font-weight: 800;
-            padding: 3px 8px;
+            padding: 2px 7px;
             border-radius: 5px;
             white-space: nowrap;
+        }
+
+        #panelTab_inventario .table-wrapper {
+            overflow-x: hidden;
+        }
+
+        #panelTab_inventario .data-table {
+            width: 100%;
+            font-size: 0.81rem;
+        }
+
+        #panelTab_inventario .data-table th {
+            padding: 9px 7px;
+            font-size: 0.7rem;
+            line-height: 1.2;
+            white-space: normal;
+        }
+
+        #panelTab_inventario .data-table td {
+            padding: 8px 7px;
+            vertical-align: middle;
+        }
+
+        #panelTab_inventario .data-table th:first-child,
+        #panelTab_inventario .data-table td:first-child {
+            padding-left: 14px;
+            min-width: 165px;
+        }
+
+        #panelTab_inventario .data-table th:last-child,
+        #panelTab_inventario .data-table td:last-child {
+            padding-right: 12px !important;
+        }
+
+        #panelTab_inventario .data-table td:last-child .btn-sm {
+            padding: 4px 8px;
+            font-size: 0.75rem;
+            height: 28px;
+            line-height: 1;
         }
 
         .kf-kardex-strip {
@@ -371,13 +410,13 @@ $inicioDeMes = date('Y-m-01');
                         <thead>
                             <tr>
                                 <th>SKU / PRODUCTO</th>
-                                <th>DISTRIBUCIÓN POR ALMACÉN</th>
-                                <th style="text-align:center;">STOCK TOTAL (FÍS. / DISP.)</th>
-                                <th style="text-align:center;">PRÓX. VENC. FEFO</th>
-                                <th style="text-align:right;">COSTO PROM. / PVP</th>
-                                <th style="text-align:right;">VALORACIÓN COSTO</th>
-                                <th style="text-align:right;">VALORACIÓN VENTA</th>
-                                <th class="no-print" style="text-align:right; padding-right:16px;">ACCIONES</th>
+                                <th>ALMACÉN</th>
+                                <th style="text-align:center;">STOCK (FÍS. / DISP.)</th>
+                                <th style="text-align:center;">VENC. FEFO</th>
+                                <th style="text-align:right;">COSTO / PVP</th>
+                                <th style="text-align:right;">VAL. COSTO</th>
+                                <th style="text-align:right;">VAL. VENTA</th>
+                                <th class="no-print" style="text-align:right;">ACCIONES</th>
                             </tr>
                         </thead>
                         <tbody id="tbodyInvConsolidado">

@@ -48,7 +48,9 @@ $isSubdir = in_array($currentDir, [
   'AuditoriaForense',
   'MovimientosBancarios',
   'KardexFefo',
-  'FiscalDgii'
+  'FiscalDgii',
+  'promociones',
+  'cupones'
 ]);
 
 if ($isSubdir) {
@@ -344,10 +346,10 @@ $isConfigActive = $isConfigOnlyActive;
           <span class="sidebar-chevron">▸</span>
         </div>
         <ul class="sidebar-subnav">
-          <li><a href="<?= $promoPfx ?>promociones.php"
+          <li><a href="<?= $promoPfx ?>promociones/promociones.php"
               class="sidebar-sublink <?= ($currentPage === 'promociones.php') ? 'active' : '' ?>"><span>🎁</span> Campañas
               y Reglas</a></li>
-          <li><a href="<?= $promoPfx ?>cupones.php"
+          <li><a href="<?= $promoPfx ?>cupones/cupones.php"
               class="sidebar-sublink <?= ($currentPage === 'cupones.php') ? 'active' : '' ?>"><span>🏷️</span> Cupones
               &amp; Descuentos</a></li>
         </ul>
@@ -613,5 +615,186 @@ $isConfigActive = $isConfigOnlyActive;
         if (el.value !== limpio) el.value = limpio;
       }
     }, true);
+  })();
+
+  // ==========================================================================
+  // NOTIFICACIONES TOAST Y MODAL DE CONFIRMACIÓN GLOBALES (SIN DIALOGS NATIVOS)
+  // ==========================================================================
+  (function () {
+    let toastTimer = null;
+
+    window.mostrarToastSistema = function (mensaje, duracion) {
+      const texto = String(mensaje ?? '').trim();
+      if (!texto) return;
+
+      let toast = document.getElementById('toastSistemaGlobal');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'toastSistemaGlobal';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        toast.style.cssText = [
+          'position: fixed',
+          'bottom: 24px',
+          'right: 24px',
+          'background-color: #211711',
+          'color: #ffffff',
+          'border-left: 4px solid #c88b3a',
+          'padding: 13px 22px',
+          'border-radius: 6px',
+          'font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+          'font-size: 0.9rem',
+          'font-weight: 500',
+          'line-height: 1.45',
+          'max-width: min(520px, calc(100vw - 32px))',
+          'white-space: pre-line',
+          'box-shadow: 0 10px 28px rgba(0, 0, 0, 0.30)',
+          'opacity: 0',
+          'transform: translateY(10px)',
+          'pointer-events: none',
+          'transition: opacity 0.22s ease, transform 0.22s ease',
+          'z-index: 100000'
+        ].join('; ');
+        document.body.appendChild(toast);
+      }
+
+      toast.textContent = texto;
+      toast.style.opacity = '1';
+      toast.style.transform = 'translateY(0)';
+
+      if (toastTimer) clearTimeout(toastTimer);
+      const ms = typeof duracion === 'number' ? duracion : (texto.length > 90 ? 5200 : 3800);
+      toastTimer = setTimeout(function () {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(10px)';
+      }, ms);
+    };
+
+    window.confirmarAccionSistema = function (opciones) {
+      const cfg = (typeof opciones === 'string') ? { mensaje: opciones } : (opciones || {});
+      const {
+        titulo = '¿Confirmar acción?',
+        mensaje = '¿Estás seguro de que deseas continuar?',
+        detalle = '',
+        textoConfirmar = 'Sí, Confirmar',
+        textoCancelar = 'Cancelar',
+        tipo = 'pregunta'
+      } = cfg;
+
+      return new Promise(function (resolve) {
+        let modal = document.getElementById('modalConfirmSistemaGlobal');
+        if (!modal) {
+          modal = document.createElement('div');
+          modal.id = 'modalConfirmSistemaGlobal';
+          modal.style.cssText = 'display: none; position: fixed; inset: 0; z-index: 99999; align-items: center; justify-content: center; background: rgba(20, 14, 9, 0.65); backdrop-filter: blur(4px); padding: 16px;';
+          modal.innerHTML = `
+            <div style="max-width: 400px; width: 100%; background: #ffffff; border-radius: 14px; border: 1.5px solid #d4c1a7; box-shadow: 0 18px 45px rgba(28, 18, 12, 0.35); padding: 0; overflow: hidden; animation: hiConfirmPop 0.22s ease-out; margin: auto; text-align: center;">
+              <div id="hiConfirmIcono" style="padding-top: 22px;"></div>
+              <div style="padding: 10px 24px 20px;">
+                <h3 id="hiConfirmTitulo" style="margin: 0 0 10px 0; font-family: Georgia, serif; font-size: 1.2rem; color: #211813; font-weight: 700; line-height: 1.3;"></h3>
+                <div id="hiConfirmTexto" style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 0.92rem; color: #554436; line-height: 1.5;"></div>
+                <div id="hiConfirmDetalle" style="margin-top: 10px; font-size: 0.82rem; color: #735d48; background: #faf5ee; border: 1px solid #ebdcc5; border-radius: 6px; padding: 8px 10px; display: none;"></div>
+              </div>
+              <div style="background: #fbf8f3; border-top: 1px solid #ebdcc5; padding: 14px 20px; display: flex; justify-content: center; gap: 10px;">
+                <button type="button" id="hiConfirmBtnCancel" style="padding: 9px 20px; font-weight: 600; border-radius: 8px; font-size: 0.9rem; background: #f5efe6; color: #2d2118; border: 1px solid #d8c8b0; cursor: pointer; font-family: inherit;">Cancelar</button>
+                <button type="button" id="hiConfirmBtnOk" style="min-width: 120px; padding: 9px 22px; font-weight: 700; border-radius: 8px; font-size: 0.9rem; background: #9f6728; color: #ffffff; border: 1px solid #8c5920; cursor: pointer; box-shadow: 0 2px 6px rgba(159, 103, 40, 0.25); font-family: inherit;">Confirmar</button>
+              </div>
+            </div>
+          `;
+          document.body.appendChild(modal);
+
+          if (!document.getElementById('styleHiConfirmPop')) {
+            const st = document.createElement('style');
+            st.id = 'styleHiConfirmPop';
+            st.textContent = '@keyframes hiConfirmPop { from { opacity: 0; transform: scale(0.92) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }';
+            document.head.appendChild(st);
+          }
+        }
+
+        const iconoCont = document.getElementById('hiConfirmIcono');
+        if (tipo === 'peligro' || tipo === 'error') {
+          iconoCont.innerHTML = '<div style="width: 52px; height: 52px; border-radius: 50%; background: #fdeeee; border: 2px solid #f59e9e; color: #c62828; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; margin: 0 auto;">⚠️</div>';
+        } else {
+          iconoCont.innerHTML = '<div style="width: 52px; height: 52px; border-radius: 50%; background: #fff8e6; border: 2px solid #f5cf7a; color: #b78103; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; margin: 0 auto;">⚠️</div>';
+        }
+
+        const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        document.getElementById('hiConfirmTitulo').textContent = titulo;
+        document.getElementById('hiConfirmTexto').innerHTML = escHtml(mensaje).replace(/\n/g, '<br>');
+
+        const detEl = document.getElementById('hiConfirmDetalle');
+        if (detalle && String(detalle).trim() !== '') {
+          detEl.innerHTML = escHtml(detalle).replace(/\n/g, '<br>');
+          detEl.style.display = 'block';
+        } else {
+          detEl.style.display = 'none';
+          detEl.innerHTML = '';
+        }
+
+        const btnOk = document.getElementById('hiConfirmBtnOk');
+        const btnCancel = document.getElementById('hiConfirmBtnCancel');
+        btnOk.textContent = textoConfirmar;
+        btnCancel.textContent = textoCancelar;
+
+        const cerrar = function (resultado) {
+          modal.style.display = 'none';
+          document.removeEventListener('keydown', onKeyDown);
+          modal.onclick = null;
+          btnOk.onclick = null;
+          btnCancel.onclick = null;
+          resolve(resultado);
+        };
+
+        const onKeyDown = function (e) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            cerrar(false);
+          }
+        };
+
+        btnCancel.onclick = function () { cerrar(false); };
+        btnOk.onclick = function () { cerrar(true); };
+        modal.onclick = function (e) { if (e.target === modal) cerrar(false); };
+        document.addEventListener('keydown', onKeyDown);
+
+        modal.style.display = 'flex';
+        btnOk.focus();
+      });
+    };
+
+    window.imprimirPdfDirecto = function (urlPdf, alFinalizar) {
+      if (!urlPdf || urlPdf === '#') {
+        if (typeof alFinalizar === 'function') alFinalizar();
+        return;
+      }
+      let frame = document.getElementById('iframeImpresionPdfGlobal');
+      if (frame) frame.remove();
+
+      let finalizado = false;
+      const terminar = function () {
+        if (finalizado) return;
+        finalizado = true;
+        if (typeof alFinalizar === 'function') alFinalizar();
+      };
+
+      frame = document.createElement('iframe');
+      frame.id = 'iframeImpresionPdfGlobal';
+      frame.style.cssText = 'position:fixed; right:0; bottom:0; width:1px; height:1px; border:0; opacity:0; pointer-events:none;';
+      frame.onload = function () {
+        try {
+          if (typeof alFinalizar === 'function') {
+            frame.contentWindow.onafterprint = terminar;
+            window.addEventListener('focus', terminar, { once: true });
+          }
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+        } catch (err) {
+          window.open(urlPdf, '_blank');
+          terminar();
+        }
+      };
+      frame.src = urlPdf;
+      document.body.appendChild(frame);
+    };
   })();
 </script>

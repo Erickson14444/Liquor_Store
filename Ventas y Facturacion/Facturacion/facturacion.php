@@ -1705,13 +1705,17 @@ foreach ($secuenciasFiscales as $sec) {
 
   <!-- MODAL 6B: DETALLE DE FACTURA -->
   <div id="modalDetalleFactura" class="modal-overlay" style="z-index: 1200;">
-    <div class="modal-box modal-lg">
+    <div class="modal-box modal-lg" style="max-width: 1020px; width: 94vw;">
       <div class="modal-header">
         <h3 class="modal-title" id="detFacTitulo">Detalle de Factura</h3>
         <button type="button" class="btn-close" onclick="cerrarModal('modalDetalleFactura')">&times;</button>
       </div>
-      <div class="modal-body" id="detFacBody" style="max-height: 70vh; overflow-y: auto;"></div>
+      <div class="modal-body" id="detFacBody" style="max-height: 82vh; overflow-y: auto;"></div>
       <div class="modal-footer">
+        <a id="btnTicketDetFacPos" href="#" target="_blank" class="btn btn-outline" style="text-decoration: none;"
+          title="Ver Ticket Térmico 80mm">🧾 Ticket 80mm</a>
+        <button type="button" class="btn btn-outline"
+          onclick="imprimirPdfDirecto(document.getElementById('btnTicketDetFacPos').getAttribute('href'))">🖨️ Imprimir Ticket</button>
         <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalDetalleFactura')">Cerrar</button>
       </div>
     </div>

@@ -600,7 +600,8 @@ $inicioDeMes = date('Y-m-01');
                 <p style="color: #8a7b70;">Cargando detalle...</p>
             </div>
             <div class="modal-footer no-print">
-                <button type="button" class="btn btn-beige" onclick="window.print()">🖨️ Imprimir / PDF</button>
+                <a id="btnPdfModalMov" href="#" target="_blank" class="btn btn-beige" style="text-decoration: none;">📄 PDF</a>
+                <button type="button" class="btn btn-beige" onclick="imprimirPdfDirecto(document.getElementById('btnPdfModalMov').getAttribute('href'))">🖨️ Imprimir</button>
                 <button type="button" class="btn btn-gold"
                     onclick="cerrarModal('modalDetalleMovimiento')">Cerrar</button>
             </div>

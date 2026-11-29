@@ -525,7 +525,7 @@ try {
             <?php endif; ?>
 
             <?php if (!isset($verPromociones) || $verPromociones): ?>
-              <a href="../Gestion de Promociones/promociones.php" class="dash-process-item">
+              <a href="../Gestion de Promociones/promociones/promociones.php" class="dash-process-item">
                 <div class="dash-process-icon">🎁</div>
                 <div class="dash-process-info">
                   <h4>Gestión de Promociones</h4>

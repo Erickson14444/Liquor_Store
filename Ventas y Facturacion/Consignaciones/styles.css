@@ -417,3 +417,78 @@
     grid-template-columns: 1fr !important;
   }
 }
+/* Toast compacto esquina inferior derecha (estilo Mantenimientos) */
+.toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  max-width: 440px;
+  background: #211813;
+  color: #ffffff;
+  padding: 11px 16px;
+  border-radius: 8px;
+  border-left: 4px solid #d4a359;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  z-index: 9999;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.toast.toast-exito {
+  border-left-color: #2e7d52;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+/* ==================== TABLAS COMPACTAS SIN SCROLL HORIZONTAL ==================== */
+.csg-table-wrap {
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.csg-table-compact {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.csg-table-compact thead th {
+  padding: 9px 8px;
+  font-size: 0.67rem;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.csg-table-compact tbody td {
+  padding: 9px 8px;
+  font-size: 0.81rem;
+  vertical-align: middle;
+  word-break: break-word;
+}
+
+.csg-table-compact .csg-actions-cell {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+}
+
+.csg-table-compact .csg-actions-cell .btn-sm {
+  padding: 5px 7px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .csg-table-wrap {
+    overflow-x: auto;
+  }
+}

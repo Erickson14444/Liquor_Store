@@ -11,7 +11,7 @@
 require_once __DIR__ . '/../../config/conexion.php';
 require_once __DIR__ . '/../../config/auditoria_helper.php';
 
-requerirSesionActiva(false, '../../Login y Menu/login.php');
+$sesionUsuarioId = requerirSesionActiva(false, '../../Login y Menu/login.php');
 
 $traslados = [];
 $almacenes = [];
@@ -391,7 +391,8 @@ $badgesEstado = [
                             </div>
                             <div class="form-group" style="margin-bottom: 0;">
                                 <label for="almacen_destino_id" class="form-label">Almacén Destino (Hacia) *</label>
-                                <select id="almacen_destino_id" class="form-control" required>
+                                <select id="almacen_destino_id" class="form-control" required
+                                    onchange="alCambiarAlmacenDestino()">
                                     <option value="">-- Seleccionar Almacén Destino --</option>
                                     <?php foreach ($almacenes as $alm): ?>
                                         <option value="<?= intval($alm['id']) ?>"><?= htmlspecialchars($alm['nombre']) ?>
@@ -399,6 +400,10 @@ $badgesEstado = [
                                     <?php endforeach; ?>
                                 </select>
                             </div>
+                        </div>
+                        <div id="avisoMismoAlmacen"
+                            style="display: none; margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: #fff4e5; border: 1px solid #f0c36d; color: #8a4b08; font-size: 0.84rem; font-weight: 600;">
+                            ⚠️ El almacén de origen y el almacén de destino no pueden ser el mismo. Selecciona dos almacenes distintos.
                         </div>
                     </div>
 
@@ -615,7 +620,7 @@ $badgesEstado = [
     <!-- ======================================================================== -->
     <div id="modalRecibirTraslado" class="modal-overlay"
         onclick="if(event.target.id==='modalRecibirTraslado') cerrarModalRecibir()">
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-xl" style="max-width: 920px; width: 94%;">
             <div class="modal-header">
                 <h2 class="modal-title" id="recibirTitulo">Confirmar Recepción de Traslado</h2>
             </div>
@@ -753,11 +758,11 @@ $badgesEstado = [
     <!-- ======================================================================== -->
     <div id="modalDetalleTraslado" class="modal-overlay"
         onclick="if(event.target.id==='modalDetalleTraslado') cerrarModalDetalle()">
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-lg" style="max-width: 980px; width: 94vw;">
             <div class="modal-header">
                 <h2 class="modal-title" id="detalleTitulo">Detalle de Traslado Interno</h2>
             </div>
-            <div class="modal-body" id="detalleContenido">
+            <div class="modal-body" id="detalleContenido" style="max-height: 82vh; overflow-y: auto;">
                 <p style="color: #888;">Cargando información...</p>
             </div>
             <div class="modal-footer">
@@ -768,7 +773,7 @@ $badgesEstado = [
 
     <div id="toast" class="toast"></div>
 
-    <script src="traslados.js?v=1"></script>
+    <script src="traslados.js?v=<?= time() ?>"></script>
 </body>
 
 </html>

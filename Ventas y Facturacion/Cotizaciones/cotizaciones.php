@@ -155,23 +155,40 @@ $badgesEstado = [
             background: rgba(0, 0, 0, 0.06);
         }
 
+        #modalCotizacion .modal-box.modal-xl {
+            max-width: 1180px;
+            width: 96vw;
+        }
+
+        #modalCotizacion .carrito-reglas-wrapper {
+            max-height: 320px;
+        }
+
+        #modalCotizacion .carrito-reglas-table th,
+        #modalCotizacion .carrito-reglas-table td {
+            padding: 6px 10px;
+            line-height: 1.25;
+            font-size: 0.83rem;
+            vertical-align: middle;
+        }
+
         /* Controles de cantidad (− / +) en carrito de cotizaciones */
         .cot-qty-control {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 4px;
+            gap: 3px;
         }
 
         .cot-qty-btn {
-            width: 28px;
-            height: 30px;
+            width: 24px;
+            height: 26px;
             border: 1px solid #d4c4b0;
             background: #faf6f0;
             color: #211813;
-            border-radius: 6px;
+            border-radius: 5px;
             font-weight: 800;
-            font-size: 1rem;
+            font-size: 0.9rem;
             line-height: 1;
             cursor: pointer;
             display: inline-flex;
@@ -185,14 +202,14 @@ $badgesEstado = [
         }
 
         .cot-qty-input {
-            width: 58px;
-            height: 30px;
+            width: 48px;
+            height: 26px;
             text-align: center;
             font-weight: 700;
             border: 1px solid #d4c4b0;
-            border-radius: 6px;
+            border-radius: 5px;
             font-family: monospace;
-            font-size: 0.92rem;
+            font-size: 0.85rem;
         }
 
         /* Buscador en vivo de clientes */
@@ -247,13 +264,15 @@ $badgesEstado = [
 
         .cot-tax-pill {
             display: inline-block;
-            font-size: 0.72rem;
+            font-size: 0.68rem;
             font-weight: 700;
-            padding: 2px 7px;
+            padding: 1px 6px;
             border-radius: 99px;
             background: #f3ece1;
             color: #5a3818;
             margin: 1px 2px;
+            white-space: nowrap;
+            line-height: 1.3;
         }
 
         .cot-totals-box {
@@ -508,7 +527,7 @@ $badgesEstado = [
                                         </td>
                                         <td class="text-right action-btns" style="padding-right: 20px; white-space: nowrap;">
                                             <button type="button" class="btn-sm btn-outline"
-                                                onclick="verDetalleCotizacion(<?= (int) $cot['id'] ?>)">Ver / Imprimir</button>
+                                                onclick="verDetalleCotizacion(<?= (int) $cot['id'] ?>)">Ver</button>
                                             <?php if ($estKey === 'PENDIENTE'): ?>
                                                 <button type="button" class="btn-sm btn-outline"
                                                     onclick="abrirEditarCotizacion(<?= (int) $cot['id'] ?>)">Editar</button>
@@ -553,7 +572,7 @@ $badgesEstado = [
             <form id="formCotizacion" onsubmit="guardarCotizacion(event)">
                 <input type="hidden" id="cot_id_edicion" value="0" />
 
-                <div class="modal-body" style="max-height: 74vh; overflow-y: auto;">
+                <div class="modal-body" style="max-height: 82vh; overflow-y: auto;">
 
                     <!-- BLOQUE 1: CLIENTE (BUSCADOR EN VIVO), VIGENCIA Y MONEDA -->
                     <div class="promo-block-card">
@@ -659,13 +678,12 @@ $badgesEstado = [
                                 <thead>
                                     <tr>
                                         <th>SKU / Producto</th>
-                                        <th style="text-align: center; width: 145px;">Cantidad</th>
-                                        <th style="text-align: right; width: 110px;">Precio Unit.</th>
-                                        <th style="text-align: right; width: 125px;">Desc.
-                                            Manual<?= $puedeDescuentoManual ? '' : ' 🔒' ?></th>
-                                        <th style="text-align: right; width: 125px;">Impuestos</th>
-                                        <th style="text-align: right; width: 115px;">Total Línea</th>
-                                        <th style="width: 55px;"></th>
+                                        <th style="text-align: center; width: 118px;">Cantidad</th>
+                                        <th style="text-align: right; width: 105px;">Precio Unit.</th>
+                                        <th style="text-align: right; width: 110px;">Desc. Manual</th>
+                                        <th style="text-align: right; width: 195px;">Impuestos</th>
+                                        <th style="text-align: right; width: 112px;">Total Línea</th>
+                                        <th style="width: 44px;"></th>
                                     </tr>
                                 </thead>
                                 <tbody id="cotTablaCarritoBody">
@@ -789,12 +807,12 @@ $badgesEstado = [
     <!-- ======================================================================== -->
     <div id="modalDetalleCot" class="modal-overlay"
         onclick="if(event.target.id==='modalDetalleCot') cerrarModal('modalDetalleCot')">
-        <div class="modal-box modal-lg">
+        <div class="modal-box modal-lg" style="max-width: 1020px; width: 94vw;">
             <div class="modal-header no-print">
                 <h3 class="modal-title" id="detCotTitulo">Detalle de Cotización</h3>
                 <button type="button" class="btn-close" onclick="cerrarModal('modalDetalleCot')">&times;</button>
             </div>
-            <div class="modal-body" id="areaImpresionCotizacion" style="max-height: 72vh; overflow-y: auto;">
+            <div class="modal-body" id="areaImpresionCotizacion" style="max-height: 82vh; overflow-y: auto;">
                 <p style="color: #888;">Consultando cotización...</p>
             </div>
             <div class="modal-footer no-print" id="detCotFooter">
@@ -807,42 +825,64 @@ $badgesEstado = [
     <!-- MODAL 4: CLIENTE RÁPIDO (+ CLIENTE)                                      -->
     <!-- ======================================================================== -->
     <div id="modalClienteRapidoCot" class="modal-overlay" style="z-index: 1250;">
-        <div class="modal-box" style="max-width: 520px;">
+        <div class="modal-box" style="max-width: 540px;">
             <div class="modal-header">
-                <h3 class="modal-title">Registrar Nuevo Cliente</h3>
+                <div>
+                    <h3 class="modal-title">Registrar Nuevo Cliente</h3>
+                    <p class="modal-subtitle">Alta rápida vinculada a identidad.personas (&ge; 18 años en persona física)</p>
+                </div>
                 <button type="button" class="btn-close" onclick="cerrarModal('modalClienteRapidoCot')">&times;</button>
             </div>
             <form id="formClienteRapidoCot" onsubmit="guardarClienteRapidoCot(event)">
                 <div class="modal-body">
                     <div class="form-row-2">
                         <div class="form-group">
-                            <label class="form-label">Tipo de Documento *</label>
-                            <select id="cliCotTipoDoc" class="form-control">
+                            <label for="cliCotTipoDoc" class="form-label">Tipo de Documento *</label>
+                            <select id="cliCotTipoDoc" class="form-control" onchange="aplicarMascaraDocClienteCot()">
                                 <option value="RNC">RNC (Jurídico)</option>
-                                <option value="CEDULA" selected>Cédula</option>
+                                <option value="CEDULA" selected>Cédula de Identidad</option>
                                 <option value="PASAPORTE">Pasaporte</option>
                             </select>
                         </div>
                         <div class="form-group">
-                            <label class="form-label">Número de Documento *</label>
-                            <input type="text" id="cliCotDoc" class="form-control" required maxlength="20"
-                                placeholder="001-1234567-8" />
+                            <label for="cliCotDoc" class="form-label">Número de Documento *</label>
+                            <input type="text" id="cliCotDoc" class="form-control" required maxlength="13"
+                                placeholder="001-1234567-8" oninput="aplicarMascaraDocClienteCot()"
+                                onblur="buscarPersonaClienteCot()" />
+                            <small id="cliCotPersonaFeedback"
+                                style="display: none; color: #2e7d52; font-weight: 600; font-size: 0.72rem; margin-top: 3px;"></small>
                         </div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Nombre Completo o Razón Social *</label>
-                        <input type="text" id="cliCotNombre" class="form-control" required maxlength="150" />
+                        <label for="cliCotNombre" class="form-label">Nombre Completo o Razón Social *</label>
+                        <input type="text" id="cliCotNombre" class="form-control" required maxlength="150"
+                            placeholder="Ej. Grupo Hotelero del Norte SRL" />
+                    </div>
+                    <div class="form-row-2">
+                        <div class="form-group">
+                            <label for="cliCotTel" class="form-label">Teléfono</label>
+                            <input type="text" id="cliCotTel" class="form-control" maxlength="14"
+                                placeholder="(809) 555-0101" oninput="formatearTelefonoCot(this)" />
+                        </div>
+                        <div class="form-group" id="grupoCliCotFechaNac">
+                            <label for="cliCotFechaNac" class="form-label">F. Nacimiento (&ge;18) *</label>
+                            <input type="date" id="cliCotFechaNac" class="form-control" required
+                                max="<?= date('Y-m-d', strtotime('-18 years')) ?>" />
+                        </div>
                     </div>
                     <div class="form-row-2">
                         <div class="form-group" style="margin-bottom: 0;">
-                            <label class="form-label">Teléfono</label>
-                            <input type="text" id="cliCotTel" class="form-control" maxlength="20"
-                                placeholder="(809) 555-0101" />
-                        </div>
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label class="form-label">Correo Electrónico</label>
+                            <label for="cliCotEmail" class="form-label">Correo Electrónico</label>
                             <input type="email" id="cliCotEmail" class="form-control" maxlength="120"
                                 placeholder="cliente@correo.com" />
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="cliCotCategoria" class="form-label">Categoría</label>
+                            <select id="cliCotCategoria" class="form-control">
+                                <option value="REGULAR">Regular</option>
+                                <option value="VIP">VIP</option>
+                                <option value="MAYORISTA">Mayorista</option>
+                            </select>
                         </div>
                     </div>
                 </div>

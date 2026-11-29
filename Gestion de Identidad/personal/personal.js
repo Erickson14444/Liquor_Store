@@ -285,8 +285,8 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
       setTimeout(() => document.getElementById('emp_nombre_razon_social').focus(), 100);
     }
 
-    function cerrarModalEmpleado(forzar = false) {
-      if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+    async function cerrarModalEmpleado(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       document.getElementById('modalEmpleado').classList.remove('open');
     }
 
@@ -325,9 +325,9 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
         });
     }
 
-    function cambiarEstadoEmpleado(id, nuevoEstado) {
+    async function cambiarEstadoEmpleado(id, nuevoEstado) {
       const accionTexto = (nuevoEstado === 'ACTIVO') ? 'activar' : 'desactivar';
-      if (!confirm('¿Deseas ' + accionTexto + ' este empleado en nómina?')) return;
+      if (!(await confirmarAccionSistema({ titulo: '¿Cambiar estado laboral?', mensaje: '¿Deseas ' + accionTexto + ' este empleado en nómina?', textoConfirmar: 'Sí, ' + (nuevoEstado === 'ACTIVO' ? 'Activar' : 'Desactivar'), textoCancelar: 'Cancelar' }))) return;
 
       const fd = new FormData();
       fd.append('accion', 'cambiar_estado_empleado');
@@ -404,8 +404,8 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
       setTimeout(() => document.getElementById('rep_numero_licencia').focus(), 100);
     }
 
-    function cerrarModalRepartidor(forzar = false) {
-      if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+    async function cerrarModalRepartidor(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       document.getElementById('modalRepartidor').classList.remove('open');
     }
 
@@ -455,8 +455,8 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
         });
     }
 
-    function eliminarRepartidor(empleadoId, nombre) {
-      if (!confirm('¿Deseas desvincular a ' + nombre + ' de la flota de repartidores delivery?\n(Su ficha como empleado no será eliminada).')) {
+    async function eliminarRepartidor(empleadoId, nombre) {
+      if (!(await confirmarAccionSistema({ titulo: '¿Desvincular Repartidor?', mensaje: '¿Deseas desvincular a ' + nombre + ' de la flota de repartidores delivery?\n(Su ficha como empleado no será eliminada).', textoConfirmar: 'Sí, Desvincular', textoCancelar: 'Cancelar', tipo: 'peligro' }))) {
         return;
       }
 

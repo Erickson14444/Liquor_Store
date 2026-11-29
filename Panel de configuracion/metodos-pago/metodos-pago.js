@@ -133,8 +133,8 @@ let metodosData = _datosMetodos ? JSON.parse(_datosMetodos.dataset.metodos || '[
     }
 
     // CERRAR MODAL
-    function cerrarModal(forzar = false) {
-      if (!forzar && !confirm("¿Estás seguro de que deseas cancelar?")) return;
+    async function cerrarModal(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       modalMetodo.classList.remove("open");
       formMetodo.reset();
       editandoId = null;
@@ -204,11 +204,11 @@ let metodosData = _datosMetodos ? JSON.parse(_datosMetodos.dataset.metodos || '[
     }
 
     // ELIMINAR MÉTODO
-    function eliminarMetodo(id) {
+    async function eliminarMetodo(id) {
       const metodo = metodosData.find(m => m.id === id);
       if (!metodo) return;
 
-      if (confirm(`¿Estás seguro de que deseas eliminar el método "${metodo.descripcion}"?`)) {
+      if (await confirmarAccionSistema({ titulo: '¿Eliminar Método de Pago?', mensaje: `¿Estás seguro de que deseas eliminar el método "${metodo.descripcion}"?`, textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' })) {
         metodosData = metodosData.filter(m => m.id !== id);
         showToast(`Método "${metodo.descripcion}" eliminado`);
         renderTabla(inputBuscar.value);

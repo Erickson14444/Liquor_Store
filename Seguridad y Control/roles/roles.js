@@ -107,8 +107,8 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
       setTimeout(() => document.getElementById('rol_nombre').focus(), 100);
     }
 
-    function cerrarModalRol(forzar = false) {
-      if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+    async function cerrarModalRol(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       document.getElementById('modalRol').classList.remove('open');
     }
 
@@ -137,14 +137,14 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
           } else {
             if (checkboxEl) checkboxEl.checked = !checked;
             if (toggleText) toggleText.textContent = (!checked) ? 'Activo' : 'Inactivo';
-            alert(data.message || 'Error al cambiar estado');
+            mostrarToastSistema(data.message || 'Error al cambiar estado');
           }
         })
         .catch(err => {
           if (checkboxEl) checkboxEl.checked = !checked;
           if (toggleText) toggleText.textContent = (!checked) ? 'Activo' : 'Inactivo';
           console.error(err);
-          alert('Error al comunicarse con el servidor.');
+          mostrarToastSistema('Error al comunicarse con el servidor.');
         });
     }
 
@@ -179,8 +179,8 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
       setTimeout(() => document.getElementById('permiso_clave').focus(), 100);
     }
 
-    function cerrarModalPermiso(forzar = false) {
-      if (!forzar && !confirm('¿Estás seguro de que deseas cancelar?')) return;
+    async function cerrarModalPermiso(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       document.getElementById('modalPermiso').classList.remove('open');
     }
 
@@ -188,13 +188,13 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
       if (e.target.id === 'modalPermiso') cerrarModalPermiso();
     }
 
-    function eliminarPermiso(permisoId, clave, totalRoles) {
+    async function eliminarPermiso(permisoId, clave, totalRoles) {
       if (totalRoles > 0) {
-        alert('No se puede eliminar el permiso "' + clave + '" porque está asignado a ' + totalRoles + ' rol(es).\nPrimero retíralo de dichos roles.');
+        mostrarToastSistema('No se puede eliminar el permiso "' + clave + '" porque está asignado a ' + totalRoles + ' rol(es). Primero retíralo de dichos roles.');
         return;
       }
 
-      if (!confirm('¿Estás seguro de que deseas eliminar permanentemente el permiso "' + clave + '"?')) {
+      if (!(await confirmarAccionSistema({ titulo: '¿Eliminar Permiso?', mensaje: '¿Estás seguro de que deseas eliminar permanentemente el permiso "' + clave + '"?', textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) {
         return;
       }
 
@@ -211,12 +211,12 @@ let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === '
             mostrarToast(data.message);
             setTimeout(() => location.href = 'roles.php?tab=permisos&msg=' + encodeURIComponent(data.message) + '&tipo=exito', 400);
           } else {
-            alert(data.message || 'Error al eliminar permiso');
+            mostrarToastSistema(data.message || 'Error al eliminar permiso');
           }
         })
         .catch(err => {
           console.error(err);
-          alert('Error de conexión con el servidor.');
+          mostrarToastSistema('Error de conexión con el servidor.');
         });
     }
 

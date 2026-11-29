@@ -8,7 +8,7 @@
  * ============================================================================
  */
 
-require_once __DIR__ . '/../config/conexion.php';
+require_once __DIR__ . '/../../config/conexion.php';
 
 // Leer payload JSON o Form-Data POST
 $rawInput = file_get_contents('php://input');

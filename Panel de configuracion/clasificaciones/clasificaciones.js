@@ -209,8 +209,8 @@ let categoriasData = _datosClasif ? JSON.parse(_datosClasif.dataset.categorias |
       itemNombre.focus();
     }
 
-    function cerrarModal(forzar = false) {
-      if (!forzar && !confirm("¿Estás seguro de que deseas cancelar?")) return;
+    async function cerrarModal(forzar = false) {
+      if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
       modalClasificacion.classList.remove("open");
       editandoId = null;
     }

@@ -480,7 +480,7 @@ $ncfProximoB03 = $secuenciaB03
     <!-- MODAL 2: DETALLE DE NOTA DE DÉBITO                                        -->
     <!-- ========================================================================= -->
     <div class="modal-overlay" id="modalDetalleNd">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-lg" style="max-width: 980px; width: 94vw;">
             <div class="modal-header">
                 <h3><span>🔍</span> Detalle Fiscal de Nota de Débito</h3>
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalDetalleNd')">&times;</button>

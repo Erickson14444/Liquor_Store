@@ -19,12 +19,15 @@ function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
+let TIMER_TOAST_MOV = null;
 function mostrarToast(msg) {
     const t = document.getElementById('toast');
     if (!t) return;
+    t.style.zIndex = '9999';
     t.textContent = msg;
     t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), 3200);
+    clearTimeout(TIMER_TOAST_MOV);
+    TIMER_TOAST_MOV = setTimeout(() => t.classList.remove('show'), 3800);
 }
 
 // ============================================================================
@@ -51,8 +54,8 @@ function abrirModalMovimiento() {
     document.getElementById('modalMovimiento').classList.add('open');
 }
 
-function cerrarModalMovimiento(forzar = false) {
-    if (!forzar && carritoLineas.length > 0 && !confirm('Tienes líneas en el carrito. ¿Seguro que deseas cancelar?')) {
+async function cerrarModalMovimiento(forzar = false) {
+    if (!forzar && carritoLineas.length > 0 && !(await confirmarAccionSistema({ titulo: '¿Cancelar movimiento?', mensaje: 'Tienes líneas en el carrito. ¿Seguro que deseas cancelar?', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) {
         return;
     }
     document.getElementById('modalMovimiento').classList.remove('open');
@@ -121,7 +124,7 @@ async function buscarPorCodigoBarra() {
     const codigo = document.getElementById('linea_barcode').value.trim();
 
     if (!almacenId) {
-        alert('Primero selecciona el almacén físico en el Paso 1.');
+        mostrarToast('Primero selecciona el almacén físico en el Paso 1.');
         document.getElementById('almacen_id').focus();
         return;
     }
@@ -145,7 +148,7 @@ async function buscarPorCodigoBarra() {
         document.getElementById('linea_cantidad').select();
     } catch (err) {
         console.error(err);
-        alert('Error de red al buscar el código de barras.');
+        mostrarToast('Error de red al buscar el código de barras.');
     }
 }
 
@@ -168,7 +171,7 @@ async function cargarDatosProductoEnAlmacen(codigoBarraPreseleccion = '') {
         return;
     }
     if (!almacenId) {
-        alert('Selecciona primero el almacén físico en el Paso 1.');
+        mostrarToast('Selecciona primero el almacén físico en el Paso 1.');
         document.getElementById('linea_producto_id').value = '';
         selLote.innerHTML = '<option value="">-- Primero selecciona Almacén --</option>';
         return;
@@ -180,7 +183,7 @@ async function cargarDatosProductoEnAlmacen(codigoBarraPreseleccion = '') {
         const data = await res.json();
 
         if (data.status !== 'success') {
-            alert(data.message || 'No se pudieron cargar los datos del producto.');
+            mostrarToast(data.message || 'No se pudieron cargar los datos del producto.');
             return;
         }
 
@@ -202,7 +205,7 @@ async function cargarDatosProductoEnAlmacen(codigoBarraPreseleccion = '') {
         actualizarControlesLote();
     } catch (err) {
         console.error(err);
-        alert('Error de red al consultar stock y lotes.');
+        mostrarToast('Error de red al consultar stock y lotes.');
     }
 }
 
@@ -325,11 +328,11 @@ function agregarLineaAlCarrito() {
     const almacenId = document.getElementById('almacen_id').value;
 
     if (!almacenId) {
-        alert('Selecciona primero el almacén físico en el Paso 1.');
+        mostrarToast('Selecciona primero el almacén físico en el Paso 1.');
         return;
     }
     if (!productoActualInfo) {
-        alert('Selecciona un producto maestro antes de agregar al carrito.');
+        mostrarToast('Selecciona un producto maestro antes de agregar al carrito.');
         return;
     }
 
@@ -340,7 +343,7 @@ function agregarLineaAlCarrito() {
     const cantPres = parseInt(document.getElementById('linea_cantidad').value || '0', 10);
 
     if (isNaN(cantPres) || cantPres < 1) {
-        alert('La cantidad debe ser un número entero mayor o igual a 1.');
+        mostrarToast('La cantidad debe ser un número entero mayor o igual a 1.');
         return;
     }
 
@@ -362,12 +365,12 @@ function agregarLineaAlCarrito() {
             nuevaFechaVenc = document.getElementById('nueva_fecha_vencimiento').value.trim();
 
             if (!nuevoNumLote) {
-                alert('Escribe el número del nuevo lote.');
+                mostrarToast('Escribe el número del nuevo lote.');
                 document.getElementById('nuevo_numero_lote').focus();
                 return;
             }
             if (!nuevaFechaVenc) {
-                alert('Selecciona la fecha de vencimiento del nuevo lote.');
+                mostrarToast('Selecciona la fecha de vencimiento del nuevo lote.');
                 document.getElementById('nueva_fecha_vencimiento').focus();
                 return;
             }
@@ -377,7 +380,7 @@ function agregarLineaAlCarrito() {
         } else {
             const selLote = document.getElementById('linea_lote_id');
             if (!selLote.value) {
-                alert('Debes seleccionar un lote válido.');
+                mostrarToast('Debes seleccionar un lote válido.');
                 return;
             }
             const optLote = selLote.options[selLote.selectedIndex];
@@ -400,7 +403,7 @@ function agregarLineaAlCarrito() {
     const unidadesAcumuladas = (existente ? existente.cantidad_unidades : 0) + totalUnidades;
 
     if (!esEntrada && stockDisponible !== null && unidadesAcumuladas > stockDisponible) {
-        alert(`Stock disponible insuficiente para ${productoActualInfo.sku} (${loteTexto}). Disponible: ${stockDisponible} uds., intentando sacar: ${unidadesAcumuladas} uds.`);
+        mostrarToast(`Solo hay ${stockDisponible} uds. disponibles para ${productoActualInfo.sku} (${loteTexto}).`);
         return;
     }
 
@@ -498,28 +501,28 @@ async function guardarMovimiento(e) {
     const pin = document.getElementById('pin_supervisor').value.trim();
 
     if (almacenId <= 0) {
-        alert('Debes seleccionar un almacén físico.');
+        mostrarToast('Debes seleccionar un almacén físico.');
         return;
     }
     if (justificacion.length < 5) {
-        alert('La justificación es obligatoria (mínimo 5 caracteres).');
+        mostrarToast('La justificación es obligatoria (mínimo 5 caracteres).');
         document.getElementById('justificacion').focus();
         return;
     }
     if (esSalida) {
         if (!supervisorId) {
-            alert('Selecciona el supervisor que autoriza la operación.');
+            mostrarToast('Selecciona el supervisor que autoriza la operación.');
             document.getElementById('supervisor_id').focus();
             return;
         }
         if (!/^\d{4,6}$/.test(pin)) {
-            alert('Ingresa un PIN de autorización válido (4 a 6 dígitos).');
+            mostrarToast('Ingresa un PIN de autorización válido (4 a 6 dígitos).');
             document.getElementById('pin_supervisor').focus();
             return;
         }
     }
     if (carritoLineas.length === 0) {
-        alert('Agrega al menos una línea de producto al carrito antes de registrar el movimiento.');
+        mostrarToast('Agrega al menos una línea de producto al carrito antes de registrar el movimiento.');
         return;
     }
 
@@ -564,13 +567,13 @@ async function guardarMovimiento(e) {
         } else {
             btn.disabled = false;
             btn.textContent = txtOriginal;
-            alert(data.message || 'Error al registrar el movimiento.');
+            mostrarToast(data.message || 'Error al registrar el movimiento.');
         }
     } catch (err) {
         console.error(err);
         btn.disabled = false;
         btn.textContent = txtOriginal;
-        alert('Error de red al comunicarse con el servidor.');
+        mostrarToast('Error de red al comunicarse con el servidor.');
     }
 }
 
@@ -702,7 +705,7 @@ function abrirModalCatalogo() {
     const almacenId = selAlm ? selAlm.value : '';
 
     if (!almacenId) {
-        alert('Primero selecciona el almacén físico en el Paso 1 para consultar existencias reales.');
+        mostrarToast('Primero selecciona el almacén físico en el Paso 1 para consultar existencias reales.');
         if (selAlm) selAlm.focus();
         return;
     }
