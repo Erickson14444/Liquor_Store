@@ -95,11 +95,29 @@ $inicioDeMes = date('Y-m-01');
             background: #b71c1c;
         }
 
+        .toast-info {
+            background: #211813;
+            border: 1px solid #a66e2e;
+        }
+
+        .btn-deposito-inactivo {
+            background: #e6e0d8 !important;
+            color: #8a7b70 !important;
+            border: 1px solid #d2c8bc !important;
+            box-shadow: none !important;
+            cursor: not-allowed !important;
+        }
+
+        .btn-deposito-inactivo:hover {
+            background: #ddd6cc !important;
+            transform: none !important;
+        }
+
         .mb-kpi-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
             gap: 14px;
-            margin-bottom: 20px;
+            margin-bottom: 18px;
         }
 
         .mb-kpi-card {
@@ -111,7 +129,7 @@ $inicioDeMes = date('Y-m-01');
 
         .mb-kpi-label {
             font-size: 0.72rem;
-            font-weight: 800;
+            font-weight: 700;
             color: #7a6b5d;
             text-transform: uppercase;
             letter-spacing: 0.3px;
@@ -119,7 +137,7 @@ $inicioDeMes = date('Y-m-01');
 
         .mb-kpi-value {
             font-size: 1.45rem;
-            font-weight: 900;
+            font-weight: 800;
             font-family: monospace;
             color: #211813;
             margin-top: 4px;
@@ -128,30 +146,139 @@ $inicioDeMes = date('Y-m-01');
         .mb-kpi-sub {
             font-size: 0.74rem;
             color: #8a7b70;
-            margin-top: 2px;
+            margin-top: 3px;
         }
 
-        .boveda-bar {
+        .mb-tabs {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
+            gap: 4px;
             flex-wrap: wrap;
+            margin-bottom: 16px;
+            border-bottom: 2px solid #e7dcc8;
+        }
+
+        .mb-tab-btn {
+            padding: 10px 18px;
+            border: none;
+            border-bottom: 3px solid transparent;
+            margin-bottom: -2px;
+            background: transparent;
+            color: #7a6b5d;
+            font-weight: 600;
+            font-size: 0.86rem;
+            cursor: pointer;
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .mb-tab-btn:hover {
+            color: #211813;
+        }
+
+        .mb-tab-btn.active {
+            color: #a66e2e;
+            border-bottom-color: #a66e2e;
+            font-weight: 700;
+        }
+
+        .boveda-top-actions {
+            display: flex;
+            align-items: center;
             gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .boveda-sel-pill {
             background: #fdf8ee;
             border: 1px solid #dfcaa4;
-            border-radius: 10px;
-            padding: 12px 16px;
-            margin-top: 12px;
+            border-radius: 8px;
+            padding: 6px 12px;
+            font-size: 0.8rem;
+            color: #211813;
+            white-space: nowrap;
+        }
+
+        #panelTab_arqueos .table-wrapper,
+        #panelTab_movimientos .table-wrapper {
+            overflow-x: hidden;
+        }
+
+        #panelTab_arqueos .data-table,
+        #panelTab_movimientos .data-table {
+            width: 100%;
+            font-size: 0.79rem;
+        }
+
+        #panelTab_arqueos .data-table th,
+        #panelTab_movimientos .data-table th {
+            padding: 9px 7px;
+            font-size: 0.68rem;
+            line-height: 1.2;
+            white-space: normal;
+        }
+
+        #panelTab_arqueos .data-table td,
+        #panelTab_movimientos .data-table td {
+            padding: 8px 7px;
+            vertical-align: middle;
+        }
+
+        #panelTab_arqueos .data-table th:first-child,
+        #panelTab_arqueos .data-table td:first-child,
+        #panelTab_movimientos .data-table th:first-child,
+        #panelTab_movimientos .data-table td:first-child {
+            padding-left: 12px;
+        }
+
+        #panelTab_arqueos .data-table th:last-child,
+        #panelTab_arqueos .data-table td:last-child,
+        #panelTab_movimientos .data-table th:last-child,
+        #panelTab_movimientos .data-table td:last-child {
+            padding-right: 12px !important;
+        }
+
+        #panelTab_movimientos .data-table td:last-child .btn-sm {
+            padding: 4px 8px;
+            font-size: 0.74rem;
+            height: 28px;
+            line-height: 1;
         }
 
         .mb-filters-row {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+            display: flex;
+            flex-wrap: nowrap;
             gap: 10px;
-            align-items: end;
-            padding: 14px 18px;
+            align-items: flex-end;
+            padding: 12px 16px;
             border-bottom: 1px solid #efe7da;
             background: #fcfaf6;
+        }
+
+        .mb-filters-row .form-group {
+            flex: 1 1 120px;
+            min-width: 0;
+        }
+
+        .mb-filters-row .mb-filter-search {
+            flex: 1.8 1 200px;
+        }
+
+        .mb-filters-row .form-group.mb-filter-actions {
+            flex: 0 0 auto;
+            width: auto;
+        }
+
+        .btn-limpiar-filtro {
+            height: 38px;
+            padding: 0 11px;
+            font-size: 0.78rem;
+            white-space: nowrap;
+            width: auto;
+        }
+
+        @media (max-width: 1024px) {
+            .mb-filters-row {
+                flex-wrap: wrap;
+            }
         }
 
         .badge-mov {
@@ -311,12 +438,6 @@ $inicioDeMes = date('Y-m-01');
                     <p class="page-subtitle">Consolidación de arqueos de efectivo en bóveda hacia cuentas bancarias y
                         control del libro auxiliar de bancos</p>
                 </div>
-                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                    <a href="../../Ventas y Facturacion/ControlCaja/control_caja.php" class="btn btn-beige"
-                        style="text-decoration: none;">
-                        💻 Ir a Control de Caja
-                    </a>
-                </div>
             </div>
 
             <?php if (!empty($errorCarga)): ?>
@@ -329,40 +450,95 @@ $inicioDeMes = date('Y-m-01');
 
             <!-- KPIs DE TESORERÍA -->
             <div class="mb-kpi-grid">
-                <div class="mb-kpi-card" style="border-left: 4px solid #b25e09;">
-                    <div class="mb-kpi-label" style="color: #b25e09;">Pendiente en Bóveda (DOP)</div>
-                    <div class="mb-kpi-value" id="kpiBovedaDop" style="color: #b25e09;">RD$ 0.00</div>
+                <div class="mb-kpi-card" style="border-color: #e7dcc8;">
+                    <div class="mb-kpi-label" style="color: #794a15;">Pendiente en Bóveda (DOP)</div>
+                    <div class="mb-kpi-value" id="kpiBovedaDop" style="color: #794a15;">RD$ 0.00</div>
                     <div class="mb-kpi-sub" id="kpiBovedaSub">0 arqueo(s) por depositar</div>
                 </div>
 
-                <div class="mb-kpi-card" style="border-left: 4px solid #2e7d32;">
+                <div class="mb-kpi-card" style="border-color: #c8e6c9;">
                     <div class="mb-kpi-label" style="color: #2e7d32;">Depósitos de Caja (Periodo)</div>
                     <div class="mb-kpi-value" id="kpiDepositosCaja" style="color: #1b5e20;">RD$ 0.00</div>
                     <div class="mb-kpi-sub" id="kpiDepositosSub">0 volante(s) registrado(s)</div>
                 </div>
 
-                <div class="mb-kpi-card" style="border-left: 4px solid #1565c0;">
+                <div class="mb-kpi-card" style="border-color: #bbdefb;">
                     <div class="mb-kpi-label" style="color: #1565c0;">Entradas Bancarias Totales</div>
                     <div class="mb-kpi-value" id="kpiEntradasDop" style="color: #0d47a1;">RD$ 0.00</div>
                     <div class="mb-kpi-sub">Depósitos, transferencias y cheques</div>
                 </div>
 
-                <div class="mb-kpi-card" style="border-left: 4px solid #c62828;">
+                <div class="mb-kpi-card" style="border-color: #ffcdd2;">
                     <div class="mb-kpi-label" style="color: #c62828;">Salidas Bancarias Totales</div>
                     <div class="mb-kpi-value" id="kpiSalidasDop" style="color: #c62828;">RD$ 0.00</div>
                     <div class="mb-kpi-sub" id="kpiFlujoNetoSub">Flujo neto: RD$ 0.00</div>
                 </div>
             </div>
 
+            <!-- PESTAÑAS DE TESORERÍA -->
+            <div class="mb-tabs">
+                <button type="button" class="mb-tab-btn active" data-tab="arqueos"
+                    onclick="cambiarTabBancos('arqueos')">⏳ Arqueos Pendientes de Depósito (<span
+                        id="tabCntPend">0</span>)</button>
+                <button type="button" class="mb-tab-btn" data-tab="movimientos"
+                    onclick="cambiarTabBancos('movimientos')">🏦 Libro de Movimientos Bancarios (<span
+                        id="tabCntMovs">0</span>)</button>
+            </div>
+
             <!-- SECCIÓN 1: BANDEJA DE ARQUEOS PENDIENTES DE DEPÓSITO (BÓVEDA) -->
-            <div class="table-card" style="margin-bottom: 24px;">
-                <div class="table-card-top">
-                    <div class="table-card-info">
-                        <h2 class="table-card-title">⏳ Arqueos de Efectivo Pendientes de Depósito (En Bóveda)</h2>
-                        <span class="badge-count" id="badgePendientesCount">0 pendientes</span>
+            <div id="panelTab_arqueos" class="table-card" style="margin-bottom: 24px;">
+                <div class="table-card-top" style="gap: 12px;">
+                    <div>
+                        <div class="table-card-info">
+                            <h2 class="table-card-title">⏳ Arqueos de Efectivo Pendientes de Depósito (En Bóveda)</h2>
+                            <span class="badge-count" id="badgePendientesCount">0 pendientes</span>
+                        </div>
+                        <div style="font-size: 0.78rem; color: #8a7b70; margin-top: 3px;">
+                            Marca uno o varios turnos cerrados para consolidarlos en un solo volante bancario
+                        </div>
                     </div>
-                    <div style="font-size: 0.8rem; color: #8a7b70;">
-                        Marca uno o varios turnos cerrados para consolidarlos en un solo volante bancario
+                    <?php if ($puedeRegistrarBancos): ?>
+                        <div class="boveda-top-actions">
+                            <div class="boveda-sel-pill">
+                                <strong id="lblCantSeleccionados">0</strong> turno(s) • Total:
+                                <strong id="lblTotalSeleccionado"
+                                    style="font-family: monospace; color: #1b5e20;">RD$ 0.00</strong>
+                            </div>
+                            <button type="button" id="btnAbrirModalDeposito"
+                                class="btn btn-gold btn-deposito-inactivo" onclick="abrirModalDepositoBancario()"
+                                style="height: 36px; padding: 0 14px; font-size: 0.82rem; white-space: nowrap;">
+                                🏦 Registrar Depósito a Banco
+                            </button>
+                        </div>
+                    <?php endif; ?>
+                </div>
+
+                <div class="mb-filters-row">
+                    <div class="form-group mb-filter-search" style="margin: 0;">
+                        <label class="form-label" for="arqBuscar">Buscar Terminal, Cajero o Código</label>
+                        <input type="text" id="arqBuscar" class="form-control"
+                            placeholder="Ej. Caja 1, María, EMP-01..." oninput="renderArqueosPendientes()" />
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="arqDescuadre">Estado de Descuadre</label>
+                        <select id="arqDescuadre" class="form-control" onchange="renderArqueosPendientes()">
+                            <option value="">Todos</option>
+                            <option value="EXACTO">Exacto</option>
+                            <option value="FALTANTE">Con Faltante</option>
+                            <option value="SOBRANTE">Con Sobrante</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="arqDesde">Desde</label>
+                        <input type="date" id="arqDesde" class="form-control" onchange="renderArqueosPendientes()" />
+                    </div>
+                    <div class="form-group" style="margin: 0;">
+                        <label class="form-label" for="arqHasta">Hasta</label>
+                        <input type="date" id="arqHasta" class="form-control" onchange="renderArqueosPendientes()" />
+                    </div>
+                    <div class="form-group mb-filter-actions" style="margin: 0;">
+                        <button type="button" class="btn btn-beige btn-limpiar-filtro"
+                            onclick="limpiarFiltrosArqueos()">✕ Limpiar</button>
                     </div>
                 </div>
 
@@ -376,7 +552,7 @@ $inicioDeMes = date('Y-m-01');
                                             onchange="toggleTodosArqueos(this.checked)" title="Seleccionar todos" />
                                     <?php endif; ?>
                                 </th>
-                                <th>SESIÓN / TERMINAL</th>
+                                <th>TERMINAL / CAJA</th>
                                 <th>CAJERO</th>
                                 <th>CIERRE DEL TURNO</th>
                                 <th style="text-align: right;">DECLARADO</th>
@@ -393,43 +569,24 @@ $inicioDeMes = date('Y-m-01');
                         </tbody>
                     </table>
                 </div>
-
-                <?php if ($puedeRegistrarBancos): ?>
-                    <div style="padding: 0 18px 16px;">
-                        <div class="boveda-bar">
-                            <div>
-                                <div
-                                    style="font-size: 0.74rem; font-weight: 700; color: #8a7b70; text-transform: uppercase;">
-                                    Selección Actual para Volante Bancario</div>
-                                <div style="font-size: 0.92rem; color: #211813; margin-top: 2px;">
-                                    <strong id="lblCantSeleccionados">0</strong> turno(s) seleccionado(s) • Total a
-                                    depositar:
-                                    <strong id="lblTotalSeleccionado"
-                                        style="font-family: monospace; font-size: 1.12rem; color: #1b5e20;">RD$
-                                        0.00</strong>
-                                </div>
-                            </div>
-                            <button type="button" id="btnAbrirModalDeposito" class="btn btn-gold" disabled
-                                onclick="abrirModalDepositoBancario()">
-                                🏦 Registrar Depósito a Banco
-                            </button>
-                        </div>
-                    </div>
-                <?php endif; ?>
             </div>
 
             <!-- SECCIÓN 2: LIBRO DE MOVIMIENTOS BANCARIOS -->
-            <div class="table-card">
+            <div id="panelTab_movimientos" class="table-card" style="display: none;">
                 <div class="table-card-top">
                     <div class="table-card-info">
                         <h2 class="table-card-title">🏦 Libro de Movimientos Bancarios</h2>
                         <span class="badge-count" id="badgeMovsCount">0 movimientos</span>
                     </div>
-                    <button type="button" class="btn btn-beige btn-sm" onclick="limpiarFiltrosBancos()">↺ Limpiar
-                        Filtros</button>
                 </div>
 
                 <div class="mb-filters-row">
+                    <div class="form-group mb-filter-search" style="margin: 0;">
+                        <label class="form-label" for="filBuscar">Buscar Volante / Concepto</label>
+                        <input type="text" id="filBuscar" class="form-control"
+                            placeholder="Referencia, banco, concepto..." oninput="programarCargaTesoreria()" />
+                    </div>
+
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label" for="filCuenta">Cuenta Bancaria</label>
                         <select id="filCuenta" class="form-control" onchange="cargarDatosTesoreria()">
@@ -466,10 +623,9 @@ $inicioDeMes = date('Y-m-01');
                             onchange="cargarDatosTesoreria()" />
                     </div>
 
-                    <div class="form-group" style="margin: 0;">
-                        <label class="form-label" for="filBuscar">Buscar Volante / Concepto</label>
-                        <input type="text" id="filBuscar" class="form-control"
-                            placeholder="Referencia, banco, sesión..." oninput="programarCargaTesoreria()" />
+                    <div class="form-group mb-filter-actions" style="margin: 0;">
+                        <button type="button" class="btn btn-beige btn-limpiar-filtro"
+                            onclick="limpiarFiltrosBancos()">✕ Limpiar</button>
                     </div>
                 </div>
 
@@ -477,7 +633,7 @@ $inicioDeMes = date('Y-m-01');
                     <table class="data-table">
                         <thead>
                             <tr>
-                                <th>FECHA / ID</th>
+                                <th>FECHA</th>
                                 <th>CUENTA BANCARIA</th>
                                 <th>TIPO</th>
                                 <th>VOLANTE / REFERENCIA</th>

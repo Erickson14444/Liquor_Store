@@ -284,8 +284,46 @@ async function cargarMatrizFefo() {
     }
 }
 
-function exportarCsvActivo() {
-    const params = new URLSearchParams({ accion: 'exportar_csv', vista: tabActivaKardex });
+function limpiarFiltrosInv() {
+    const q = document.getElementById('invBuscar');
+    const a = document.getElementById('invAlmacen');
+    const c = document.getElementById('invCategoria');
+    const m = document.getElementById('invMarca');
+    const s = document.getElementById('invSoloStock');
+    if (q) q.value = '';
+    if (a) a.value = '0';
+    if (c) c.value = '0';
+    if (m) m.value = '0';
+    if (s) s.checked = false;
+    cargarInventarioConsolidado();
+}
+
+function limpiarFiltrosKardex() {
+    const q = document.getElementById('karBuscar');
+    const p = document.getElementById('karProducto');
+    const t = document.getElementById('karTipo');
+    const d = document.getElementById('karDesde');
+    const h = document.getElementById('karHasta');
+    if (q) q.value = '';
+    if (p) p.value = '0';
+    if (t) t.value = '';
+    if (d && d.dataset.default) d.value = d.dataset.default;
+    if (h && h.dataset.default) h.value = h.dataset.default;
+    cargarLibroKardex();
+}
+
+function limpiarFiltrosFefo() {
+    const q = document.getElementById('fefoBuscar');
+    const a = document.getElementById('fefoAlmacen');
+    const e = document.getElementById('fefoEstado');
+    if (q) q.value = '';
+    if (a) a.value = '0';
+    if (e) e.value = '';
+    cargarMatrizFefo();
+}
+
+function construirParamsVistaKardex() {
+    const params = new URLSearchParams({ vista: tabActivaKardex });
     if (tabActivaKardex === 'inventario') {
         params.set('almacen_id', document.getElementById('invAlmacen')?.value || '0');
         params.set('categoria_id', document.getElementById('invCategoria')?.value || '0');
@@ -303,5 +341,29 @@ function exportarCsvActivo() {
         params.set('estado_fefo', document.getElementById('fefoEstado')?.value || '');
         params.set('q', (document.getElementById('fefoBuscar')?.value || '').trim());
     }
+    return params;
+}
+
+function construirUrlPdfKardex() {
+    const params = construirParamsVistaKardex();
+    return `PDF/ver_pdf_kardex.php?${params.toString()}`;
+}
+
+function abrirPdfKardex() {
+    window.open(construirUrlPdfKardex(), '_blank', 'noopener');
+}
+
+function imprimirPdfKardex() {
+    const url = construirUrlPdfKardex();
+    if (typeof window.imprimirPdfDirecto === 'function') {
+        window.imprimirPdfDirecto(url);
+    } else {
+        window.open(url, '_blank', 'noopener');
+    }
+}
+
+function exportarCsvActivo() {
+    const params = construirParamsVistaKardex();
+    params.set('accion', 'exportar_csv');
     window.location.href = `procesar_kardex_fefo.php?${params.toString()}`;
 }

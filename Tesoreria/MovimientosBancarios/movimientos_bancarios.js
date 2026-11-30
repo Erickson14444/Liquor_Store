@@ -34,13 +34,14 @@ function fmtMoney(v, sim = 'RD$') {
     })}`;
 }
 
-function mostrarToast(msg, isError = false) {
+function mostrarToast(msg, isError = false, isInfo = false) {
     const t = document.getElementById('toast');
     if (!t) return;
     t.textContent = msg;
-    t.className = 'toast show ' + (isError ? 'toast-error' : 'toast-success');
+    const cls = isInfo ? 'toast-info' : (isError ? 'toast-error' : 'toast-success');
+    t.className = 'toast show ' + cls;
     clearTimeout(window._toastTesTimer);
-    window._toastTesTimer = setTimeout(() => t.classList.remove('show'), 4200);
+    window._toastTesTimer = setTimeout(() => t.classList.remove('show'), 4500);
 }
 
 function abrirModal(id) {
@@ -124,13 +125,72 @@ function renderKpis(k) {
     document.getElementById('kpiFlujoNetoSub').textContent = `Flujo neto: ${fmtMoney(k.flujo_neto_dop)}`;
 }
 
+function cambiarTabBancos(tab) {
+    document.querySelectorAll('.mb-tab-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    const pArq = document.getElementById('panelTab_arqueos');
+    const pMov = document.getElementById('panelTab_movimientos');
+    if (pArq) pArq.style.display = (tab === 'arqueos') ? '' : 'none';
+    if (pMov) pMov.style.display = (tab === 'movimientos') ? '' : 'none';
+}
+
+function limpiarFiltrosArqueos() {
+    const q = document.getElementById('arqBuscar');
+    const d = document.getElementById('arqDescuadre');
+    const f1 = document.getElementById('arqDesde');
+    const f2 = document.getElementById('arqHasta');
+    if (q) q.value = '';
+    if (d) d.value = '';
+    if (f1) f1.value = '';
+    if (f2) f2.value = '';
+    renderArqueosPendientes();
+}
+
+function obtenerArqueosFiltrados() {
+    const q = (document.getElementById('arqBuscar')?.value || '').trim().toLowerCase();
+    const desc = (document.getElementById('arqDescuadre')?.value || '').trim();
+    const desde = (document.getElementById('arqDesde')?.value || '').trim();
+    const hasta = (document.getElementById('arqHasta')?.value || '').trim();
+
+    return arqueosPendientesCache.filter((a) => {
+        if (q) {
+            const hay = `${a.nombre_equipo || ''} ${a.cajero_nombre || ''} ${a.codigo_empleado || ''} ${a.fecha_cierre_fmt || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        const dif = Number(a.diferencia || 0);
+        if (desc === 'EXACTO' && dif !== 0) return false;
+        if (desc === 'FALTANTE' && dif >= 0) return false;
+        if (desc === 'SOBRANTE' && dif <= 0) return false;
+
+        if (desde || hasta) {
+            // fecha_cierre_fmt suele ser DD/MM/YYYY HH:MM o YYYY-MM-DD
+            const raw = String(a.fecha_cierre || a.fecha_cierre_fmt || '');
+            let ymd = '';
+            const mIso = raw.match(/(\d{4}-\d{2}-\d{2})/);
+            const mDmy = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+            if (mIso) ymd = mIso[1];
+            else if (mDmy) ymd = `${mDmy[3]}-${mDmy[2]}-${mDmy[1]}`;
+            if (ymd) {
+                if (desde && ymd < desde) return false;
+                if (hasta && ymd > hasta) return false;
+            }
+        }
+        return true;
+    });
+}
+
 // ============================================================================
 // BANDEJA DE ARQUEOS PENDIENTES Y SELECCIÓN MÚLTIPLE
 // ============================================================================
 function renderArqueosPendientes() {
     const tbody = document.getElementById('tbodyArqueosPendientes');
     const badge = document.getElementById('badgePendientesCount');
-    if (badge) badge.textContent = `${arqueosPendientesCache.length} pendientes`;
+    const tabCnt = document.getElementById('tabCntPend');
+    const filtrados = obtenerArqueosFiltrados();
+
+    if (badge) badge.textContent = `${filtrados.length} pendientes`;
+    if (tabCnt) tabCnt.textContent = String(arqueosPendientesCache.length);
 
     if (arqueosPendientesCache.length === 0) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:26px; color:#2e7d32; font-weight:600;">✅ Todo al día: no hay arqueos de efectivo pendientes de depósito en bóveda.</td></tr>';
@@ -138,7 +198,13 @@ function renderArqueosPendientes() {
         return;
     }
 
-    tbody.innerHTML = arqueosPendientesCache.map((a) => {
+    if (filtrados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:26px; color:#8a7b70;">No se encontraron arqueos pendientes con los filtros aplicados.</td></tr>';
+        actualizarResumenSeleccion();
+        return;
+    }
+
+    tbody.innerHTML = filtrados.map((a) => {
         const sid = Number(a.sesion_caja_id);
         const checked = sesionesSeleccionadas.has(sid);
         const dif = Number(a.diferencia || 0);
@@ -157,8 +223,7 @@ function renderArqueosPendientes() {
       <tr style="${checked ? 'background:#fdfaf2;' : ''}">
         <td style="text-align:center;">${chkHtml}</td>
         <td>
-          <div style="font-weight:700; color:#211813;">Sesión #${sid}</div>
-          <div style="font-size:0.74rem; color:#8a7b70;">${escapeHtml(a.nombre_equipo)}</div>
+          <div style="font-weight:700; color:#211813;">${escapeHtml(a.nombre_equipo)}</div>
         </td>
         <td>
           <div style="font-weight:600; color:#211813;">${escapeHtml(a.cajero_nombre)}</div>
@@ -188,10 +253,12 @@ function toggleArqueo(sesionId, marcado) {
 }
 
 function toggleTodosArqueos(marcado) {
-    sesionesSeleccionadas.clear();
-    if (marcado) {
-        arqueosPendientesCache.forEach((a) => sesionesSeleccionadas.add(Number(a.sesion_caja_id)));
-    }
+    const visibles = obtenerArqueosFiltrados();
+    visibles.forEach((a) => {
+        const sid = Number(a.sesion_caja_id);
+        if (marcado) sesionesSeleccionadas.add(sid);
+        else sesionesSeleccionadas.delete(sid);
+    });
     renderArqueosPendientes();
 }
 
@@ -212,7 +279,11 @@ function actualizarResumenSeleccion() {
 
     if (lblCant) lblCant.textContent = String(cant);
     if (lblTot) lblTot.textContent = fmtMoney(total);
-    if (btn) btn.disabled = (cant === 0 || total <= 0);
+    if (btn) {
+        const inactivo = (cant === 0 || total <= 0);
+        btn.classList.toggle('btn-deposito-inactivo', inactivo);
+        btn.setAttribute('aria-disabled', inactivo ? 'true' : 'false');
+    }
     if (chkAll) chkAll.checked = (arqueosPendientesCache.length > 0 && cant === arqueosPendientesCache.length);
 }
 
@@ -220,8 +291,12 @@ function actualizarResumenSeleccion() {
 // MODAL REGISTRAR DEPÓSITO BANCARIO
 // ============================================================================
 function abrirModalDepositoBancario() {
+    if (arqueosPendientesCache.length === 0) {
+        mostrarToast('No hay arqueos disponibles para depositar. Primero debes cerrar un turno en Control de Caja.', false, true);
+        return;
+    }
     if (sesionesSeleccionadas.size === 0) {
-        mostrarToast('Marca al menos un arqueo pendiente.', true);
+        mostrarToast('Selecciona al menos un arqueo pendiente de la tabla para registrar el depósito bancario.', false, true);
         return;
     }
 
@@ -235,9 +310,14 @@ function abrirModalDepositoBancario() {
         }
     });
 
+    if (total <= 0) {
+        mostrarToast('El monto neto a depositar de los arqueos seleccionados es RD$ 0.00.', false, true);
+        return;
+    }
+
     document.getElementById('formRegistrarDeposito')?.reset();
     document.getElementById('depMontoTotalModal').textContent = fmtMoney(total);
-    document.getElementById('depResumenSesiones').textContent = `Sesiones incluidas: #${ids.join(', #')} (${ids.length} turno(s))`;
+    document.getElementById('depResumenSesiones').textContent = `${ids.length} turno(s) de caja consolidado(s) en este depósito`;
     abrirModal('modalRegistrarDeposito');
     setTimeout(() => document.getElementById('dep_referencia')?.focus(), 80);
 }
@@ -292,7 +372,9 @@ async function confirmarDepositoBancario(e) {
 function renderMovimientosBancarios(lista) {
     const tbody = document.getElementById('tbodyMovimientosBancarios');
     const badge = document.getElementById('badgeMovsCount');
+    const tabCnt = document.getElementById('tabCntMovs');
     if (badge) badge.textContent = `${lista.length} movimiento(s)`;
+    if (tabCnt) tabCnt.textContent = String(lista.length);
 
     if (lista.length === 0) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:28px; color:#8a7b70;">No se encontraron movimientos bancarios con los filtros seleccionados.</td></tr>';
@@ -312,7 +394,6 @@ function renderMovimientosBancarios(lista) {
       <tr>
         <td style="white-space:nowrap;">
           <div style="font-weight:700; color:#211813;">${escapeHtml(m.fecha_fmt)}</div>
-          <div style="font-size:0.73rem; color:#8a7b70; font-family:monospace;">Mov #${Number(m.id)}</div>
         </td>
         <td>
           <div style="font-weight:700; color:#211813;">${escapeHtml(m.nombre_banco)}</div>
@@ -343,7 +424,7 @@ async function verDetalleMovimiento(movimientoId) {
     const btnPdf = document.getElementById('btnPdfModalMov');
     if (btnPdf) btnPdf.href = `PDF/ver_pdf_movimiento.php?id=${encodeURIComponent(movimientoId)}`;
 
-    tit.textContent = `Movimiento Bancario #${movimientoId}`;
+    tit.textContent = `Comprobante Bancario`;
     body.innerHTML = '<p style="color:#8a7b70;">Consultando comprobante bancario...</p>';
     abrirModal('modalDetalleMovimiento');
 
@@ -359,13 +440,13 @@ async function verDetalleMovimiento(movimientoId) {
         const c = data.cabecera;
         const arqs = Array.isArray(data.arqueos) ? data.arqueos : [];
         const sim = c.simbolo || 'RD$';
-        tit.textContent = `Comprobante Bancario #${c.id} • ${c.referencia}`;
+        tit.textContent = `Comprobante Bancario • ${c.referencia}`;
 
         let tablaArqHtml = '';
         if (arqs.length > 0) {
             const filas = arqs.map((a) => `
         <tr style="border-bottom:1px solid #f0e6d6;">
-          <td style="padding:7px 10px;"><strong>Sesión #${a.sesion_caja_id}</strong> (${escapeHtml(a.nombre_equipo)})</td>
+          <td style="padding:7px 10px;"><strong>${escapeHtml(a.nombre_equipo)}</strong></td>
           <td style="padding:7px 10px;">${escapeHtml(a.cajero_nombre)}</td>
           <td style="padding:7px 10px; font-size:0.78rem;">${escapeHtml(a.fecha_cierre_fmt)}</td>
           <td style="padding:7px 10px; text-align:right; font-family:monospace;">${fmtMoney(a.monto_declarado_cajero, sim)}</td>
@@ -404,7 +485,7 @@ async function verDetalleMovimiento(movimientoId) {
         </div>
         <div style="text-align:right;">
           <div style="font-family:monospace; font-size:1.1rem; font-weight:800; color:#794a15;">${escapeHtml(c.referencia)}</div>
-          <div style="font-size:0.78rem; color:#8a7b70;">Mov #${c.id} • ${escapeHtml(c.fecha_fmt)}</div>
+          <div style="font-size:0.78rem; color:#8a7b70;">${escapeHtml(c.fecha_fmt)}</div>
         </div>
       </div>
 

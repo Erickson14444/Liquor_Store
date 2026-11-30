@@ -422,6 +422,7 @@ function generarDatasetsDgii(PDO $pdo, array $in): array
     ];
 }
 
+if (!defined('MODO_LIBRERIA_DGII')) {
 try {
     if ($accion === 'consultar_periodo') {
         responderDgii(true, 'OK', generarDatasetsDgii($pdo, $_GET));
@@ -490,4 +491,5 @@ try {
     responderDgii(false, 'Acción no reconocida.');
 } catch (Throwable $e) {
     responderDgii(false, $e->getMessage(), [], 400);
+}
 }

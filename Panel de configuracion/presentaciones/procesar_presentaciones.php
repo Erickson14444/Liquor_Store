@@ -90,6 +90,18 @@ try {
                 $id = intval($idExist);
                 $accion = 'editar';
             } else {
+                $stmtFactorDup = $pdo->prepare("
+                    SELECT descripcion_presentacion
+                    FROM inventario.producto_codigos_barra
+                    WHERE producto_maestro_id = ? AND factor_multiplicador = ?
+                    LIMIT 1
+                ");
+                $stmtFactorDup->execute([$productoMaestroId, $factor]);
+                $presFactorExist = $stmtFactorDup->fetchColumn();
+                if ($presFactorExist !== false) {
+                    throw new Exception("Ya existe una presentación ('{$presFactorExist}') para este producto con el factor multiplicador {$factor}. Usa un factor diferente o edita la presentación existente.");
+                }
+
                 $stmtIns = $pdo->prepare("
                     INSERT INTO inventario.producto_codigos_barra 
                     (producto_maestro_id, codigo_barra, descripcion_presentacion, factor_multiplicador, precio_venta_presentacion) 
@@ -109,6 +121,18 @@ try {
             $stmtCheckDup->execute([$codigoBarra, $id]);
             if ($stmtCheckDup->fetchColumn() > 0) {
                 throw new Exception("El código de barra '{$codigoBarra}' ya está asignado a otra presentación.");
+            }
+
+            $stmtFactorDup = $pdo->prepare("
+                SELECT descripcion_presentacion
+                FROM inventario.producto_codigos_barra
+                WHERE producto_maestro_id = ? AND factor_multiplicador = ? AND id != ?
+                LIMIT 1
+            ");
+            $stmtFactorDup->execute([$productoMaestroId, $factor, $id]);
+            $presFactorExist = $stmtFactorDup->fetchColumn();
+            if ($presFactorExist !== false) {
+                throw new Exception("Ya existe otra presentación ('{$presFactorExist}') para este producto con el factor multiplicador {$factor}. Usa un factor diferente.");
             }
 
             $stmtUp = $pdo->prepare("
@@ -134,6 +158,22 @@ try {
     }
 
     throw new Exception("Acción no válida o no especificada.");
+} catch (PDOException $e) {
+    $sqlState = (string) $e->getCode();
+    $rawMsg = strtolower($e->getMessage());
+    if ($sqlState === '23505') {
+        if (strpos($rawMsg, 'factor') !== false) {
+            responder('error', 'Ya existe una presentación para este producto con ese mismo factor multiplicador. Usa un factor diferente o edita la presentación existente.');
+        }
+        if (strpos($rawMsg, 'codigo_barra') !== false) {
+            responder('error', 'Ese código de barra ya está asignado a otra presentación.');
+        }
+        responder('error', 'Ya existe una presentación duplicada con los mismos datos para este producto.');
+    }
+    if ($sqlState === '23503') {
+        responder('error', 'No se puede eliminar esta presentación porque ya tiene registros o movimientos asociados.');
+    }
+    responder('error', 'Ocurrió un error al procesar la presentación en la base de datos.');
 } catch (Exception $e) {
     responder('error', $e->getMessage());
 }

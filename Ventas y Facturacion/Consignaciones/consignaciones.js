@@ -636,7 +636,7 @@ async function abrirModalRetorno(csgId) {
                 data-despachada="${d.cantidad_despachada}"
                 data-precio="${d.precio_pactado_unitario}">
                 <td><strong>${escHtml(d.producto_nombre)}</strong><div style="font-size: 0.74rem; color: #8c8173;">${escHtml(d.sku)}</div></td>
-                <td><span class="code-inline" style="font-size: 0.76rem;">${escHtml(d.numero_lote)}</span></td>
+                <td style="white-space: nowrap;"><span class="code-inline" style="font-size: 0.76rem; white-space: nowrap; display: inline-block;">${escHtml(d.numero_lote)}</span></td>
                 <td class="text-center" style="font-weight: 700; color: #1e6091;">${d.cantidad_despachada}</td>
                 <td class="text-center">
                     <input type="number" min="0" max="${d.cantidad_despachada}" value="${d.cantidad_devuelta}" class="form-control input-cant-devuelta"
@@ -1115,7 +1115,7 @@ async function abrirModalDetalle(csgId) {
         const itemsHtml = det.map(d => `
             <tr>
                 <td><strong>${escHtml(d.producto_nombre)}</strong> (${escHtml(d.sku)})</td>
-                <td><span class="code-inline" style="font-size: 0.74rem;">${escHtml(d.numero_lote)}</span></td>
+                <td style="white-space: nowrap;"><span class="code-inline" style="font-size: 0.74rem; white-space: nowrap; display: inline-block;">${escHtml(d.numero_lote)}</span></td>
                 <td class="text-center">${d.cantidad_despachada}</td>
                 <td class="text-center" style="color: #2e7d52; font-weight: 700;">${d.cantidad_devuelta}</td>
                 <td class="text-center" style="color: #b53d32; font-weight: 800;">${d.cantidad_consumida}</td>

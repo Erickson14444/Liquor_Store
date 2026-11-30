@@ -205,7 +205,7 @@ function abrirModalArqueo(sesionId, cajaNombre, cajeroNombre) {
   document.getElementById('arq_sesion_id').value = sesionId;
 
   const lblSesion = document.getElementById('lblArqueoSesion');
-  if (lblSesion) lblSesion.innerText = `Sesión #${sesionId} • ${cajaNombre} (${cajeroNombre})`;
+  if (lblSesion) lblSesion.innerText = `${cajaNombre} (${cajeroNombre})`;
 
   // Limpiar campos de calculadora
   document.querySelectorAll('.denom-input').forEach(i => i.value = '');
@@ -265,7 +265,7 @@ function abrirModalCajaChica(sesionId, cajaNombre) {
   document.getElementById('mov_sesion_id').value = sesionId;
 
   const lbl = document.getElementById('lblMovimientoCaja');
-  if (lbl) lbl.innerText = `Sesión #${sesionId} (${cajaNombre})`;
+  if (lbl) lbl.innerText = `${cajaNombre}`;
 
   modal.style.display = 'flex';
 }
@@ -321,7 +321,7 @@ function verDesgloseArqueo(sesionId) {
   const fmt = (val) => 'RD$ ' + Number(val || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // Estado inicial mientras carga
-  setT('desNumSesion', `Consultando auditoría de Sesión #${sesionId}...`);
+  setT('desNumSesion', `Consultando auditoría de turno...`);
   setT('desVeredictoTxt', 'Cargando desglose contable...');
   modal.style.display = 'flex';
 
@@ -340,7 +340,7 @@ function verDesgloseArqueo(sesionId) {
       const movs = d.movimientos_caja_chica || [];
 
       // Encabezados
-      setT('desNumSesion', `Sesión #${s.id} • ${escapeHtml(s.nombre_equipo || 'Caja')} (${escapeHtml(s.ubicacion || 'Punto de Venta')})`);
+      setT('desNumSesion', `${escapeHtml(s.nombre_equipo || 'Caja')} (${escapeHtml(s.ubicacion || 'Punto de Venta')})`);
       setT('desCajero', `${escapeHtml(s.cajero_nombre || '—')} <span style="color:#8a7b70; font-size:0.72rem;">(${escapeHtml(s.codigo_empleado || '')})</span>`);
       setT('desTerminal', escapeHtml(s.nombre_equipo || 'Caja'));
       setT('desApertura', escapeHtml(s.fecha_apertura_fmt || '—'));

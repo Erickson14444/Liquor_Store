@@ -190,9 +190,6 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
         </div>
 
         <div style="display: flex; gap: 10px; align-items: center;">
-          <a href="../cupones/cupones.php" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
-            🏷️ Cupones &amp; Descuentos
-          </a>
           <button type="button" class="btn btn-gold" onclick="abrirModal()">
             + Nueva Campaña Promocional
           </button>
@@ -355,7 +352,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <!-- MODAL PROCESO DE PROMOCIONES (3 BLOQUES: CABECERA, DINÁMICOS Y CARRITO)      -->
   <!-- ============================================================================ -->
   <div id="modalPromo" class="modal-overlay" onclick="cerrarSiFondo(event)">
-    <div class="modal-box modal-xl">
+    <div class="modal-box modal-xl" style="max-width: 1180px; width: 96vw; max-height: 94vh;">
       <div class="modal-header">
         <h2 class="modal-title" id="modalTitulo">Nueva Campaña Promocional y Carrito de Reglas</h2>
       </div>
@@ -364,7 +361,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
         <input type="hidden" id="formAccion" value="crear" />
         <input type="hidden" id="promocion_id" value="" />
 
-        <div class="modal-body">
+        <div class="modal-body" style="max-height: calc(94vh - 125px); overflow-y: auto;">
 
           <!-- ==================================================================== -->
           <!-- BLOQUE 1: CABECERA FIJA (DATOS GENERALES DE LA CAMPAÑA)              -->

@@ -145,6 +145,40 @@ function renderTabla608(rows) {
     </tr>`).join('');
 }
 
+function construirUrlPdfDgii() {
+    const params = new URLSearchParams({
+        formato: formatoDgiiActivo,
+        periodo: document.getElementById('dgPeriodo')?.value || '',
+        tipo_ncf: document.getElementById('dgTipoNcf')?.value || '',
+        rnc_empresa: (document.getElementById('dgRncEmpresa')?.value || '131000000').trim(),
+        q: (document.getElementById('dgBuscar')?.value || '').trim()
+    });
+    return `PDF/ver_pdf_fiscal_dgii.php?${params.toString()}`;
+}
+
+function abrirPdfFiscalDgii() {
+    window.open(construirUrlPdfDgii(), '_blank');
+}
+
+function imprimirPdfFiscalDgii() {
+    const url = construirUrlPdfDgii();
+    if (typeof window.imprimirPdfDirecto === 'function') {
+        window.imprimirPdfDirecto(url);
+    } else {
+        window.open(url, '_blank');
+    }
+}
+
+function limpiarFiltrosDgii() {
+    const inpBuscar = document.getElementById('dgBuscar');
+    const selTipo = document.getElementById('dgTipoNcf');
+    const inpPer = document.getElementById('dgPeriodo');
+    if (inpBuscar) inpBuscar.value = '';
+    if (selTipo) selTipo.value = '';
+    if (inpPer && inpPer.dataset.default) inpPer.value = inpPer.dataset.default;
+    cargarFiscalDgii();
+}
+
 function descargarArchivoDgii(accionExport) {
     const params = new URLSearchParams({
         accion: accionExport,

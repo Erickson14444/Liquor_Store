@@ -444,6 +444,7 @@ function consultarMatrizFefo(PDO $pdo, array $in): array
     ];
 }
 
+if (!defined('MODO_LIBRERIA_KARDEX')) {
 try {
     if ($accion === 'resumen_inventario') {
         responderKardex(true, 'OK', consultarInventarioConsolidado($pdo, $_GET));
@@ -582,4 +583,5 @@ try {
     responderKardex(false, 'Acción no reconocida.');
 } catch (Throwable $e) {
     responderKardex(false, $e->getMessage(), [], 400);
+}
 }

@@ -267,7 +267,7 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>House &amp; Ice • Auditoría Forense</title>
-    <link rel="stylesheet" href="../styles.css?v=<?= time() ?>" />
+    <link rel="stylesheet" href="../../Seguridad y Control/styles.css?v=<?= time() ?>" />
     <link rel="stylesheet" href="styles.css?v=<?= time() ?>" />
 </head>
 
@@ -415,11 +415,11 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
                 </div>
 
                 <!-- Fila 2: Módulo + Categoría + Acción + Operador + Supervisor + Checkboxes -->
-                <div class="aud-filter-row" style="padding-top: 8px; border-top: 1px dashed #ece3d5;">
-                    <div class="aud-filter-group" style="flex: 1.2; min-width: 150px;">
+                <div class="aud-filter-row" style="padding-top: 8px; border-top: 1px dashed #ece3d5; gap: 7px;">
+                    <div class="aud-filter-group" style="flex: 1.1; min-width: 115px;">
                         <label for="filtroTabla">Módulo / Tabla</label>
                         <select id="filtroTabla" class="form-control" onchange="alCambiarFiltroAuditoria(true)">
-                            <option value="">-- Todos los Módulos --</option>
+                            <option value="">-- Todos --</option>
                             <?php foreach ($tablasDisponibles as $tLimpia): ?>
                                 <option value="<?= htmlspecialchars($tLimpia) ?>">
                                     <?= htmlspecialchars(formatearNombreTablaAmigable($tLimpia)) ?>
@@ -428,7 +428,7 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
                         </select>
                     </div>
 
-                    <div class="aud-filter-group" style="flex: 1.1; min-width: 145px;">
+                    <div class="aud-filter-group" style="flex: 1; min-width: 110px;">
                         <label for="filtroCategoria">Categoría de Evento</label>
                         <select id="filtroCategoria" class="form-control" onchange="alCambiarFiltroAuditoria(true)">
                             <option value="">-- Todas --</option>
@@ -441,10 +441,10 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
                         </select>
                     </div>
 
-                    <div class="aud-filter-group" style="flex: 1.2; min-width: 155px;">
+                    <div class="aud-filter-group" style="flex: 1.1; min-width: 120px;">
                         <label for="filtroAccion">Operación Exacta</label>
                         <select id="filtroAccion" class="form-control" onchange="alCambiarFiltroAuditoria(true)">
-                            <option value="">-- Todas las Operaciones --</option>
+                            <option value="">-- Todas --</option>
                             <?php foreach ($accionesDisponibles as $acc): ?>
                                 <option value="<?= htmlspecialchars($acc) ?>">
                                     <?= htmlspecialchars(formatearAccionAmigable($acc)) ?>
@@ -453,7 +453,7 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
                         </select>
                     </div>
 
-                    <div class="aud-filter-group" style="flex: 1; min-width: 135px;">
+                    <div class="aud-filter-group" style="flex: 0.9; min-width: 100px;">
                         <label for="filtroUsuario">Usuario Operador</label>
                         <select id="filtroUsuario" class="form-control" onchange="alCambiarFiltroAuditoria(true)">
                             <option value="">-- Todos --</option>
@@ -466,7 +466,7 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
                         </select>
                     </div>
 
-                    <div class="aud-filter-group" style="flex: 1; min-width: 135px;">
+                    <div class="aud-filter-group" style="flex: 0.9; min-width: 100px;">
                         <label for="filtroSupervisor">Supervisor PIN</label>
                         <select id="filtroSupervisor" class="form-control" onchange="alCambiarFiltroAuditoria(true)">
                             <option value="">-- Todos --</option>
@@ -478,20 +478,20 @@ $totalPaginasInicial = max(1, (int) ceil($kpiTotalRegistros / $limiteInicial));
                         </select>
                     </div>
 
-                    <div class="aud-check-group">
-                        <label class="aud-check-pill">
+                    <div class="aud-check-group" style="gap: 5px; flex-shrink: 0;">
+                        <label class="aud-check-pill" style="padding: 4px 8px; font-size: 0.74rem;">
                             <input type="checkbox" id="filtroSoloOverrides" onchange="alCambiarFiltroAuditoria(true)" />
                             <span>🔒 Solo PIN</span>
                         </label>
-                        <label class="aud-check-pill">
+                        <label class="aud-check-pill" style="padding: 4px 8px; font-size: 0.74rem;">
                             <input type="checkbox" id="filtroSoloCambios" onchange="alCambiarFiltroAuditoria(true)" />
                             <span>⚖️ Antes / Después</span>
                         </label>
                     </div>
 
-                    <div>
+                    <div style="flex-shrink: 0;">
                         <button type="button" class="btn btn-secondary btn-sm" onclick="limpiarFiltrosAuditoria()"
-                            style="height: 32px; padding: 4px 12px; font-size: 0.78rem;">
+                            style="height: 32px; padding: 4px 10px; font-size: 0.76rem; white-space: nowrap;">
                             ✕ Limpiar
                         </button>
                     </div>

@@ -25,109 +25,7 @@ $periodoActual = date('Y-m');
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>House &amp; Ice • Reportes Fiscales DGII (606 / 607 / 608)</title>
     <link rel="stylesheet" href="../../Panel de configuracion/styles.css?v=21" />
-    <style>
-        .dg-kpi-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            gap: 14px;
-            margin-bottom: 18px;
-        }
-
-        .dg-kpi-card {
-            background: #fff;
-            border: 1px solid #e7dcc8;
-            border-radius: 10px;
-            padding: 14px 18px;
-        }
-
-        .dg-kpi-label {
-            font-size: 0.72rem;
-            font-weight: 800;
-            color: #7a6b5d;
-            text-transform: uppercase;
-        }
-
-        .dg-kpi-value {
-            font-size: 1.4rem;
-            font-weight: 900;
-            font-family: monospace;
-            color: #211813;
-            margin-top: 4px;
-        }
-
-        .dg-kpi-sub {
-            font-size: 0.74rem;
-            color: #8a7b70;
-            margin-top: 3px;
-        }
-
-        .dg-toolbar {
-            background: #fff;
-            border: 1px solid #e7dcc8;
-            border-radius: 12px;
-            padding: 14px 18px;
-            margin-bottom: 16px;
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-            gap: 12px;
-            align-items: end;
-        }
-
-        .dg-tabs {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin-bottom: 16px;
-            border-bottom: 2px solid #e7dcc8;
-            padding-bottom: 10px;
-        }
-
-        .dg-tab-btn {
-            padding: 9px 16px;
-            border-radius: 8px;
-            border: 1px solid #d8c8b4;
-            background: #faf6f0;
-            color: #5a3818;
-            font-weight: 700;
-            font-size: 0.84rem;
-            cursor: pointer;
-        }
-
-        .dg-tab-btn.active {
-            background: #211813;
-            color: #f6e7cf;
-            border-color: #211813;
-        }
-
-        .dg-pill {
-            display: inline-block;
-            font-size: 0.71rem;
-            font-weight: 800;
-            padding: 2px 7px;
-            border-radius: 5px;
-            font-family: monospace;
-        }
-
-        @media print {
-
-            .topbar,
-            .sidebar,
-            .sidebar-overlay,
-            .dg-toolbar,
-            .dg-tabs,
-            .no-print {
-                display: none !important;
-            }
-
-            .app-container,
-            .main-content {
-                margin: 0 !important;
-                padding: 0 !important;
-                width: 100% !important;
-                max-width: 100% !important;
-            }
-        }
-    </style>
+    <link rel="stylesheet" href="../styles.css?v=3" />
 </head>
 
 <body>
@@ -172,19 +70,58 @@ $periodoActual = date('Y-m');
                         Norma General 07-18</p>
                 </div>
                 <div class="no-print" style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="btn btn-beige" onclick="window.print()">🖨️ Imprimir</button>
-                    <button type="button" class="btn btn-beige" onclick="descargarArchivoDgii('exportar_txt_dgii')">📄
+                    <button type="button" class="btn btn-beige" onclick="imprimirPdfFiscalDgii()">🖨️ Imprimir</button>
+                    <button type="button" class="btn btn-beige" onclick="abrirPdfFiscalDgii()">📄 PDF</button>
+                    <button type="button" class="btn btn-beige" onclick="descargarArchivoDgii('exportar_txt_dgii')">📋
                         TXT DGII (|)</button>
                     <button type="button" class="btn btn-gold" onclick="descargarArchivoDgii('exportar_csv')">📥
                         Exportar Excel (CSV)</button>
                 </div>
             </div>
 
+            <div class="dg-kpi-grid">
+                <div class="dg-kpi-card" style="border-color:#c8e6c9;">
+                    <div class="dg-kpi-label" style="color:#2e7d32;">607 • Ventas Netas (Base DOP)</div>
+                    <div class="dg-kpi-value" id="kpi607Base" style="color:#1b5e20;">RD$ 0.00</div>
+                    <div class="dg-kpi-sub" id="kpi607Sub">0 comprobantes</div>
+                </div>
+                <div class="dg-kpi-card" style="border-color:#e7dcc8;">
+                    <div class="dg-kpi-label" style="color:#794a15;">607 • ITBIS + ISC Facturado</div>
+                    <div class="dg-kpi-value" id="kpi607Imp" style="color:#794a15;">RD$ 0.00</div>
+                    <div class="dg-kpi-sub" id="kpi607ImpSub">ITBIS: RD$ 0.00 • ISC: RD$ 0.00</div>
+                </div>
+                <div class="dg-kpi-card" style="border-color:#bbdefb;">
+                    <div class="dg-kpi-label" style="color:#1565c0;">606 • Compras Reportables</div>
+                    <div class="dg-kpi-value" id="kpi606Total" style="color:#0d47a1;">RD$ 0.00</div>
+                    <div class="dg-kpi-sub" id="kpi606Sub">0 comprobantes</div>
+                </div>
+                <div class="dg-kpi-card" style="border-color:#ffcdd2;">
+                    <div class="dg-kpi-label" style="color:#c62828;">606 Retenciones / 608 Anulados</div>
+                    <div class="dg-kpi-value" id="kpi606Ret" style="color:#c62828;">RD$ 0.00</div>
+                    <div class="dg-kpi-sub" id="kpi608Sub">0 anulados</div>
+                </div>
+            </div>
+
+            <div class="dg-tabs">
+                <button type="button" class="dg-tab-btn active" data-fmt="607" onclick="cambiarFormatoDgii('607')">📈
+                    Formato 607 • Ventas (<span id="tabCnt607">0</span>)</button>
+                <button type="button" class="dg-tab-btn" data-fmt="606" onclick="cambiarFormatoDgii('606')">📥 Formato
+                    606 • Compras (<span id="tabCnt606">0</span>)</button>
+                <button type="button" class="dg-tab-btn" data-fmt="608" onclick="cambiarFormatoDgii('608')">🚫 Formato
+                    608 • Anulados (<span id="tabCnt608">0</span>)</button>
+            </div>
+
             <div class="dg-toolbar">
+                <div class="form-group dg-filter-search" style="margin:0;">
+                    <label class="form-label" for="dgBuscar">Buscar NCF, RNC/Cédula, Cliente o Proveedor</label>
+                    <input type="text" id="dgBuscar" class="form-control" placeholder="Ej. B01, B04, Cervecería..."
+                        oninput="programarCargaDgii()" />
+                </div>
                 <div class="form-group" style="margin:0;">
                     <label class="form-label" for="dgPeriodo">Periodo Fiscal (Mes / Año)</label>
                     <input type="month" id="dgPeriodo" class="form-control"
-                        value="<?= htmlspecialchars($periodoActual) ?>" onchange="cargarFiscalDgii()" />
+                        value="<?= htmlspecialchars($periodoActual) ?>"
+                        data-default="<?= htmlspecialchars($periodoActual) ?>" onchange="cargarFiscalDgii()" />
                 </div>
                 <div class="form-group" style="margin:0;">
                     <label class="form-label" for="dgTipoNcf">Tipo NCF (607)</label>
@@ -201,43 +138,10 @@ $periodoActual = date('Y-m');
                     <input type="text" id="dgRncEmpresa" class="form-control" value="131000000" maxlength="11"
                         style="font-family:monospace; font-weight:700;" />
                 </div>
-                <div class="form-group" style="margin:0; grid-column:span 2;">
-                    <label class="form-label" for="dgBuscar">Buscar NCF, RNC/Cédula, Cliente o Proveedor</label>
-                    <input type="text" id="dgBuscar" class="form-control" placeholder="Ej. B01, B04, Cervecería..."
-                        oninput="programarCargaDgii()" />
+                <div class="form-group dg-filter-actions" style="margin:0;">
+                    <button type="button" class="btn btn-beige btn-limpiar-filtro"
+                        onclick="limpiarFiltrosDgii()">✕ Limpiar</button>
                 </div>
-            </div>
-
-            <div class="dg-kpi-grid">
-                <div class="dg-kpi-card" style="border-left:4px solid #2e7d32;">
-                    <div class="dg-kpi-label" style="color:#2e7d32;">607 • Ventas Netas (Base DOP)</div>
-                    <div class="dg-kpi-value" id="kpi607Base" style="color:#1b5e20;">RD$ 0.00</div>
-                    <div class="dg-kpi-sub" id="kpi607Sub">0 comprobantes</div>
-                </div>
-                <div class="dg-kpi-card" style="border-left:4px solid #794a15;">
-                    <div class="dg-kpi-label" style="color:#794a15;">607 • ITBIS + ISC Facturado</div>
-                    <div class="dg-kpi-value" id="kpi607Imp" style="color:#794a15;">RD$ 0.00</div>
-                    <div class="dg-kpi-sub" id="kpi607ImpSub">ITBIS: RD$ 0.00 • ISC: RD$ 0.00</div>
-                </div>
-                <div class="dg-kpi-card" style="border-left:4px solid #1565c0;">
-                    <div class="dg-kpi-label" style="color:#1565c0;">606 • Compras Reportables</div>
-                    <div class="dg-kpi-value" id="kpi606Total" style="color:#0d47a1;">RD$ 0.00</div>
-                    <div class="dg-kpi-sub" id="kpi606Sub">0 comprobantes</div>
-                </div>
-                <div class="dg-kpi-card" style="border-left:4px solid #c62828;">
-                    <div class="dg-kpi-label" style="color:#c62828;">606 Retenciones / 608 Anulados</div>
-                    <div class="dg-kpi-value" id="kpi606Ret" style="color:#c62828;">RD$ 0.00</div>
-                    <div class="dg-kpi-sub" id="kpi608Sub">0 anulados</div>
-                </div>
-            </div>
-
-            <div class="dg-tabs">
-                <button type="button" class="dg-tab-btn active" data-fmt="607" onclick="cambiarFormatoDgii('607')">📈
-                    Formato 607 • Ventas (<span id="tabCnt607">0</span>)</button>
-                <button type="button" class="dg-tab-btn" data-fmt="606" onclick="cambiarFormatoDgii('606')">📥 Formato
-                    606 • Compras (<span id="tabCnt606">0</span>)</button>
-                <button type="button" class="dg-tab-btn" data-fmt="608" onclick="cambiarFormatoDgii('608')">🚫 Formato
-                    608 • Anulados (<span id="tabCnt608">0</span>)</button>
             </div>
 
             <section id="panelFmt_607" class="table-card">

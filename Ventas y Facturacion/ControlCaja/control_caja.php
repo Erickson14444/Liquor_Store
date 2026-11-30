@@ -433,11 +433,30 @@ if (!function_exists('obtenerInicialesCajero')) {
     }
 
     .badge-veredicto {
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       font-weight: 800;
-      padding: 3px 8px;
+      padding: 2px 7px;
       border-radius: 4px;
       display: inline-block;
+      white-space: nowrap;
+    }
+
+    .tabla-auditoria-compacta {
+      width: 100%;
+      table-layout: auto;
+    }
+
+    .tabla-auditoria-compacta th,
+    .tabla-auditoria-compacta td {
+      padding: 8px 6px !important;
+      font-size: 0.78rem !important;
+      vertical-align: middle;
+    }
+
+    .tabla-auditoria-compacta th {
+      font-size: 0.69rem !important;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
     }
 
     .modal-backdrop {
@@ -601,18 +620,6 @@ if (!function_exists('obtenerInicialesCajero')) {
               : 'Selecciona una terminal disponible y solicita a tu supervisor validar tu fondo inicial con su usuario y PIN para comenzar a facturar.' ?>
           </p>
         </div>
-
-        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-          <?php if ($puedeVerTesoreria): ?>
-            <a href="../../Tesoreria/MovimientosBancarios/movimientos_bancarios.php" class="btn btn-beige"
-              style="text-decoration: none;">
-              🏦 Depósitos (Tesorería)
-            </a>
-          <?php endif; ?>
-          <a href="../Facturacion/facturacion.php" class="btn btn-gold" style="text-decoration: none;">
-            🛒 Ir a Facturación (POS)
-          </a>
-        </div>
       </div>
 
       <?php if (!empty($errorDb)): ?>
@@ -636,41 +643,29 @@ if (!function_exists('obtenerInicialesCajero')) {
       <!-- TARJETAS INDICADORAS DE ESTADO -->
       <div
         style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 22px;">
-        <div class="card" style="padding: 14px 18px;">
-          <div style="font-size: 0.74rem; font-weight: 700; color: #8a7b70; text-transform: uppercase;">Terminales POS
-            Totales</div>
-          <div style="font-size: 1.5rem; font-weight: 800; font-family: monospace; color: #211813;"><?= $totalCajas ?>
-          </div>
-          <div style="font-size: 0.74rem; color: #8a7b70;">Cajas físicas registradas</div>
+        <div style="background: #fff; border: 1px solid #e7dcc8; border-radius: 10px; padding: 14px 18px;">
+          <div style="font-size: 0.72rem; font-weight: 700; color: #7a6b5d; text-transform: uppercase; letter-spacing: 0.3px;">Terminales POS Totales</div>
+          <div style="font-size: 1.55rem; font-weight: 800; font-family: monospace; color: #211813; margin-top: 4px;"><?= $totalCajas ?></div>
+          <div style="font-size: 0.74rem; color: #8a7b70; margin-top: 2px;">Cajas físicas registradas</div>
         </div>
 
-        <div class="card" style="padding: 14px 18px;">
-          <div style="font-size: 0.74rem; font-weight: 700; color: #2e7d32; text-transform: uppercase;">Turnos Abiertos
-            Hoy</div>
-          <div style="font-size: 1.5rem; font-weight: 800; font-family: monospace; color: #2e7d32;">
-            <?= $cajasAbiertas ?>
-          </div>
-          <div style="font-size: 0.74rem; color: #8a7b70;">Cajeros operando en vivo</div>
+        <div style="background: #fff; border: 1px solid #c8e6c9; border-radius: 10px; padding: 14px 18px;">
+          <div style="font-size: 0.72rem; font-weight: 700; color: #2e7d32; text-transform: uppercase; letter-spacing: 0.3px;">Turnos Abiertos Hoy</div>
+          <div style="font-size: 1.55rem; font-weight: 800; font-family: monospace; color: #2e7d32; margin-top: 4px;"><?= $cajasAbiertas ?></div>
+          <div style="font-size: 0.74rem; color: #8a7b70; margin-top: 2px;">Cajeros operando en vivo</div>
         </div>
 
-        <div class="card" style="padding: 14px 18px;">
-          <div style="font-size: 0.74rem; font-weight: 700; color: #b25e09; text-transform: uppercase;">Terminales en
-            Arqueo</div>
-          <div style="font-size: 1.5rem; font-weight: 800; font-family: monospace; color: #b25e09;">
-            <?= $cajasEnCuadre ?>
-          </div>
-          <div style="font-size: 0.74rem; color: #8a7b70;">En proceso de cuadre ciego</div>
+        <div style="background: #fff; border: 1px solid #f9e79f; border-radius: 10px; padding: 14px 18px;">
+          <div style="font-size: 0.72rem; font-weight: 700; color: #b25e09; text-transform: uppercase; letter-spacing: 0.3px;">Terminales en Arqueo</div>
+          <div style="font-size: 1.55rem; font-weight: 800; font-family: monospace; color: #b25e09; margin-top: 4px;"><?= $cajasEnCuadre ?></div>
+          <div style="font-size: 0.74rem; color: #8a7b70; margin-top: 2px;">En proceso de cuadre ciego</div>
         </div>
 
         <?php if ($puedeAuditarCaja): ?>
-          <div class="card" style="padding: 14px 18px;">
-            <div style="font-size: 0.74rem; font-weight: 700; color: #c62828; text-transform: uppercase;">Faltantes en
-              Arqueo</div>
-            <div style="font-size: 1.5rem; font-weight: 800; font-family: monospace; color: #c62828;">
-              <?= $faltantesDetectados ?>
-            </div>
-            <div style="font-size: 0.74rem; color: #8a7b70;">RD$ <?= number_format($totalFaltantesDinero, 2) ?> acumulados
-            </div>
+          <div style="background: #fff; border: 1px solid #ffcdd2; border-radius: 10px; padding: 14px 18px;">
+            <div style="font-size: 0.72rem; font-weight: 700; color: #c62828; text-transform: uppercase; letter-spacing: 0.3px;">Faltantes en Arqueo</div>
+            <div style="font-size: 1.55rem; font-weight: 800; font-family: monospace; color: #c62828; margin-top: 4px;"><?= $faltantesDetectados ?></div>
+            <div style="font-size: 0.74rem; color: #8a7b70; margin-top: 2px;">RD$ <?= number_format($totalFaltantesDinero, 2) ?> acumulados</div>
           </div>
         <?php endif; ?>
       </div>
@@ -852,19 +847,19 @@ if (!function_exists('obtenerInicialesCajero')) {
             </div>
           </div>
 
-          <div class="table-wrapper">
-            <table class="data-table">
+          <div class="table-wrapper" style="overflow-x: visible;">
+            <table class="data-table tabla-auditoria-compacta">
               <thead>
                 <tr>
-                  <th>SESIÓN / TERMINAL</th>
-                  <th>CAJERO ASIGNADO</th>
+                  <th>TERMINAL</th>
+                  <th>CAJERO</th>
                   <th>APERTURA / FONDO</th>
-                  <th>CIERRE DEL TURNO</th>
-                  <th style="text-align: right;">EFECTIVO ESPERADO</th>
-                  <th style="text-align: right;">EFECTIVO DECLARADO</th>
-                  <th style="text-align: center;">VEREDICTO (DIFERENCIA)</th>
-                  <th style="text-align: center;">DEPÓSITO A BANCO</th>
-                  <th style="text-align: right; padding-right: 18px;">ACCIONES</th>
+                  <th>CIERRE</th>
+                  <th style="text-align: right;">ESPERADO</th>
+                  <th style="text-align: right;">DECLARADO</th>
+                  <th style="text-align: center;">VEREDICTO</th>
+                  <th style="text-align: center;">DEPÓSITO</th>
+                  <th style="text-align: right; padding-right: 10px;">ACCIÓN</th>
                 </tr>
               </thead>
               <tbody>
@@ -898,8 +893,7 @@ if (!function_exists('obtenerInicialesCajero')) {
                     ?>
                     <tr>
                       <td>
-                        <div style="font-weight: 700; color: #211813;">Sesión #<?= (int) $h['id'] ?></div>
-                        <div style="font-size: 0.75rem; color: #8a7b70;"><?= htmlspecialchars($h['nombre_equipo']) ?></div>
+                        <div style="font-weight: 700; color: #211813;"><?= htmlspecialchars($h['nombre_equipo']) ?></div>
                       </td>
                       <td>
                         <div style="font-weight: 600; color: #211813;"><?= htmlspecialchars($h['cajero_nombre']) ?></div>
@@ -920,10 +914,10 @@ if (!function_exists('obtenerInicialesCajero')) {
                           <strong><?= htmlspecialchars($h['estado']) ?></strong>
                         </div>
                       </td>
-                      <td style="text-align: right; font-family: monospace; font-size: 0.95rem; font-weight: 700;">
+                      <td style="text-align: right; font-family: monospace; font-size: 0.82rem; font-weight: 700; white-space: nowrap;">
                         <?= $h['monto_efectivo_esperado'] !== null ? 'RD$ ' . number_format((float) $h['monto_efectivo_esperado'], 2) : '—' ?>
                       </td>
-                      <td style="text-align: right; font-family: monospace; font-size: 0.95rem; font-weight: 700;">
+                      <td style="text-align: right; font-family: monospace; font-size: 0.82rem; font-weight: 700; white-space: nowrap;">
                         <?= $h['monto_efectivo_declarado'] !== null ? 'RD$ ' . number_format((float) $h['monto_efectivo_declarado'], 2) : '—' ?>
                       </td>
                       <td style="text-align: center;">
@@ -953,8 +947,8 @@ if (!function_exists('obtenerInicialesCajero')) {
                         <?php endif; ?>
                       </td>
                       <td style="text-align: right; white-space: nowrap;">
-                        <button type="button" class="btn btn-beige btn-sm" onclick="verDesgloseArqueo(<?= (int) $h['id'] ?>)">
-                          🔍 Ver Desglose
+                        <button type="button" class="btn btn-beige btn-sm" style="padding: 4px 8px; font-size: 0.74rem;" onclick="verDesgloseArqueo(<?= (int) $h['id'] ?>)">
+                          🔍 Desglose
                         </button>
                       </td>
                     </tr>
@@ -1103,12 +1097,6 @@ if (!function_exists('obtenerInicialesCajero')) {
 
         <div class="modal-body"
           style="display: flex; flex-direction: column; gap: 14px; max-height: 70vh; overflow-y: auto;">
-          <div
-            style="background: #fdf5ea; border: 1px dashed #d8b888; border-radius: 8px; padding: 12px; font-size: 0.82rem; color: #794a15;">
-            <strong>⚠️ Regla de Arqueo Ciego:</strong> Cuente físicamente todo el dinero en la gaveta y digite las
-            cantidades por denominación. El sistema no revela el monto esperado hasta procesar el cierre.
-          </div>
-
           <div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
               <label class="form-label" style="margin: 0;">DESGLOSE DE EFECTIVO DOMINICANO (DOP)</label>
@@ -1229,8 +1217,8 @@ if (!function_exists('obtenerInicialesCajero')) {
   <!-- ======================================================================== -->
   <?php if ($puedeAuditarCaja): ?>
     <div id="modalDesgloseArqueo" class="modal-backdrop" style="display: none;">
-      <div class="modal-content" style="max-width: 760px; max-height: 90vh; overflow-y: auto;">
-        <div class="modal-header">
+      <div class="modal-content" style="max-width: 960px; width: 95%; max-height: 94vh; overflow-y: auto;">
+        <div class="modal-header" style="padding: 12px 20px;">
           <div>
             <h3 class="modal-title">Desglose de Auditoría y Monto Esperado</h3>
             <p class="modal-subtitle" id="desNumSesion">Justificación matemática de los fondos de caja</p>
@@ -1238,12 +1226,12 @@ if (!function_exists('obtenerInicialesCajero')) {
           <button type="button" class="btn-close" onclick="cerrarModalDesglose()">&times;</button>
         </div>
 
-        <div class="modal-body" style="display: flex; flex-direction: column; gap: 16px; font-size: 0.88rem;">
+        <div class="modal-body" style="display: flex; flex-direction: column; gap: 11px; padding: 14px 20px; font-size: 0.86rem;">
           <div id="desVeredictoCard"
-            style="border-radius: 8px; padding: 12px 16px; text-align: center; border: 1px solid #d8b888; background: #fdfaf4;">
-            <div style="font-size: 0.72rem; font-weight: 700; color: #8a7b70; text-transform: uppercase;">Veredicto de
+            style="border-radius: 8px; padding: 9px 14px; text-align: center; border: 1px solid #d8b888; background: #fdfaf4;">
+            <div style="font-size: 0.70rem; font-weight: 700; color: #8a7b70; text-transform: uppercase;">Veredicto de
               Auditoría</div>
-            <div id="desVeredictoTxt" style="font-size: 1.25rem; font-weight: 900; margin-top: 4px;">—</div>
+            <div id="desVeredictoTxt" style="font-size: 1.15rem; font-weight: 900; margin-top: 2px;">—</div>
           </div>
 
           <div

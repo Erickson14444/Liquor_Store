@@ -1795,7 +1795,6 @@ foreach ($secuenciasFiscales as $sec) {
           <h3 class="modal-title" style="margin: 0;">🔒 Arqueo Ciego de Caja (Fin de Turno)</h3>
           <div class="arqueo-header-pills">
             <?php if (!empty($sesionCajaActiva)): ?>
-              <span class="arqueo-pill arqueo-pill-sesion">📌 Sesión #<?= (int) $sesionCajaActiva['id'] ?></span>
               <span class="arqueo-pill arqueo-pill-terminal">🖥️
                 <?= htmlspecialchars($sesionCajaActiva['nombre_equipo']) ?></span>
               <span class="arqueo-pill arqueo-pill-cajero">👤
@@ -1813,14 +1812,6 @@ foreach ($secuenciasFiscales as $sec) {
 
         <div class="modal-body"
           style="display: flex; flex-direction: column; gap: 14px; max-height: 68vh; overflow-y: auto;">
-          <div class="arqueo-notice-card">
-            <span>🛡️</span>
-            <div style="font-size: 0.78rem; color: #794a15;">
-              <strong>Regla Oficial de Arqueo Ciego:</strong> Declare únicamente el conteo físico de billetes, monedas y
-              vouchers en gaveta. El sistema compara contra los saldos contables al procesar el cierre.
-            </div>
-          </div>
-
           <div class="arqueo-section-card">
             <div class="arqueo-section-head">
               <span class="arqueo-section-label">💵 Conteo de Efectivo Físico (DOP)</span>
@@ -1888,7 +1879,7 @@ foreach ($secuenciasFiscales as $sec) {
         <div>
           <h3 class="modal-title">💵 Movimiento de Caja Chica</h3>
           <p class="modal-subtitle">
-            <?= !empty($sesionCajaActiva) ? 'Sesión #' . (int) $sesionCajaActiva['id'] . ' • ' . htmlspecialchars($sesionCajaActiva['nombre_equipo']) : '' ?>
+            <?= !empty($sesionCajaActiva) ? htmlspecialchars($sesionCajaActiva['nombre_equipo']) : '' ?>
           </p>
         </div>
         <button type="button" class="btn-close" onclick="cerrarModal('modalCajaChicaFacturacion')">&times;</button>

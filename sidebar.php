@@ -71,7 +71,7 @@ $promoPfx = $rootPfx . 'Gestion de Promociones/';
 $ventasPfx = $rootPfx . 'Ventas y Facturacion/';
 $comprasPfx = $rootPfx . 'Compras y Recepcion/';
 $tesoreriaPfx = $rootPfx . 'Tesoreria/';
-$reportesPfx = $rootPfx . 'Reportes/';
+$reportesPfx = $rootPfx . 'Reportes y Auditoria/';
 
 // ============================================================================
 // EVALUACIÓN DE PERMISOS RBAC PARA VISIBILIDAD DEL MENÚ
@@ -391,7 +391,7 @@ $isConfigActive = $isConfigOnlyActive;
                 Valorado FEFO</a></li>
           <?php endif; ?>
           <?php if ($pAuditoria): ?>
-            <li><a href="<?= $seguridadPfx ?>AuditoriaForense/auditoria.php"
+            <li><a href="<?= $reportesPfx ?>AuditoriaForense/auditoria.php"
                 class="sidebar-sublink <?= ($currentPage === 'auditoria.php') ? 'active' : '' ?>"><span>🛡️</span>
                 Registro de Auditoría</a></li>
           <?php endif; ?>
