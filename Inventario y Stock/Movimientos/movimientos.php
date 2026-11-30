@@ -134,7 +134,7 @@ $badgesTipo = [
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>House &amp; Ice • Movimientos de Inventario</title>
-    <link rel="stylesheet" href="../styles.css?v=17" />
+    <link rel="stylesheet" href="../styles.css?v=21" />
 </head>
 
 <body>
@@ -202,30 +202,37 @@ $badgesTipo = [
             <?php endif; ?>
 
             <!-- RESUMEN RÁPIDO -->
-            <div
-                style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px;">
-                <div style="background: #fff; border: 1px solid #e7dcc8; border-radius: 10px; padding: 14px 16px;">
-                    <div style="font-size: 0.78rem; color: #7a6b5d; font-weight: 600;">ASIENTOS EN KARDEX</div>
-                    <div style="font-size: 1.5rem; font-weight: 700; color: #211813; margin-top: 4px;">
-                        <?= $kpiTotal ?>
+            <div class="mov-kpi-grid">
+                <div class="mov-kpi-card">
+                    <div class="mov-kpi-icon">📋</div>
+                    <div>
+                        <div class="mov-kpi-label">Asientos en Kardex</div>
+                        <div class="mov-kpi-value"><?= $kpiTotal ?></div>
+                        <div class="mov-kpi-sub">Movimientos registrados</div>
                     </div>
                 </div>
-                <div style="background: #fff; border: 1px solid #c8e6c9; border-radius: 10px; padding: 14px 16px;">
-                    <div style="font-size: 0.78rem; color: #2e7d32; font-weight: 600;">ENTRADAS / REINGRESOS</div>
-                    <div style="font-size: 1.5rem; font-weight: 700; color: #2e7d32; margin-top: 4px;">
-                        <?= $kpiEntradas ?>
+                <div class="mov-kpi-card kpi-entradas">
+                    <div class="mov-kpi-icon">📥</div>
+                    <div>
+                        <div class="mov-kpi-label">Entradas / Reingresos</div>
+                        <div class="mov-kpi-value"><?= $kpiEntradas ?></div>
+                        <div class="mov-kpi-sub">Compras, ajustes y devoluciones</div>
                     </div>
                 </div>
-                <div style="background: #fff; border: 1px solid #ffe0b2; border-radius: 10px; padding: 14px 16px;">
-                    <div style="font-size: 0.78rem; color: #e65100; font-weight: 600;">SALIDAS (VENTA / AJUSTE)</div>
-                    <div style="font-size: 1.5rem; font-weight: 700; color: #e65100; margin-top: 4px;">
-                        <?= $kpiSalidas ?>
+                <div class="mov-kpi-card kpi-salidas">
+                    <div class="mov-kpi-icon">📤</div>
+                    <div>
+                        <div class="mov-kpi-label">Salidas (Venta / Ajuste)</div>
+                        <div class="mov-kpi-value"><?= $kpiSalidas ?></div>
+                        <div class="mov-kpi-sub">Despachos y salidas manuales</div>
                     </div>
                 </div>
-                <div style="background: #fff; border: 1px solid #ffcdd2; border-radius: 10px; padding: 14px 16px;">
-                    <div style="font-size: 0.78rem; color: #c62828; font-weight: 600;">MERMAS / ROTURAS</div>
-                    <div style="font-size: 1.5rem; font-weight: 700; color: #c62828; margin-top: 4px;">
-                        <?= $kpiMermas ?>
+                <div class="mov-kpi-card kpi-mermas">
+                    <div class="mov-kpi-icon">⚠️</div>
+                    <div>
+                        <div class="mov-kpi-label">Mermas / Roturas</div>
+                        <div class="mov-kpi-value"><?= $kpiMermas ?></div>
+                        <div class="mov-kpi-sub">Bajas por daño o vencimiento</div>
                     </div>
                 </div>
             </div>
@@ -470,24 +477,30 @@ $badgesTipo = [
                             </button>
                         </div>
 
-                        <!-- ESCÁNER RÁPIDO -->
-                        <div class="form-row-2" style="align-items: end; margin-bottom: 8px;">
-                            <div class="form-group" style="margin-bottom: 0;">
-                                <label for="linea_barcode" class="form-label">Escáner Rápido (Código de Barras o
-                                    SKU)</label>
-                                <div style="display: flex; gap: 6px;">
-                                    <input type="text" id="linea_barcode" class="form-control"
-                                        placeholder="Escanea el empaque y presiona Enter..."
-                                        onkeydown="if(event.key === 'Enter'){ event.preventDefault(); buscarPorCodigoBarra(); }" />
-                                    <button type="button" class="btn btn-secondary" onclick="buscarPorCodigoBarra()"
-                                        style="white-space: nowrap;">
-                                        Buscar
-                                    </button>
-                                </div>
+                        <!-- FILA 1: ESCÁNER RÁPIDO (ANCHO COMPLETO) -->
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="linea_barcode" class="form-label">Escáner Rápido (Código de Barras o SKU)</label>
+                            <div class="mov-barcode-wrap">
+                                <input type="text" id="linea_barcode" class="form-control"
+                                    placeholder="Escanea o escribe el código de barras o SKU y presiona Enter..."
+                                    onkeydown="if(event.key === 'Enter'){ event.preventDefault(); buscarPorCodigoBarra(); }" />
+                                <button type="button" class="btn btn-secondary" onclick="buscarPorCodigoBarra()"
+                                    style="white-space: nowrap;">
+                                    Buscar
+                                </button>
                             </div>
-                            <div class="form-group" style="margin-bottom: 0;">
-                                <label for="linea_producto_id" class="form-label">Producto Maestro *</label>
-                                <select id="linea_producto_id" class="form-control"
+                        </div>
+
+                        <!-- FILA 2: BUSCADOR DE PRODUCTO MAESTRO + CONTROL DE LOTE (FEFO) AL LADO -->
+                        <div class="mov-prod-lote-row">
+                            <div class="form-group mov-prod-search-wrap">
+                                <label for="linea_producto_buscar" class="form-label">Producto Maestro *</label>
+                                <input type="text" id="linea_producto_buscar" class="form-control" autocomplete="off"
+                                    placeholder="Buscar producto por nombre o SKU..."
+                                    onfocus="abrirListaProductosMov()"
+                                    oninput="filtrarListaProductosMov()" />
+                                <div id="dropdownProductosMov" class="mov-prod-dropdown"></div>
+                                <select id="linea_producto_id" style="display: none;"
                                     onchange="cargarDatosProductoEnAlmacen()">
                                     <option value="">-- Seleccionar Producto --</option>
                                     <?php foreach ($productos as $pr): ?>
@@ -501,10 +514,51 @@ $badgesTipo = [
                                     <?php endforeach; ?>
                                 </select>
                             </div>
+
+                            <div class="form-group" id="bloqueLoteControl">
+                                <div class="mov-lote-header">
+                                    <label for="linea_lote_id" class="form-label" id="lblEstadoLote">📦 Control de Lote (FEFO)</label>
+                                    <div id="wrapSwitchModoLote" class="mov-lote-switch">
+                                        <label style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer;">
+                                            <input type="radio" name="modo_lote_radio" value="existente" checked
+                                                onchange="alternarModoLote('existente')" />
+                                            <span>Existente</span>
+                                        </label>
+                                        <label style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #a66e2e; font-weight: 700;">
+                                            <input type="radio" name="modo_lote_radio" value="nuevo"
+                                                onchange="alternarModoLote('nuevo')" />
+                                            <span>+ Nuevo</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div id="panelLoteExistente">
+                                    <select id="linea_lote_id" class="form-control">
+                                        <option value="">-- Elige almacén arriba y busca un producto --</option>
+                                    </select>
+                                    <small id="hintLoteStock"
+                                        style="display: block; color: #7a6b5d; font-size: 0.74rem; margin-top: 3px;"></small>
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- PRESENTACIÓN, CANTIDAD Y EQUIVALENCIA EN UNIDADES BASE -->
-                        <div class="form-row-3" style="margin-top: 8px;">
+                        <!-- MODO CREAR LOTE AL VUELO (SOLO AJUSTE_ENTRADA + requiere_lote = TRUE) -->
+                        <div id="panelLoteNuevo" style="display: none; margin-top: 8px; padding: 10px 12px; background: #faf7f2; border: 1px solid #e7dcc8; border-radius: 8px;">
+                            <div class="form-row-2">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="nuevo_numero_lote" class="form-label">Número de Lote Nuevo *</label>
+                                    <input type="text" id="nuevo_numero_lote" class="form-control" maxlength="50"
+                                        placeholder="Ej. LOT-2026-11A"
+                                        oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9._-]/g, '');" />
+                                </div>
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="nueva_fecha_vencimiento" class="form-label">Fecha de Vencimiento *</label>
+                                    <input type="date" id="nueva_fecha_vencimiento" class="form-control" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- FILA 3: PRESENTACIÓN, CANTIDAD, EQUIVALENCIA Y BOTÓN AGREGAR -->
+                        <div class="mov-linea-grid-4">
                             <div class="form-group">
                                 <label for="linea_presentacion" class="form-label">Presentación / Empaque</label>
                                 <select id="linea_presentacion" class="form-control"
@@ -513,74 +567,23 @@ $badgesTipo = [
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label for="linea_cantidad" class="form-label">Cantidad (Empaques / Botellas) *</label>
+                                <label for="linea_cantidad" class="form-label">Cantidad (Empaques) *</label>
                                 <input type="number" id="linea_cantidad" class="form-control pos-qty-input" min="1"
                                     step="1" value="1" oninput="actualizarPreviewUnidades()" />
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Equivalencia en Unidades Base</label>
+                                <label class="form-label">Equivalencia Base</label>
                                 <div id="previewUnidadesBase"
                                     style="height: 38px; display: flex; align-items: center; padding: 0 12px; background: #f8f4ec; border: 1px solid #e5d8c3; border-radius: 6px; font-weight: 700; color: #5a3818;">
                                     1 unidad base
                                 </div>
                             </div>
-                        </div>
-
-                        <!-- CONTROL DE LOTE (EXISTENTE FEFO / CREAR NUEVO AL VUELO / COMODÍN 0) -->
-                        <div id="bloqueLoteControl"
-                            style="margin-top: 8px; padding: 12px; background: #faf7f2; border: 1px solid #e7dcc8; border-radius: 8px;">
-                            <div
-                                style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-                                <span style="font-size: 0.84rem; font-weight: 700; color: #4a3b32;" id="lblEstadoLote">
-                                    📦 Control de Lote (FEFO)
-                                </span>
-                                <div id="wrapSwitchModoLote" style="display: none; gap: 14px; font-size: 0.82rem;">
-                                    <label
-                                        style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
-                                        <input type="radio" name="modo_lote_radio" value="existente" checked
-                                            onchange="alternarModoLote('existente')" />
-                                        <span>Usar lote existente</span>
-                                    </label>
-                                    <label
-                                        style="display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #a66e2e; font-weight: 700;">
-                                        <input type="radio" name="modo_lote_radio" value="nuevo"
-                                            onchange="alternarModoLote('nuevo')" />
-                                        <span>+ Crear lote nuevo al vuelo</span>
-                                    </label>
-                                </div>
+                            <div class="form-group">
+                                <button type="button" class="btn btn-gold" onclick="agregarLineaAlCarrito()"
+                                    style="height: 38px; white-space: nowrap;">
+                                    + Agregar Línea al Carrito
+                                </button>
                             </div>
-
-                            <!-- MODO LOTE EXISTENTE -->
-                            <div id="panelLoteExistente">
-                                <select id="linea_lote_id" class="form-control">
-                                    <option value="">-- Primero selecciona Almacén y Producto --</option>
-                                </select>
-                                <small id="hintLoteStock"
-                                    style="display: block; color: #7a6b5d; font-size: 0.78rem; margin-top: 4px;"></small>
-                            </div>
-
-                            <!-- MODO CREAR LOTE AL VUELO (SOLO AJUSTE_ENTRADA + requiere_lote = TRUE) -->
-                            <div id="panelLoteNuevo" style="display: none;">
-                                <div class="form-row-2">
-                                    <div class="form-group" style="margin-bottom: 0;">
-                                        <label for="nuevo_numero_lote" class="form-label">Número de Lote Nuevo *</label>
-                                        <input type="text" id="nuevo_numero_lote" class="form-control" maxlength="50"
-                                            placeholder="Ej. LOT-2026-11A"
-                                            oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9._-]/g, '');" />
-                                    </div>
-                                    <div class="form-group" style="margin-bottom: 0;">
-                                        <label for="nueva_fecha_vencimiento" class="form-label">Fecha de Vencimiento
-                                            *</label>
-                                        <input type="date" id="nueva_fecha_vencimiento" class="form-control" />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
-                            <button type="button" class="btn btn-gold" onclick="agregarLineaAlCarrito()">
-                                + Agregar Línea al Carrito
-                            </button>
                         </div>
                     </div>
 

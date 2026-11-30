@@ -57,6 +57,18 @@ try {
             throw new Exception("El nombre de la campaña promocional es obligatorio.");
         }
 
+        // Validar que no exista otra campaña con exactamente el mismo nombre (sin distinguir mayúsculas/minúsculas)
+        if ($accion === 'editar' && !empty($id)) {
+            $stmtDup = $pdo->prepare("SELECT 1 FROM promociones.promociones_campanas WHERE LOWER(TRIM(nombre_promocion)) = LOWER(TRIM(?)) AND id <> ? LIMIT 1");
+            $stmtDup->execute([$nombre, $id]);
+        } else {
+            $stmtDup = $pdo->prepare("SELECT 1 FROM promociones.promociones_campanas WHERE LOWER(TRIM(nombre_promocion)) = LOWER(TRIM(?)) LIMIT 1");
+            $stmtDup->execute([$nombre]);
+        }
+        if ($stmtDup->fetchColumn()) {
+            throw new Exception("Ya existe una campaña promocional con el nombre '{$nombre}'. Usa un nombre diferente o edita la campaña existente.");
+        }
+
         if (strtotime($fechaFin) < strtotime($fechaInicio)) {
             throw new Exception("La fecha de fin no puede ser anterior a la fecha de inicio.");
         }

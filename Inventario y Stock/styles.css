@@ -1922,3 +1922,239 @@ body {
   border-radius: 4px;
 }
 
+
+
+/* ---------- Ajustes y Mermas: Dashboard KPI y Modal Amplio ---------- */
+.mov-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.mov-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e7dcc8;
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mov-kpi-card.kpi-entradas {
+  border-color: #c8e6c9;
+}
+
+.mov-kpi-card.kpi-salidas {
+  border-color: #ffe0b2;
+}
+
+.mov-kpi-card.kpi-mermas {
+  border-color: #ffcdd2;
+}
+
+.mov-kpi-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+  background: #f5efe6;
+}
+
+.mov-kpi-card.kpi-entradas .mov-kpi-icon {
+  background: #e8f5e9;
+}
+
+.mov-kpi-card.kpi-salidas .mov-kpi-icon {
+  background: #fff3e0;
+}
+
+.mov-kpi-card.kpi-mermas .mov-kpi-icon {
+  background: #ffebee;
+}
+
+.mov-kpi-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #7a6b5d;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.mov-kpi-card.kpi-entradas .mov-kpi-label {
+  color: #2e7d32;
+}
+
+.mov-kpi-card.kpi-salidas .mov-kpi-label {
+  color: #e65100;
+}
+
+.mov-kpi-card.kpi-mermas .mov-kpi-label {
+  color: #c62828;
+}
+
+.mov-kpi-value {
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-family: monospace;
+  color: #211813;
+  line-height: 1.15;
+  margin-top: 2px;
+}
+
+.mov-kpi-card.kpi-entradas .mov-kpi-value {
+  color: #1b5e20;
+}
+
+.mov-kpi-card.kpi-salidas .mov-kpi-value {
+  color: #e65100;
+}
+
+.mov-kpi-card.kpi-mermas .mov-kpi-value {
+  color: #c62828;
+}
+
+.mov-kpi-sub {
+  font-size: 0.73rem;
+  color: #8a7b70;
+  margin-top: 2px;
+}
+
+#modalMovimiento .modal-box.modal-xl,
+#modalNuevoTraslado .modal-box.modal-xl {
+  max-width: 1180px;
+  width: 96vw;
+  max-height: 94vh;
+}
+
+#modalMovimiento .modal-body,
+#modalNuevoTraslado .modal-body {
+  max-height: calc(94vh - 130px);
+}
+
+
+.mov-barcode-wrap {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.mov-barcode-wrap .form-control {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.mov-prod-lote-row {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 12px;
+  align-items: start;
+  margin-top: 10px;
+}
+
+.mov-prod-lote-row .form-group {
+  margin-bottom: 0;
+}
+
+.mov-prod-search-wrap {
+  position: relative;
+}
+
+.mov-prod-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 230px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #d4b996;
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(33, 24, 19, 0.16);
+  z-index: 2500;
+  display: none;
+}
+
+.mov-prod-dropdown.open {
+  display: block;
+}
+
+.mov-prod-opt {
+  padding: 8px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid #f4ede2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: #211813;
+}
+
+.mov-prod-opt:last-child {
+  border-bottom: none;
+}
+
+.mov-prod-opt:hover,
+.mov-prod-opt.active {
+  background: #fdf6ea;
+}
+
+.mov-prod-opt-sku {
+  font-family: monospace;
+  font-weight: 700;
+  color: #794a15;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.mov-prod-empty {
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  color: #8a7b70;
+  text-align: center;
+}
+
+.mov-linea-grid-4 {
+  display: grid;
+  grid-template-columns: 1.2fr 0.85fr 0.95fr auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 10px;
+}
+
+.mov-linea-grid-4 .form-group {
+  margin-bottom: 0;
+}
+
+.mov-lote-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.mov-lote-header .form-label {
+  margin-bottom: 0;
+}
+
+.mov-lote-switch {
+  display: none;
+  gap: 10px;
+  font-size: 0.74rem;
+}
+
+@media (max-width: 960px) {
+  .mov-prod-lote-row,
+  .mov-linea-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}

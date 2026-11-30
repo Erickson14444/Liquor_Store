@@ -211,7 +211,7 @@ if ($pdo) {
             <a href="../../Login y Menu/menu.php" class="topbar-brand" style="text-decoration: none;">
                 <span class="brand-title">HOUSE &amp; ICE</span>
                 <span class="brand-dot">•</span>
-                <span class="brand-subtitle">Consignaciones</span>
+                <span class="brand-subtitle">Sistema Administrativo</span>
             </a>
         </div>
         <div class="topbar-actions">

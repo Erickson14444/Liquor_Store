@@ -94,6 +94,8 @@ let zonas = _datosZonas ? JSON.parse(_datosZonas.dataset.zonas || '[]') : [];
           cerrarModal(true);
           showToast('Zona guardada en PostgreSQL.');
           renderizarTabla();
+        } else {
+          showToast(data.message || 'No se pudo guardar la zona de delivery.');
         }
       } catch (e) {
         showToast('Error de conexión.');
@@ -102,9 +104,11 @@ let zonas = _datosZonas ? JSON.parse(_datosZonas.dataset.zonas || '[]') : [];
 
     function showToast(msg) {
       const t = document.getElementById('toast');
+      if (!t) return;
       t.textContent = msg;
       t.classList.add('show');
-      setTimeout(() => t.classList.remove('show'), 3000);
+      clearTimeout(window._zonaToastTimer);
+      window._zonaToastTimer = setTimeout(() => t.classList.remove('show'), 4200);
     }
 
     function escapeHtml(str) {

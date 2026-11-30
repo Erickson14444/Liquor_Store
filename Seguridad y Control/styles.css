@@ -1922,3 +1922,62 @@ body {
   border-radius: 4px;
 }
 
+
+
+/* ---------- Roles y Catálogo de Permisos (sin scroll horizontal) ---------- */
+#vistaRoles,
+#vistaPermisos {
+  overflow-x: hidden;
+}
+
+#vistaPermisos .data-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.8rem;
+}
+
+#vistaPermisos .data-table th {
+  padding: 9px 6px;
+  font-size: 0.69rem;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+#vistaPermisos .data-table td {
+  padding: 8px 6px;
+  vertical-align: middle;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+#vistaPermisos .data-table th:first-child,
+#vistaPermisos .data-table td:first-child {
+  padding-left: 12px;
+}
+
+#vistaPermisos .data-table th:last-child,
+#vistaPermisos .data-table td:last-child {
+  padding-right: 12px;
+}
+
+#vistaPermisos .code-inline {
+  font-size: 0.74rem !important;
+  padding: 2px 6px;
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
+}
+
+#vistaPermisos .action-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+#vistaPermisos .action-btns .btn-sm {
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}

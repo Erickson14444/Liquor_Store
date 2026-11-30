@@ -162,7 +162,7 @@ $configPages = [
 $isIdentidadActive = in_array($currentPage, ['clientes.php', 'proveedores.php', 'personal.php', 'usuarios.php']);
 $isSeguridadActive = in_array($currentPage, ['roles.php']);
 $isInventarioActive = in_array($currentPage, ['movimientos.php', 'traslados.php', 'lotes.php']);
-$isVentasActive = in_array($currentPage, ['delivery.php', 'facturacion.php', 'control_caja.php', 'cotizaciones.php', 'devoluciones.php', 'historial_ventas.php', 'cuentas_por_cobrar.php', 'consignaciones.php', 'notas_debito.php']);
+$isVentasActive = in_array($currentPage, ['delivery.php', 'facturacion.php', 'control_caja.php', 'cotizaciones.php', 'devoluciones.php', 'historial_ventas.php', 'cuentas_por_cobrar.php', 'consignaciones.php']);
 $isComprasActive = in_array($currentPage, ['ordenes_compra.php', 'recepciones.php', 'cuentas_por_pagar.php']);
 $isPromocionesActive = in_array($currentPage, ['promociones.php', 'cupones.php']);
 $isBancosActive = in_array($currentPage, ['movimientos_bancarios.php']);
@@ -796,5 +796,48 @@ $isConfigActive = $isConfigOnlyActive;
       frame.src = urlPdf;
       document.body.appendChild(frame);
     };
+
+    // Capitalización automática global: primera letra en mayúscula en campos de nombre y descripción
+    const RE_CAMPO_EXCLUIDO = /(buscar|search|filtro|username|usuario|email|correo|pass|clave|pin|sku|codigo|barra|ncf|rnc|cedula|tel|url|cuenta|referencia)/i;
+    const RE_CAMPO_CAPITALIZAR = /(nombre|descripcion|razon|apellido|equipo|zona|sector|campana|promocion|contacto|concepto|ubicacion|direccion|evento|motivo|observacion|justificacion|banco)/i;
+
+    function debeCapitalizarCampo(el) {
+      if (!el || el.readOnly || el.disabled) return false;
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag !== 'TEXTAREA' && tag !== 'INPUT') return false;
+      if (tag === 'INPUT') {
+        const tipo = (el.type || 'text').toLowerCase();
+        if (tipo !== 'text' && tipo !== '') return false;
+      }
+      const meta = `${el.name || ''} ${el.id || ''}`;
+      if (!meta.trim() || RE_CAMPO_EXCLUIDO.test(meta)) return false;
+      return RE_CAMPO_CAPITALIZAR.test(meta);
+    }
+
+    function capitalizarPrimeraLetraInput(el) {
+      const val = el.value;
+      if (!val) return;
+      const m = val.match(/^(\s*)(\p{Ll})(.*)$/su);
+      if (!m) return;
+      const nuevo = m[1] + m[2].toLocaleUpperCase('es-DO') + m[3];
+      if (nuevo === val) return;
+      const ini = el.selectionStart;
+      const fin = el.selectionEnd;
+      el.value = nuevo;
+      if (typeof ini === 'number' && typeof fin === 'number') {
+        try { el.setSelectionRange(ini, fin); } catch (_) {}
+      }
+    }
+
+    document.addEventListener('input', function (e) {
+      if (debeCapitalizarCampo(e.target)) {
+        capitalizarPrimeraLetraInput(e.target);
+      }
+    });
+    document.addEventListener('change', function (e) {
+      if (debeCapitalizarCampo(e.target)) {
+        capitalizarPrimeraLetraInput(e.target);
+      }
+    });
   })();
 </script>

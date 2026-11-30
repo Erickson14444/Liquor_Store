@@ -119,6 +119,7 @@ async function buscarPorCodigoBarra() {
         }
 
         document.getElementById('linea_producto_id').value = String(data.match.producto_maestro_id);
+        sincronizarTextoProductoTr();
         await cargarDatosProductoEnOrigen(data.match.codigo_barra || '');
         document.getElementById('linea_barcode').value = '';
         document.getElementById('linea_cantidad').focus();
@@ -154,7 +155,10 @@ async function cargarDatosProductoEnOrigen(codigoBarraPreseleccion = '') {
     if (!origenId) {
         mostrarToast('Selecciona primero el almacén de origen en el Paso 1.');
         document.getElementById('linea_producto_id').value = '';
-        selLote.innerHTML = '<option value="">-- Primero selecciona Almacén Origen --</option>';
+        const inpBusc = document.getElementById('linea_producto_buscar');
+        if (inpBusc) inpBusc.value = '';
+        selLote.innerHTML = '<option value="">-- Elige primero el Almacén Origen arriba --</option>';
+        document.getElementById('almacen_origen_id')?.focus();
         return;
     }
 
@@ -230,11 +234,15 @@ function actualizarPreviewUnidades() {
 function limpiarConstructorLinea() {
     document.getElementById('linea_barcode').value = '';
     document.getElementById('linea_producto_id').value = '';
+    const inpBusc = document.getElementById('linea_producto_buscar');
+    if (inpBusc) inpBusc.value = '';
+    const dd = document.getElementById('dropdownProductosTr');
+    if (dd) dd.classList.remove('open');
     document.getElementById('linea_presentacion').innerHTML = '<option value="" data-factor="1">Unidad Base (x1)</option>';
     document.getElementById('linea_cantidad').value = '1';
-    document.getElementById('linea_lote_id').innerHTML = '<option value="">-- Primero selecciona Almacén Origen y Producto --</option>';
+    document.getElementById('linea_lote_id').innerHTML = '<option value="">-- Elige almacén origen arriba y busca un producto --</option>';
     document.getElementById('hintLoteStock').textContent = '';
-    document.getElementById('lblEstadoLote').textContent = '📦 Lote Disponible en Almacén Origen (Orden FEFO)';
+    document.getElementById('lblEstadoLote').textContent = '📦 Control de Lote (FEFO)';
     productoActualInfo = null;
     lotesActuales = [];
     actualizarPreviewUnidades();
@@ -539,6 +547,7 @@ async function seleccionarDesdeCatalogo(btnEl) {
 
     cerrarModalCatalogo();
     document.getElementById('linea_producto_id').value = String(prodId);
+    sincronizarTextoProductoTr();
     await cargarDatosProductoEnOrigen(barcode);
 
     const inpCant = document.getElementById('linea_cantidad');
@@ -955,5 +964,67 @@ document.addEventListener('keydown', (e) => {
         if (mCat && mCat.classList.contains('open')) {
             cerrarModalCatalogo();
         }
+    }
+});
+
+
+// ============================================================================
+// BUSCADOR INTERACTIVO DE PRODUCTO MAESTRO (TRASLADOS)
+// ============================================================================
+function sincronizarTextoProductoTr() {
+    const sel = document.getElementById('linea_producto_id');
+    const inp = document.getElementById('linea_producto_buscar');
+    if (!sel || !inp) return;
+    const opt = sel.options[sel.selectedIndex];
+    inp.value = (opt && opt.value) ? opt.textContent.trim() : '';
+}
+
+function abrirListaProductosTr() {
+    filtrarListaProductosTr();
+}
+
+function filtrarListaProductosTr() {
+    const sel = document.getElementById('linea_producto_id');
+    const inp = document.getElementById('linea_producto_buscar');
+    const dd = document.getElementById('dropdownProductosTr');
+    if (!sel || !inp || !dd) return;
+
+    const q = inp.value.trim().toLowerCase();
+    const opciones = Array.from(sel.options).filter((o) => o.value !== '');
+    const coincidencias = q
+        ? opciones.filter((o) => {
+            const txt = `${o.dataset.sku || ''} ${o.dataset.nombre || ''} ${o.textContent || ''}`.toLowerCase();
+            return txt.includes(q);
+        })
+        : opciones;
+
+    if (coincidencias.length === 0) {
+        dd.innerHTML = '<div class="mov-prod-empty">No se encontraron productos con ese criterio.</div>';
+    } else {
+        dd.innerHTML = coincidencias.slice(0, 40).map((o) => `
+            <div class="mov-prod-opt ${sel.value === o.value ? 'active' : ''}" onmousedown="seleccionarProductoTr('${o.value}')">
+                <span>${escapeHtml(o.dataset.nombre || o.textContent.trim())}</span>
+                <span class="mov-prod-opt-sku">${escapeHtml(o.dataset.sku || '')}</span>
+            </div>
+        `).join('');
+    }
+    dd.classList.add('open');
+}
+
+async function seleccionarProductoTr(prodId) {
+    const sel = document.getElementById('linea_producto_id');
+    const dd = document.getElementById('dropdownProductosTr');
+    if (!sel) return;
+    sel.value = String(prodId);
+    sincronizarTextoProductoTr();
+    if (dd) dd.classList.remove('open');
+    await cargarDatosProductoEnOrigen();
+}
+
+document.addEventListener('click', (e) => {
+    const wrap = e.target.closest('.mov-prod-search-wrap');
+    if (!wrap) {
+        const dd = document.getElementById('dropdownProductosTr');
+        if (dd) dd.classList.remove('open');
     }
 });

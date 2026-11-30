@@ -124,7 +124,7 @@ $badgesEstado = [
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>House &amp; Ice • Traslados Internos</title>
-    <link rel="stylesheet" href="../styles.css?v=17" />
+    <link rel="stylesheet" href="../styles.css?v=21" />
 </head>
 
 <body>
@@ -420,35 +420,56 @@ $badgesEstado = [
                             </button>
                         </div>
 
-                        <div class="form-row-2" style="align-items: end; margin-bottom: 8px;">
-                            <div class="form-group" style="margin-bottom: 0;">
-                                <label for="linea_barcode" class="form-label">Escáner Rápido (Código de Barras o
-                                    SKU)</label>
-                                <div style="display: flex; gap: 6px;">
-                                    <input type="text" id="linea_barcode" class="form-control"
-                                        placeholder="Escanea el empaque y presiona Enter..."
-                                        onkeydown="if(event.key === 'Enter'){ event.preventDefault(); buscarPorCodigoBarra(); }" />
-                                    <button type="button" class="btn btn-secondary" onclick="buscarPorCodigoBarra()"
-                                        style="white-space: nowrap;">
-                                        Buscar
-                                    </button>
-                                </div>
+                        <!-- FILA 1: ESCÁNER RÁPIDO (ANCHO COMPLETO) -->
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="linea_barcode" class="form-label">Escáner Rápido (Código de Barras o SKU)</label>
+                            <div class="mov-barcode-wrap">
+                                <input type="text" id="linea_barcode" class="form-control"
+                                    placeholder="Escanea o escribe el código de barras o SKU y presiona Enter..."
+                                    onkeydown="if(event.key === 'Enter'){ event.preventDefault(); buscarPorCodigoBarra(); }" />
+                                <button type="button" class="btn btn-secondary" onclick="buscarPorCodigoBarra()"
+                                    style="white-space: nowrap;">
+                                    Buscar
+                                </button>
                             </div>
-                            <div class="form-group" style="margin-bottom: 0;">
-                                <label for="linea_producto_id" class="form-label">Producto Maestro *</label>
-                                <select id="linea_producto_id" class="form-control"
+                        </div>
+
+                        <!-- FILA 2: BUSCADOR DE PRODUCTO MAESTRO + CONTROL DE LOTE (FEFO) AL LADO -->
+                        <div class="mov-prod-lote-row">
+                            <div class="form-group mov-prod-search-wrap">
+                                <label for="linea_producto_buscar" class="form-label">Producto Maestro *</label>
+                                <input type="text" id="linea_producto_buscar" class="form-control" autocomplete="off"
+                                    placeholder="Buscar producto por nombre o SKU..."
+                                    onfocus="abrirListaProductosTr()"
+                                    oninput="filtrarListaProductosTr()" />
+                                <div id="dropdownProductosTr" class="mov-prod-dropdown"></div>
+                                <select id="linea_producto_id" style="display: none;"
                                     onchange="cargarDatosProductoEnOrigen()">
                                     <option value="">-- Seleccionar Producto --</option>
                                     <?php foreach ($productos as $pr): ?>
-                                        <option value="<?= intval($pr['id']) ?>">
+                                        <option value="<?= intval($pr['id']) ?>"
+                                            data-sku="<?= htmlspecialchars($pr['sku']) ?>"
+                                            data-nombre="<?= htmlspecialchars($pr['nombre']) ?>">
                                             <?= htmlspecialchars($pr['sku'] . ' - ' . $pr['nombre']) ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
+
+                            <div class="form-group">
+                                <div class="mov-lote-header">
+                                    <label for="linea_lote_id" class="form-label" id="lblEstadoLote">📦 Control de Lote (FEFO)</label>
+                                </div>
+                                <select id="linea_lote_id" class="form-control">
+                                    <option value="">-- Elige almacén origen arriba y busca un producto --</option>
+                                </select>
+                                <small id="hintLoteStock"
+                                    style="display: block; color: #7a6b5d; font-size: 0.74rem; margin-top: 3px;"></small>
+                            </div>
                         </div>
 
-                        <div class="form-row-3" style="margin-top: 8px;">
+                        <!-- FILA 3: PRESENTACIÓN, CANTIDAD, EQUIVALENCIA Y BOTÓN AGREGAR -->
+                        <div class="mov-linea-grid-4">
                             <div class="form-group">
                                 <label for="linea_presentacion" class="form-label">Presentación / Empaque</label>
                                 <select id="linea_presentacion" class="form-control"
@@ -457,36 +478,23 @@ $badgesEstado = [
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label for="linea_cantidad" class="form-label">Cantidad (Empaques / Botellas) *</label>
+                                <label for="linea_cantidad" class="form-label">Cantidad (Empaques) *</label>
                                 <input type="number" id="linea_cantidad" class="form-control pos-qty-input" min="1"
                                     step="1" value="1" oninput="actualizarPreviewUnidades()" />
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Equivalencia en Unidades Base</label>
+                                <label class="form-label">Equivalencia Base</label>
                                 <div id="previewUnidadesBase"
                                     style="height: 38px; display: flex; align-items: center; padding: 0 12px; background: #f8f4ec; border: 1px solid #e5d8c3; border-radius: 6px; font-weight: 700; color: #5a3818;">
                                     1 unidad base
                                 </div>
                             </div>
-                        </div>
-
-                        <div
-                            style="margin-top: 8px; padding: 12px; background: #faf7f2; border: 1px solid #e7dcc8; border-radius: 8px;">
-                            <div style="font-size: 0.84rem; font-weight: 700; color: #4a3b32; margin-bottom: 6px;"
-                                id="lblEstadoLote">
-                                📦 Lote Disponible en Almacén Origen (Orden FEFO)
+                            <div class="form-group">
+                                <button type="button" class="btn btn-gold" onclick="agregarLineaAlCarrito()"
+                                    style="height: 38px; white-space: nowrap;">
+                                    + Agregar Línea al Traslado
+                                </button>
                             </div>
-                            <select id="linea_lote_id" class="form-control">
-                                <option value="">-- Primero selecciona Almacén Origen y Producto --</option>
-                            </select>
-                            <small id="hintLoteStock"
-                                style="display: block; color: #7a6b5d; font-size: 0.78rem; margin-top: 4px;"></small>
-                        </div>
-
-                        <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
-                            <button type="button" class="btn btn-gold" onclick="agregarLineaAlCarrito()">
-                                + Agregar Línea al Traslado
-                            </button>
                         </div>
                     </div>
 

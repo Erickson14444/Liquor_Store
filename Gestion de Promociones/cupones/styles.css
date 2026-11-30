@@ -1,0 +1,376 @@
+/* ============================================================================
+ * Estilos — Gestión de Cupones y Descuentos
+ * House & Ice • Sistema Administrativo (ERP Licorero)
+ * Ubicación: Gestion de Promociones/cupones/styles.css
+ * ============================================================================ */
+
+.kpi-grid-cupones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.kpi-card-cupon {
+  background: #ffffff;
+  border: 1px solid #eadecd;
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 2px 6px rgba(33, 24, 19, 0.03);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+  user-select: none;
+}
+
+.kpi-card-cupon:hover {
+  transform: translateY(-2px);
+  border-color: #c89d5c;
+  box-shadow: 0 4px 12px rgba(33, 24, 19, 0.07);
+}
+
+.kpi-card-cupon.active-kpi {
+  border: 2px solid #a66e2e;
+  background: #fdfaf4;
+  box-shadow: 0 2px 8px rgba(166, 110, 46, 0.15);
+}
+
+.kpi-lbl-cupon {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #8a7b70;
+}
+
+.kpi-val-cupon {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: #211813;
+  font-family: monospace;
+  margin-top: 2px;
+  line-height: 1.1;
+}
+
+.kpi-sub-cupon {
+  font-size: 0.74rem;
+  color: #8a7b70;
+  margin-top: 3px;
+}
+
+/* BARRA DE HERRAMIENTAS Y FILTROS */
+.cupon-toolbar {
+  background: #ffffff;
+  border: 1px solid #eadecd;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* PILL DE CÓDIGO DE CUPÓN */
+.cupon-code-pill {
+  font-family: monospace;
+  font-weight: 800;
+  font-size: 0.88rem;
+  letter-spacing: 0.8px;
+  background: #fdf5ea;
+  color: #794a15;
+  border: 1px dashed #d8b888;
+  padding: 4px 9px;
+  border-radius: 6px;
+  display: inline-block;
+}
+
+/* BADGES DE ESTADO */
+.badge-status {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.status-disponible {
+  background: #e8f5e9;
+  color: #2e7d32;
+  border: 1px solid #a5d6a7;
+}
+
+.status-usado {
+  background: #e3f2fd;
+  color: #1565c0;
+  border: 1px solid #90caf9;
+}
+
+.status-vencido {
+  background: #ffebee;
+  color: #c62828;
+  border: 1px solid #ef9a9a;
+}
+
+.status-anulado {
+  background: #eeeeee;
+  color: #616161;
+  border: 1px solid #e0e0e0;
+}
+
+/* BOTONES DE ACCIÓN */
+.btn-action-cupon {
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: all 0.15s ease;
+  background: #fff;
+}
+
+.btn-action-cupon.btn-view {
+  border-color: #d8cbbb;
+  color: #4a3b32;
+}
+
+.btn-action-cupon.btn-view:hover {
+  background: #f5ede1;
+  border-color: #a66e2e;
+}
+
+.btn-action-cupon.btn-print {
+  border-color: #bbdefb;
+  color: #1565c0;
+  background: #f4f9ff;
+}
+
+.btn-action-cupon.btn-print:hover {
+  background: #e3f2fd;
+  border-color: #1e88e5;
+}
+
+.btn-action-cupon.btn-cancel {
+  border-color: #ffcdd2;
+  color: #c62828;
+  background: #fffafa;
+}
+
+.btn-action-cupon.btn-cancel:hover {
+  background: #ffebee;
+  border-color: #e53935;
+}
+
+.btn-icon-tiny {
+  background: transparent;
+  border: 1px solid #e0d7cb;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-icon-tiny:hover {
+  background: #f0e6d6;
+  border-color: #a66e2e;
+}
+
+/* FILA HOVER */
+.fila-cupon {
+  transition: background 0.12s ease;
+}
+
+.fila-cupon:hover {
+  background: #fdfaf4 !important;
+}
+
+/* TICKET TÉRMICO PREVIEW (80mm) */
+.thermal-receipt-container {
+  width: 320px;
+  margin: 0 auto;
+  background: #fff;
+  color: #000;
+  font-family: 'Courier New', Courier, monospace;
+  padding: 20px 16px;
+  border: 1px solid #ccc;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.receipt-header {
+  text-align: center;
+  border-bottom: 1px dashed #000;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+
+.receipt-title {
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.receipt-box-code {
+  border: 2px dashed #000;
+  padding: 10px;
+  margin: 12px 0;
+  text-align: center;
+  background: #fafafa;
+}
+
+.receipt-code-val {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  font-family: monospace;
+}
+
+.receipt-amount-val {
+  font-size: 22px;
+  font-weight: 900;
+  margin: 4px 0;
+}
+
+.receipt-barcode {
+  font-family: 'Libre Barcode 39', monospace, sans-serif;
+  font-size: 32px;
+  text-align: center;
+  letter-spacing: 4px;
+  margin-top: 8px;
+}
+
+.receipt-footer {
+  font-size: 10.5px;
+  text-align: center;
+  border-top: 1px dashed #000;
+  padding-top: 8px;
+  margin-top: 10px;
+  color: #333;
+}
+
+/* ESTILOS DE IMPRESIÓN */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  #modalTicket,
+  #modalTicket * {
+    visibility: visible !important;
+  }
+
+  #modalTicket {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: #fff !important;
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .modal-content {
+    box-shadow: none !important;
+    border: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .modal-header,
+  .modal-actions-print {
+    display: none !important;
+  }
+
+  .thermal-receipt-container {
+    border: none !important;
+    box-shadow: none !important;
+    width: 100% !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+}
+
+/* MODALES FLOTANTES CENTRADOS AL MEDIO DE LA PANTALLA */
+.modal-backdrop,
+.modal-overlay {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background-color: rgba(33, 24, 19, 0.65) !important;
+  display: none;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 99999 !important;
+  padding: 16px !important;
+  box-sizing: border-box !important;
+}
+
+.modal-backdrop.open,
+.modal-overlay.open {
+  display: flex !important;
+}
+
+.modal-content,
+.modal-box {
+  background-color: #ffffff !important;
+  border: 1px solid #dfcaa4 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35) !important;
+  max-height: calc(96vh - 24px) !important;
+  overflow-y: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  animation: modalFadeIn 0.2s ease-out !important;
+  margin: auto !important;
+  position: relative !important;
+  width: 100% !important;
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.btn-close {
+  background: none;
+  border: none;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: #8c7f70;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 4px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.btn-close:hover {
+  color: #211813;
+  background: #f0e6d6;
+}

@@ -332,7 +332,7 @@ if ($pdo) {
             <a href="../../Login y Menu/menu.php" class="topbar-brand" style="text-decoration: none;">
                 <span class="brand-title">HOUSE &amp; ICE</span>
                 <span class="brand-dot">•</span>
-                <span class="brand-subtitle">Cuentas por Pagar (CxP)</span>
+                <span class="brand-subtitle">Sistema Administrativo</span>
             </a>
         </div>
         <div class="topbar-actions">
@@ -747,7 +747,7 @@ if ($pdo) {
                 <!-- Resumen IT-1 vs IR-17 -->
                 <div
                     style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px;">
-                    <div class="cxp-kpi-card" style="border-left: 4px solid #1e6091;">
+                    <div class="cxp-kpi-card" style="border-color: #bbdefb;">
                         <div class="cxp-kpi-data">
                             <h4>ITBIS Retenido Pendiente (IT-1)</h4>
                             <div class="cxp-kpi-value" style="color: #1e6091;">RD$
@@ -755,7 +755,7 @@ if ($pdo) {
                             <div class="cxp-kpi-sub"><?= $kpiRetItbisPendCnt ?> retención(es) por declarar en IT-1</div>
                         </div>
                     </div>
-                    <div class="cxp-kpi-card" style="border-left: 4px solid #b78103;">
+                    <div class="cxp-kpi-card" style="border-color: #e7dcc8;">
                         <div class="cxp-kpi-data">
                             <h4>ISR Retenido Pendiente (IR-17)</h4>
                             <div class="cxp-kpi-value" style="color: #b78103;">RD$
@@ -763,7 +763,7 @@ if ($pdo) {
                             <div class="cxp-kpi-sub"><?= $kpiRetIsrPendCnt ?> retención(es) por declarar en IR-17</div>
                         </div>
                     </div>
-                    <div class="cxp-kpi-card" style="border-left: 4px solid #2e7d52;">
+                    <div class="cxp-kpi-card" style="border-color: #c8e6c9;">
                         <div class="cxp-kpi-data">
                             <h4>Total Pasivo Fiscal Pendiente</h4>
                             <div class="cxp-kpi-value" style="color: #2e7d52;">RD$
@@ -781,7 +781,7 @@ if ($pdo) {
                         </div>
                         <?php if ($puedeLiquidarDgii): ?>
                             <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalLiquidarDGII()"
-                                <?= ($kpiRetencionesPendientesCnt <= 0) ? 'disabled' : '' ?>>
+                                <?= ($kpiRetencionesPendientesCnt <= 0) ? 'disabled style="background:#e6e0d8; color:#8a7b70; border:1px solid #d2c8bc; opacity:1; cursor:not-allowed;"' : '' ?>>
                                 🏛️ Liquidar por Período / Formulario
                             </button>
                         <?php else: ?>

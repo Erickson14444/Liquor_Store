@@ -194,7 +194,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House &amp; Ice • Roles y Permisos</title>
-  <link rel="stylesheet" href="../styles.css?v=13" />
+  <link rel="stylesheet" href="../styles.css?v=14" />
 </head>
 <body>
 
@@ -348,12 +348,12 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
           <table class="data-table">
             <thead>
               <tr>
-                <th style="width: 220px;">Clave de Sistema</th>
-                <th style="width: 140px;">Módulo</th>
-                <th style="width: 150px;">Entidad / Acción</th>
-                <th>Descripción de la Autorización</th>
-                <th class="text-center" style="width: 150px;">Roles Asignados</th>
-                <th class="text-right" style="width: 150px;">Acciones</th>
+                <th style="width: 21%;">Clave de Sistema</th>
+                <th style="width: 17%;">Módulo</th>
+                <th style="width: 15%;">Entidad / Acción</th>
+                <th style="width: 23%;">Descripción de la Autorización</th>
+                <th class="text-center" style="width: 11%;">Roles</th>
+                <th class="text-right" style="width: 13%;">Acciones</th>
               </tr>
             </thead>
             <tbody id="tablaBodyPermisos">

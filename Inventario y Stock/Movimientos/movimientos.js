@@ -142,6 +142,7 @@ async function buscarPorCodigoBarra() {
 
         const selProd = document.getElementById('linea_producto_id');
         selProd.value = String(data.match.producto_maestro_id);
+        sincronizarTextoProductoMov();
         await cargarDatosProductoEnAlmacen(data.match.codigo_barra || '');
         document.getElementById('linea_barcode').value = '';
         document.getElementById('linea_cantidad').focus();
@@ -173,7 +174,10 @@ async function cargarDatosProductoEnAlmacen(codigoBarraPreseleccion = '') {
     if (!almacenId) {
         mostrarToast('Selecciona primero el almacén físico en el Paso 1.');
         document.getElementById('linea_producto_id').value = '';
-        selLote.innerHTML = '<option value="">-- Primero selecciona Almacén --</option>';
+        const inpBusc = document.getElementById('linea_producto_buscar');
+        if (inpBusc) inpBusc.value = '';
+        selLote.innerHTML = '<option value="">-- Elige primero el Almacén arriba --</option>';
+        document.getElementById('almacen_id')?.focus();
         return;
     }
 
@@ -308,9 +312,13 @@ function alternarModoLote(modo) {
 function limpiarConstructorLinea() {
     document.getElementById('linea_barcode').value = '';
     document.getElementById('linea_producto_id').value = '';
+    const inpBusc = document.getElementById('linea_producto_buscar');
+    if (inpBusc) inpBusc.value = '';
+    const dd = document.getElementById('dropdownProductosMov');
+    if (dd) dd.classList.remove('open');
     document.getElementById('linea_presentacion').innerHTML = '<option value="" data-factor="1">Unidad Base (x1)</option>';
     document.getElementById('linea_cantidad').value = '1';
-    document.getElementById('linea_lote_id').innerHTML = '<option value="">-- Primero selecciona Almacén y Producto --</option>';
+    document.getElementById('linea_lote_id').innerHTML = '<option value="">-- Elige almacén arriba y busca un producto --</option>';
     document.getElementById('nuevo_numero_lote').value = '';
     document.getElementById('nueva_fecha_vencimiento').value = '';
     productoActualInfo = null;
@@ -845,6 +853,7 @@ async function seleccionarDesdeCatalogo(btnEl) {
 
     const selProd = document.getElementById('linea_producto_id');
     selProd.value = String(prodId);
+    sincronizarTextoProductoMov();
     await cargarDatosProductoEnAlmacen(barcode);
 
     const inpCant = document.getElementById('linea_cantidad');
@@ -860,5 +869,68 @@ document.addEventListener('keydown', (e) => {
         if (mCat && mCat.classList.contains('open')) {
             cerrarModalCatalogo();
         }
+        const dd = document.getElementById('dropdownProductosMov');
+        if (dd) dd.classList.remove('open');
+    }
+});
+
+// ============================================================================
+// BUSCADOR INTERACTIVO DE PRODUCTO MAESTRO (SIN <select> VISIBLE)
+// ============================================================================
+function sincronizarTextoProductoMov() {
+    const sel = document.getElementById('linea_producto_id');
+    const inp = document.getElementById('linea_producto_buscar');
+    if (!sel || !inp) return;
+    const opt = sel.options[sel.selectedIndex];
+    inp.value = (opt && opt.value) ? opt.textContent.trim() : '';
+}
+
+function abrirListaProductosMov() {
+    filtrarListaProductosMov();
+}
+
+function filtrarListaProductosMov() {
+    const sel = document.getElementById('linea_producto_id');
+    const inp = document.getElementById('linea_producto_buscar');
+    const dd = document.getElementById('dropdownProductosMov');
+    if (!sel || !inp || !dd) return;
+
+    const q = inp.value.trim().toLowerCase();
+    const opciones = Array.from(sel.options).filter((o) => o.value !== '');
+    const coincidencias = q
+        ? opciones.filter((o) => {
+            const txt = `${o.dataset.sku || ''} ${o.dataset.nombre || ''} ${o.textContent || ''}`.toLowerCase();
+            return txt.includes(q);
+        })
+        : opciones;
+
+    if (coincidencias.length === 0) {
+        dd.innerHTML = '<div class="mov-prod-empty">No se encontraron productos con ese criterio.</div>';
+    } else {
+        dd.innerHTML = coincidencias.slice(0, 40).map((o) => `
+            <div class="mov-prod-opt ${sel.value === o.value ? 'active' : ''}" onmousedown="seleccionarProductoMov('${o.value}')">
+                <span>${escapeHtml(o.dataset.nombre || o.textContent.trim())}</span>
+                <span class="mov-prod-opt-sku">${escapeHtml(o.dataset.sku || '')}</span>
+            </div>
+        `).join('');
+    }
+    dd.classList.add('open');
+}
+
+async function seleccionarProductoMov(prodId) {
+    const sel = document.getElementById('linea_producto_id');
+    const dd = document.getElementById('dropdownProductosMov');
+    if (!sel) return;
+    sel.value = String(prodId);
+    sincronizarTextoProductoMov();
+    if (dd) dd.classList.remove('open');
+    await cargarDatosProductoEnAlmacen();
+}
+
+document.addEventListener('click', (e) => {
+    const wrap = e.target.closest('.mov-prod-search-wrap');
+    if (!wrap) {
+        const dd = document.getElementById('dropdownProductosMov');
+        if (dd) dd.classList.remove('open');
     }
 });

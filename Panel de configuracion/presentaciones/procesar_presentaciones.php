@@ -64,9 +64,6 @@ try {
         $productoMaestroId = intval($_POST['producto_maestro_id'] ?? 0);
         $codigoBarra = preg_replace('/\D/', '', trim($_POST['codigo_barra'] ?? ''));
         $descripcion = trim($_POST['descripcion_presentacion'] ?? $_POST['descripcion'] ?? '');
-        if ($descripcion !== '') {
-            $descripcion = mb_strtoupper(mb_substr($descripcion, 0, 1, 'UTF-8'), 'UTF-8') . mb_substr($descripcion, 1, null, 'UTF-8');
-        }
         $factor = intval($_POST['factor_multiplicador'] ?? 1);
         $precio = floatval($_POST['precio_venta_presentacion'] ?? $_POST['precio'] ?? 0);
 

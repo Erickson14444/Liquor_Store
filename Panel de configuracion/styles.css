@@ -1361,6 +1361,7 @@ body {
   position: fixed;
   bottom: 24px;
   right: 24px;
+  z-index: 999999;
   background-color: var(--bg-topbar);
   color: #ffffff;
   border-left: 4px solid var(--accent-gold-light);
