@@ -40,6 +40,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && (isset($_GET['documento']) |
             $persona = $stmt->fetch(PDO::FETCH_ASSOC);
         } elseif (!empty($documento)) {
             $docLimpio = str_replace(['-', ' ', '.'], '', $documento);
+            $tipoDocFiltro = strtoupper(trim($_GET['tipo_documento'] ?? ''));
+            $sqlTipo = in_array($tipoDocFiltro, ['CEDULA', 'RNC', 'PASAPORTE'], true)
+                ? " AND UPPER(p.tipo_documento) = ?"
+                : "";
             $stmt = $pdo->prepare("
                 SELECT p.persona_id, p.tipo_documento, p.documento_identidad,
                        p.documento_identidad AS numero_documento,
@@ -52,11 +56,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && (isset($_GET['documento']) |
                        (SELECT pr.codigo_proveedor FROM identidad.proveedores pr WHERE pr.persona_id = p.persona_id LIMIT 1) AS codigo_proveedor
                 FROM identidad.personas p
                 LEFT JOIN identidad.clientes c ON c.persona_id = p.persona_id
-                WHERE replace(replace(p.documento_identidad, '-', ''), ' ', '') = ?
-                   OR UPPER(p.documento_identidad) = UPPER(?)
+                WHERE (replace(replace(p.documento_identidad, '-', ''), ' ', '') = ?
+                   OR UPPER(p.documento_identidad) = UPPER(?))
+                  {$sqlTipo}
                 LIMIT 1
             ");
-            $stmt->execute([$docLimpio, $documento]);
+            $paramsDoc = [$docLimpio, $documento];
+            if ($sqlTipo !== '') $paramsDoc[] = $tipoDocFiltro;
+            $stmt->execute($paramsDoc);
             $persona = $stmt->fetch(PDO::FETCH_ASSOC);
         } elseif (!empty($nombre) && mb_strlen($nombre) >= 4) {
             $stmt = $pdo->prepare("

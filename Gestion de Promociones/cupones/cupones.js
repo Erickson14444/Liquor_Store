@@ -42,19 +42,11 @@ function cambiarVistaAuditoria(modo, btn) {
     document.getElementById('tabBtnAuditDescuentos')
   ];
   tabs.forEach(t => {
-    if (t) {
-      t.style.background = '#fbf9f5';
-      t.style.color = 'var(--text-muted)';
-      t.style.border = '1px solid var(--border-light)';
-      t.style.borderBottom = 'none';
-    }
+    if (t) t.classList.remove('active');
   });
 
   if (btn) {
-    btn.style.background = '#ffffff';
-    btn.style.color = 'var(--text-dark)';
-    btn.style.border = '1.5px solid #d4c1a7';
-    btn.style.borderBottom = 'none';
+    btn.classList.add('active');
   }
 
   const contCupones = document.getElementById('contenedorTablaCupones');

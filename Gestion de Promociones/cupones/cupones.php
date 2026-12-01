@@ -104,7 +104,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House &amp; Ice • Gestión de Cupones &amp; Descuentos</title>
   <link rel="stylesheet" href="../styles.css?v=20" />
-  <link rel="stylesheet" href="styles.css?v=1" />
+  <link rel="stylesheet" href="styles.css?v=2" />
 </head>
 
 <body>
@@ -158,13 +158,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
         <div>
           <h1 class="page-title">Gestión de Cupones &amp; Descuentos</h1>
           <p class="page-subtitle">Consulta, auditoría, trazabilidad y control de vigencia de cupones promocionales
-            generados en facturación (Módulo 6: Promociones)</p>
-        </div>
-
-        <div style="display: flex; gap: 10px; align-items: center;">
-          <a href="../promociones/promociones.php" class="btn btn-gold" style="text-decoration: none;">
-            🎁 Reglas y Campañas
-          </a>
+            generados en facturación</p>
         </div>
       </div>
 
@@ -262,16 +256,13 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
       </div>
 
       <!-- PESTAÑAS DE VISTA Y AUDITORÍA (2 PESTAÑAS PRINCIPALES) -->
-      <div
-        style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 2px solid #e7dcc8; padding-bottom: 2px; flex-wrap: wrap;">
-        <button type="button" class="btn btn-secondary" id="tabBtnAuditCupones"
-          onclick="cambiarVistaAuditoria('CUPONES', this)"
-          style="padding: 8px 18px; font-weight: 700; border-radius: 8px 8px 0 0; background: #ffffff; color: var(--text-dark); border: 1.5px solid #d4c1a7; border-bottom: none; cursor: pointer;">
+      <div class="cupon-tabs">
+        <button type="button" class="cupon-tab-btn active" id="tabBtnAuditCupones"
+          onclick="cambiarVistaAuditoria('CUPONES', this)">
           <span>🎟️</span> Cupones de Descuento
         </button>
-        <button type="button" class="btn btn-secondary" id="tabBtnAuditDescuentos"
-          onclick="cambiarVistaAuditoria('DESCUENTOS', this)"
-          style="padding: 8px 18px; font-weight: 700; border-radius: 8px 8px 0 0; background: #fbf9f5; color: var(--text-muted); border: 1px solid var(--border-light); border-bottom: none; cursor: pointer;">
+        <button type="button" class="cupon-tab-btn" id="tabBtnAuditDescuentos"
+          onclick="cambiarVistaAuditoria('DESCUENTOS', this)">
           <span>🏷️</span> Promociones &amp; Descuentos en Curso (<?= count($descuentosEnCurso) ?>)
         </button>
       </div>

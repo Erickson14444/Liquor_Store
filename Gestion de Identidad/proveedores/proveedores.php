@@ -316,7 +316,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
               <label for="documento_identidad" class="form-label">Número de RNC / Cédula *</label>
               <input type="text" id="documento_identidad" name="documento_identidad" class="form-control"
                 placeholder="0-00-00000-0" required onkeydown="return validarTeclaDoc(event)"
-                oninput="mascaraDoc(this); if(this.value.replace(/\D/g,'').length>=9) autocompletarTercero();"
+                oninput="mascaraDoc(this); verificarAutocompletarDoc();"
                 onblur="autocompletarTercero()" />
               <small id="terceroFeedback"
                 style="display: none; color: var(--accent-gold); font-weight: 600; font-size: 0.76rem; margin-top: 3px;"></small>

@@ -1923,3 +1923,64 @@ body {
   border-radius: 4px;
 }
 
+
+
+/* ---------- Catálogo Maestro de Productos: filas compactas ---------- */
+.tabla-productos-compacta {
+  width: 100%;
+  font-size: 0.8rem;
+}
+
+.tabla-productos-compacta th {
+  padding: 8px 7px;
+  font-size: 0.69rem;
+  white-space: nowrap;
+}
+
+.tabla-productos-compacta td {
+  padding: 6px 7px;
+  vertical-align: middle;
+  line-height: 1.25;
+}
+
+.tabla-productos-compacta td:first-child {
+  white-space: nowrap;
+  font-size: 0.77rem;
+}
+
+.tabla-productos-compacta .status-badge {
+  font-size: 0.69rem;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.tabla-productos-compacta .prod-imp-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+}
+
+.tabla-productos-compacta .prod-imp-pill {
+  font-size: 0.67rem !important;
+  padding: 2px 5px !important;
+  margin: 0 !important;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.tabla-productos-compacta .action-btns {
+  white-space: nowrap;
+}
+
+.tabla-productos-compacta .action-btns .btn-sm {
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  line-height: 1.1;
+}
+
+
+#modalProducto .modal-box.modal-lg {
+  max-width: 840px;
+  width: 92vw;
+}

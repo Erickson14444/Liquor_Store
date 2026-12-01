@@ -374,3 +374,39 @@
   color: #211813;
   background: #f0e6d6;
 }
+
+
+/* ---------- Pestañas estilo línea inferior dorada (igual a Movimientos Bancarios / Reportes) ---------- */
+.cupon-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  border-bottom: 2px solid #e7dcc8;
+}
+
+.cupon-tab-btn {
+  padding: 10px 18px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  background: transparent;
+  color: #7a6b5d;
+  font-weight: 600;
+  font-size: 0.86rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.cupon-tab-btn:hover {
+  color: #211813;
+}
+
+.cupon-tab-btn.active {
+  color: #a66e2e;
+  border-bottom-color: #a66e2e;
+  font-weight: 700;
+}

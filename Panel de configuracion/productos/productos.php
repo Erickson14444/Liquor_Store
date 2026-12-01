@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Mantenimiento de Productos Maestros
  * House & Ice • Sistema Administrativo
@@ -64,7 +64,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House &amp; Ice • Maestro de Productos</title>
-  <link rel="stylesheet" href="../styles.css?v=13" />
+  <link rel="stylesheet" href="../styles.css?v=14" />
 </head>
 <body>
 
@@ -135,7 +135,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
           </div>
         </div>
 
-        <table class="data-table">
+        <table class="data-table tabla-productos-compacta">
           <thead>
             <tr>
               <th>SKU</th>
@@ -179,14 +179,15 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                   <td class="text-right" style="font-weight: 600; font-family: monospace; color: #211813;">
                     $<?= number_format($p['precio_base_unidad'], 2) ?>
                   </td>
-                  <td class="text-center" style="font-size: 0.84em;">
-                    <?php foreach (explode(' | ', $p['impuestos_nombres'] ?: 'Exento de Impuestos') as $impNom): ?>
-                      <span class="code-inline" style="display: inline-block; margin: 2px; font-size: 0.76rem;"><?= htmlspecialchars($impNom) ?></span>
-                    <?php endforeach; ?>
+                  <td class="text-center">
+                    <div class="prod-imp-wrap">
+                      <?php foreach (explode(' | ', $p['impuestos_nombres'] ?: 'Exento de Impuestos') as $impNom): ?>
+                        <span class="code-inline prod-imp-pill"><?= htmlspecialchars($impNom) ?></span>
+                      <?php endforeach; ?>
+                    </div>
                   </td>
                   <td class="text-right action-btns">
                     <button type="button" class="btn-sm btn-outline" onclick='editarProducto(<?= json_encode($p) ?>)'>Editar</button>
-                    <a href="../presentaciones/presentaciones.php" class="btn-sm btn-gold" title="Ver presentaciones de este producto">Presentaciones →</a>
                   </td>
                 </tr>
               <?php endforeach; ?>

@@ -74,7 +74,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House &amp; Ice • Personal y Repartidores</title>
-  <link rel="stylesheet" href="../styles.css?v=13" />
+  <link rel="stylesheet" href="../styles.css?v=14" />
 </head>
 
 <body>

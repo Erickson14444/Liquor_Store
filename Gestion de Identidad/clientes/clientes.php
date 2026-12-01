@@ -231,7 +231,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
               <input type="text" id="documento_identidad" name="documento_identidad" class="form-control"
                 placeholder="000-0000000-0" required
                 onkeydown="if(document.getElementById('tipo_documento').value !== 'PASAPORTE' && !['Backspace','Delete','Tab','Escape','Enter','ArrowLeft','ArrowRight','Home','End'].includes(event.key) && !event.ctrlKey && !event.metaKey && !/^[0-9]$/.test(event.key)) { event.preventDefault(); return false; }"
-                oninput="mascaraDoc(this); if(this.value.replace(/\D/g,'').length>=9) autocompletarTercero();"
+                oninput="mascaraDoc(this); verificarAutocompletarDoc();"
                 onblur="autocompletarTercero()" />
               <small id="terceroFeedback"
                 style="display: none; color: var(--accent-gold); font-weight: 600; font-size: 0.76rem; margin-top: 3px;"></small>

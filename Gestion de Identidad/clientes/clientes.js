@@ -176,18 +176,46 @@
       }, 300);
     }
 
+    function verificarAutocompletarDoc() {
+      const tipoDoc = (document.getElementById('tipo_documento')?.value || 'CEDULA').toUpperCase();
+      const doc = (document.getElementById('documento_identidad')?.value || '').trim();
+      const docLimpio = doc.replace(/\D/g, '');
+      const feedback = document.getElementById('terceroFeedback');
+
+      if (document.getElementById('formAccion')?.value === 'crear') {
+        const pid = document.getElementById('persona_id');
+        if (pid) pid.value = '';
+      }
+      if (feedback) feedback.style.display = 'none';
+
+      // En Cédula esperar los 11 dígitos exactos; en RNC esperar 11 en vivo (o 9 al salir en onblur)
+      if (tipoDoc === 'CEDULA' && docLimpio.length === 11) {
+        autocompletarTercero();
+      } else if (tipoDoc === 'RNC' && docLimpio.length === 11) {
+        autocompletarTercero();
+      }
+    }
+
     function autocompletarTercero() {
-      const doc = document.getElementById('documento_identidad').value.trim();
+      const tipoDoc = (document.getElementById('tipo_documento')?.value || 'CEDULA').toUpperCase();
+      const doc = (document.getElementById('documento_identidad')?.value || '').trim();
       const feedback = document.getElementById('terceroFeedback');
       const docLimpio = doc.replace(/\D/g, '');
-      if (docLimpio.length < 8) {
+
+      const valido = (tipoDoc === 'CEDULA' && docLimpio.length === 11)
+        || (tipoDoc === 'RNC' && (docLimpio.length === 9 || docLimpio.length === 11))
+        || (tipoDoc === 'PASAPORTE' && doc.replace(/[^A-Za-z0-9]/g, '').length >= 6);
+
+      if (!valido) {
         if (feedback) feedback.style.display = 'none';
         return;
       }
-      
-      fetch('procesar_clientes.php?documento=' + encodeURIComponent(doc))
+
+      fetch('procesar_clientes.php?documento=' + encodeURIComponent(doc) + '&tipo_documento=' + encodeURIComponent(tipoDoc))
         .then(r => r.json())
         .then(res => {
+          // Descartar si el usuario siguió escribiendo y cambió el documento
+          if ((document.getElementById('documento_identidad')?.value || '').trim() !== doc) return;
           if (res.encontrado && res.persona) {
             rellenarPersonaCliente(res.persona);
           } else {

@@ -1075,58 +1075,61 @@ body {
 /* Navegación por pestañas (Personal & Repartidores) */
 .tab-nav-container {
   display: flex;
-  gap: 10px;
-  margin-bottom: 22px;
-  border-bottom: 1px solid #e4ddd3;
-  padding-bottom: 12px;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  border-bottom: 2px solid #e7dcc8;
+  padding-bottom: 0;
 }
 
 .tab-nav-container .tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 22px;
-  border-radius: 8px;
-  border: 1px solid #d8cfc2;
-  background: #ffffff;
-  color: #4a3d31;
-  font-size: 0.92rem;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #7a6b5d;
+  font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.15s ease, border-color 0.15s ease;
   text-decoration: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  margin-bottom: 0;
+  box-shadow: none;
+  margin-bottom: -2px;
 }
 
 .tab-nav-container .tab-btn:hover {
-  background: #fdf8f0;
-  color: #231912;
-  border-color: #c58b43;
+  background: transparent;
+  color: #211813;
+  border-bottom-color: transparent;
 }
 
 .tab-nav-container .tab-btn.active {
-  background: #2b1f18;
-  color: #ffd89b;
-  border-color: #2b1f18;
-  box-shadow: 0 4px 12px rgba(43, 31, 24, 0.16);
+  background: transparent;
+  color: #a66e2e;
+  border-bottom-color: #a66e2e;
+  box-shadow: none;
   font-weight: 700;
 }
 
 .tab-nav-container .tab-badge {
   display: inline-block;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 0.75rem;
-  background: #efe9e0;
-  color: #4a3d31;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  background: #f3ece1;
+  color: #7a6b5d;
   font-weight: 700;
-  border: none;
+  border: 1px solid #e2d3bd;
 }
 
 .tab-nav-container .tab-btn.active .tab-badge {
-  background: #c58b43;
-  color: #ffffff;
+  background: #f7eedb;
+  color: #7d4e1a;
+  border-color: #d8c29d;
   font-weight: 700;
 }
 
