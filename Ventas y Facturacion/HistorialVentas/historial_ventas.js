@@ -400,14 +400,32 @@ async function verComprobanteVenta(facturaId) {
     }
 }
 
+function construirUrlPdfHistorial() {
+    const params = construirParamsFiltro('pdf');
+    params.delete('accion');
+    return `PDF/ver_pdf_historial.php?${params.toString()}`;
+}
+
+function abrirPdfHistorial() {
+    window.open(construirUrlPdfHistorial(), '_blank');
+}
+
+function imprimirPdfHistorial() {
+    const url = construirUrlPdfHistorial();
+    if (typeof window.imprimirPdfDirecto === 'function') {
+        window.imprimirPdfDirecto(url);
+    } else {
+        window.open(url, '_blank');
+    }
+}
+
 function imprimirComprobanteIndividual() {
     document.body.classList.add('imprimiendo-comprobante');
     window.print();
 }
 
 function imprimirReporteGeneral() {
-    document.body.classList.remove('imprimiendo-comprobante');
-    window.print();
+    imprimirPdfHistorial();
 }
 
 function exportarHistorialCsv() {
