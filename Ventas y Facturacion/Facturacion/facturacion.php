@@ -1,7 +1,7 @@
 <?php
 /**
  * ============================================================================
- * Módulo 4: Ventas • Proceso 3: Facturación (Punto de Venta POS)
+ * Módulo 4: Ventas • Proceso 3: Facturación (Punto de Venta POS) — Optimizado
  * Ubicación: Ventas y Facturacion/Facturacion/facturacion.php
  * House & Ice • Sistema Administrativo (ERP Licorero)
  * ============================================================================
@@ -22,11 +22,11 @@ $monedas = [];
 $cuentasBancarias = [];
 $categorias = [];
 $marcas = [];
-$cotizacionesPend = [];
 $zonasDelivery = [];
-$facturasRecientes = [];
 $supervisoresAutorizados = [];
 $sesionCajaActiva = null;
+$totalCotizacionesPend = 0;
+$totalFacturasRecientes = 0;
 
 if ($pdo) {
   try {
@@ -102,28 +102,7 @@ if ($pdo) {
   }
 
   try {
-    // 7. Cotizaciones pendientes vigentes
-    $cotizacionesPend = $pdo->query("
-            SELECT cot.id,
-                   cot.numero_cotizacion,
-                   cot.cliente_id,
-                   p.nombre_razon_social AS cliente_nombre,
-                   p.documento_identidad AS cliente_doc,
-                   TO_CHAR(cot.fecha_emision, 'DD/MM/YYYY') AS fecha_emision_fmt,
-                   TO_CHAR(cot.fecha_vencimiento, 'DD/MM/YYYY') AS fecha_vencimiento_fmt,
-                   cot.monto_total
-            FROM ventas.cotizaciones cot
-            INNER JOIN identidad.clientes c ON cot.cliente_id = c.persona_id
-            INNER JOIN identidad.personas p ON c.persona_id = p.persona_id
-            WHERE cot.estado = 'PENDIENTE'
-              AND cot.fecha_vencimiento >= CURRENT_DATE
-            ORDER BY cot.fecha_emision DESC
-        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-  } catch (Throwable $e) {
-  }
-
-  try {
-    // 8. Zonas de delivery activas
+    // 7. Zonas de delivery activas
     $zonasDelivery = $pdo->query("
             SELECT id, nombre, tarifa_envio, tiempo_promedio_min
             FROM ventas.zonas_delivery
@@ -134,30 +113,21 @@ if ($pdo) {
   }
 
   try {
-    // 9. Historial reciente de facturas emitidas
-    $facturasRecientes = $pdo->query("
-            SELECT f.id,
-                   f.numero_factura,
-                   f.tipo_ncf,
-                   COALESCE(f.ncf, 'S/C') AS ncf,
-                   f.condicion_pago,
-                   f.origen_venta,
-                   f.monto_total,
-                   f.estado,
-                   TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_fmt,
-                   COALESCE(NULLIF(f.razon_social_cliente, ''), p.nombre_razon_social, 'Consumidor Final') AS cliente_nombre,
-                   COALESCE(NULLIF(f.rnc_cedula_cliente, ''), p.documento_identidad, '') AS cliente_doc
-            FROM ventas.facturas f
-            LEFT JOIN identidad.clientes c ON f.cliente_id = c.persona_id
-            LEFT JOIN identidad.personas p ON c.persona_id = p.persona_id
-            ORDER BY f.fecha_emision DESC, f.id DESC
-            LIMIT 40
-        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    // 8. Contadores ligeros para badges (el detalle se carga bajo demanda al abrir cada modal)
+    $cntRow = $pdo->query("
+            SELECT
+                (SELECT COUNT(*) FROM ventas.cotizaciones WHERE estado = 'PENDIENTE' AND fecha_vencimiento >= CURRENT_DATE) AS cot_pend,
+                (SELECT COUNT(*) FROM (SELECT 1 FROM ventas.facturas ORDER BY id DESC LIMIT 40) t) AS fac_rec
+        ")->fetch(PDO::FETCH_ASSOC);
+    if ($cntRow) {
+      $totalCotizacionesPend = (int) ($cntRow['cot_pend'] ?? 0);
+      $totalFacturasRecientes = (int) ($cntRow['fac_rec'] ?? 0);
+    }
   } catch (Throwable $e) {
   }
 
   try {
-    // 10. Sesión de caja asignada al cajero autenticado (Fase 5: Control de Caja)
+    // 9. Sesión de caja asignada al cajero autenticado (Fase 5: Control de Caja)
     $cajeroUsuarioId = $_SESSION['usuario']['usuario_id'] ?? null;
     $stmtSc = $pdo->prepare("
             SELECT sc.id, sc.caja_id, sc.cajero_id, sc.monto_inicial_efectivo, sc.estado,
@@ -933,19 +903,18 @@ foreach ($secuenciasFiscales as $sec) {
             </button>
           <?php endif; ?>
 
-          <!-- 2. IMPORTAR COTIZACIÓN -->
+          <!-- 2. IMPORTAR COTIZACIÓN (LAZY LOAD) -->
           <button type="button" class="btn btn-outline pos-btn-sync" onclick="abrirModalCotizaciones()"
             title="Importar cotización pendiente">
             📄 Importar Cotización
-            <?php if (count($cotizacionesPend) > 0): ?>
-              <span class="pos-inline-count"><?= count($cotizacionesPend) ?></span>
-            <?php endif; ?>
+            <span class="pos-inline-count" id="countCotizacionesPendPos"
+              style="<?= $totalCotizacionesPend > 0 ? '' : 'display:none;' ?>"><?= $totalCotizacionesPend ?></span>
           </button>
 
-          <!-- 3. FACTURAS EMITIDAS -->
+          <!-- 3. FACTURAS EMITIDAS (LAZY LOAD) -->
           <button type="button" class="btn btn-outline pos-btn-sync" onclick="abrirModalHistorial()"
             title="Ver facturas emitidas">
-            🧾 Facturas Emitidas (<?= count($facturasRecientes) ?>)
+            🧾 Facturas Emitidas (<span id="countFacturasEmitidasPos"><?= $totalFacturasRecientes ?></span>)
           </button>
 
           <!-- 4. PEDIDO A DOMICILIO -->
@@ -1035,10 +1004,10 @@ foreach ($secuenciasFiscales as $sec) {
             <div class="pos-field-group">
               <label for="selectTipoNcf" class="form-label">COMPROBANTE (NCF):</label>
               <select id="selectTipoNcf" class="form-control" onchange="actualizarInfoNcf()">
-                <option value="B02">B02 • Consumo
+                <option value="B02" id="optNcfB02">B02 • Consumo
                   Final<?= $ncfDisponibles['B02'] ? ' (' . $ncfDisponibles['B02']['ncf_proximo'] . ')' : ' [Sin bloque]' ?>
                 </option>
-                <option value="B01">B01 • Crédito
+                <option value="B01" id="optNcfB01">B01 • Crédito
                   Fiscal<?= $ncfDisponibles['B01'] ? ' (' . $ncfDisponibles['B01']['ncf_proximo'] . ')' : ' [Sin bloque]' ?>
                 </option>
                 <option value="CONSUMO_INTERNO">Consumo Interno (Sin NCF)</option>
@@ -1143,7 +1112,7 @@ foreach ($secuenciasFiscales as $sec) {
         Cobro.
       </div>
 
-      <!-- BANNERS DINÁMICOS (DELIVERY, COTIZACIÓN, DESCUENTO MANUAL, CASHBACK, SUGERENCIAS PROMO, ALERTAS STOCK) -->
+      <!-- BANNERS DINÁMICOS -->
       <div id="bannerPedidoDeliveryActivo" class="pos-delivery-summary-bar" style="display: none;">
         <div class="pos-delivery-summary-info">
           <span class="pos-delivery-badge-icon">🛵</span>
@@ -1249,7 +1218,6 @@ foreach ($secuenciasFiscales as $sec) {
       </div>
 
       <div class="modal-body" style="max-height: 74vh; overflow-y: auto;">
-        <!-- VERIFICACIÓN DE MAYORÍA DE EDAD (ALCOHOL A CONSUMIDOR FINAL) -->
         <div id="bloqueVerificacionEdad"
           style="display: none; background: #fff3e0; border: 1px solid #ffb74d; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
           <label
@@ -1261,7 +1229,6 @@ foreach ($secuenciasFiscales as $sec) {
           </label>
         </div>
 
-        <!-- RESUMEN FINANCIERO -->
         <div class="split-pay-summary">
           <div class="split-pay-box">
             <small>Total a Cobrar</small>
@@ -1277,7 +1244,6 @@ foreach ($secuenciasFiscales as $sec) {
           </div>
         </div>
 
-        <!-- SECCIÓN CONTADO: CONSTRUCTOR DE PAGOS MIXTOS -->
         <div id="panelCobroContado">
           <div
             style="background: #fff; border: 1px solid #e7dcc8; border-radius: 10px; padding: 14px; margin-bottom: 14px;">
@@ -1434,7 +1400,6 @@ foreach ($secuenciasFiscales as $sec) {
             </div>
           </div>
 
-          <!-- LISTA DE PAGOS AGREGADOS AL SPLIT -->
           <div class="carrito-reglas-wrapper">
             <table class="carrito-reglas-table">
               <thead>
@@ -1457,7 +1422,6 @@ foreach ($secuenciasFiscales as $sec) {
           </div>
         </div>
 
-        <!-- SECCIÓN CRÉDITO COMERCIAL -->
         <div id="panelCobroCredito"
           style="display: none; background: #eef5ff; border: 1px solid #bbdefb; border-radius: 10px; padding: 16px; color: #0d47a1;">
           <div style="font-weight: 800; font-size: 0.96rem; margin-bottom: 6px;">📋 Facturación a Crédito Comercial
@@ -1621,7 +1585,7 @@ foreach ($secuenciasFiscales as $sec) {
   </div>
 
   <!-- ==================================================================== -->
-  <!-- MODAL 4: IMPORTAR COTIZACIÓN PENDIENTE                               -->
+  <!-- MODAL 4: IMPORTAR COTIZACIÓN PENDIENTE (CARGA BAJO DEMANDA)          -->
   <!-- ==================================================================== -->
   <div id="modalImportarCotizacion" class="modal-overlay">
     <div class="modal-box" style="max-width: 720px;">
@@ -1644,36 +1608,12 @@ foreach ($secuenciasFiscales as $sec) {
                 <th class="text-right">Acción</th>
               </tr>
             </thead>
-            <tbody>
-              <?php if (empty($cotizacionesPend)): ?>
-                <tr>
-                  <td colspan="5" class="text-center" style="padding: 28px; color: var(--text-muted);">No hay cotizaciones
-                    vigentes pendientes.</td>
-                </tr>
-              <?php else: ?>
-                <?php foreach ($cotizacionesPend as $cot): ?>
-                  <tr>
-                    <td><strong
-                        style="font-family: monospace; color: var(--accent-gold);"><?= htmlspecialchars($cot['numero_cotizacion']) ?></strong>
-                    </td>
-                    <td>
-                      <div style="font-weight: 600;"><?= htmlspecialchars($cot['cliente_nombre']) ?></div>
-                      <div style="font-size: 0.74rem; color: #8a7b70;"><?= htmlspecialchars($cot['cliente_doc']) ?></div>
-                    </td>
-                    <td style="font-size: 0.78rem;">
-                      <div>Emitida: <?= htmlspecialchars($cot['fecha_emision_fmt']) ?></div>
-                      <div>Vence: <?= htmlspecialchars($cot['fecha_vencimiento_fmt']) ?></div>
-                    </td>
-                    <td class="text-right" style="font-family: monospace; font-weight: 700;">RD$
-                      <?= number_format((float) $cot['monto_total'], 2) ?>
-                    </td>
-                    <td class="text-right">
-                      <button type="button" class="btn-sm btn-gold"
-                        onclick="cargarCotizacionEnCarrito(<?= (int) $cot['id'] ?>)">Cargar</button>
-                    </td>
-                  </tr>
-                <?php endforeach; ?>
-              <?php endif; ?>
+            <tbody id="tbodyCotizacionesPendPos">
+              <tr>
+                <td colspan="5" class="text-center" style="padding: 28px; color: var(--text-muted);">
+                  Consultando cotizaciones vigentes...
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -1748,7 +1688,7 @@ foreach ($secuenciasFiscales as $sec) {
   </div>
 
   <!-- ==================================================================== -->
-  <!-- MODAL 6: HISTORIAL DE FACTURAS EMITIDAS (+ DETALLE Y ANULACIÓN PIN)  -->
+  <!-- MODAL 6: HISTORIAL DE FACTURAS EMITIDAS (CARGA BAJO DEMANDA)         -->
   <!-- ==================================================================== -->
   <div id="modalHistorialFacturas" class="modal-overlay">
     <div class="modal-box modal-xl">
@@ -1774,51 +1714,12 @@ foreach ($secuenciasFiscales as $sec) {
                 <th class="text-right">Acciones</th>
               </tr>
             </thead>
-            <tbody>
-              <?php if (empty($facturasRecientes)): ?>
-                <tr>
-                  <td colspan="8" class="text-center" style="padding: 28px; color: var(--text-muted);">Aún no se han
-                    emitido facturas.</td>
-                </tr>
-              <?php else: ?>
-                <?php foreach ($facturasRecientes as $f):
-                  $estF = strtoupper((string) $f['estado']);
-                  $puedeAnular = !in_array($estF, ['ANULADA', 'EN_TRANSITO'], true);
-                  ?>
-                  <tr>
-                    <td><strong
-                        style="font-family: monospace; color: var(--accent-gold);"><?= htmlspecialchars($f['numero_factura']) ?></strong>
-                    </td>
-                    <td><span class="badge-count" style="font-size: 0.74rem;"><?= htmlspecialchars($f['ncf']) ?></span></td>
-                    <td>
-                      <div style="font-weight: 600;"><?= htmlspecialchars($f['cliente_nombre']) ?></div>
-                      <?php if (!empty($f['cliente_doc'])): ?>
-                        <div style="font-size: 0.72rem; color: #8a7b70;"><?= htmlspecialchars($f['cliente_doc']) ?></div>
-                      <?php endif; ?>
-                    </td>
-                    <td style="font-size: 0.78rem;">
-                      <strong><?= htmlspecialchars($f['condicion_pago']) ?></strong>
-                      <div style="color: #8a7b70;"><?= htmlspecialchars($f['origen_venta']) ?></div>
-                    </td>
-                    <td style="font-size: 0.77rem; font-family: monospace;"><?= htmlspecialchars($f['fecha_fmt']) ?></td>
-                    <td class="text-right" style="font-family: monospace; font-weight: 700;">RD$
-                      <?= number_format((float) $f['monto_total'], 2) ?>
-                    </td>
-                    <td class="text-center">
-                      <span
-                        class="status-badge <?= $estF === 'ANULADA' ? 'inactive' : 'active' ?>"><?= htmlspecialchars($estF) ?></span>
-                    </td>
-                    <td class="text-right" style="white-space: nowrap;">
-                      <button type="button" class="btn-sm btn-outline"
-                        onclick="verDetalleFactura(<?= (int) $f['id'] ?>)">Ver</button>
-                      <?php if ($puedeAnular): ?>
-                        <button type="button" class="btn-sm btn-danger"
-                          onclick="abrirModalAnularFactura(<?= (int) $f['id'] ?>, '<?= htmlspecialchars($f['numero_factura'], ENT_QUOTES) ?>')">Anular</button>
-                      <?php endif; ?>
-                    </td>
-                  </tr>
-                <?php endforeach; ?>
-              <?php endif; ?>
+            <tbody id="tbodyHistorialFacturasPos">
+              <tr>
+                <td colspan="8" class="text-center" style="padding: 28px; color: var(--text-muted);">
+                  Consultando facturas recientes...
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

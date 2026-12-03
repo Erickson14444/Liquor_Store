@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * Controlador Frontend • Proceso de Facturación (POS) + Split Universal + Caja
+ * Controlador Frontend • Proceso de Facturación (POS) — Optimizado sin Reload
  * Ubicación: Ventas y Facturacion/Facturacion/facturacion.js
  * House & Ice • Sistema Administrativo (ERP Licorero)
  * ============================================================================
@@ -14,6 +14,7 @@ let pagosSplit = [];
 let creditoB04Verificado = null;
 let timerCatPos = null;
 let timerCliPos = null;
+let timerRecalculoPos = null;
 let resultadosClientesPos = [];
 let abortCtrlCarrito = null;
 let descManBaseActual = 0;
@@ -120,6 +121,13 @@ function escaparHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+function escaparJs(str) {
+  return String(str ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '\\"');
+}
+
 function abrirModal(id) {
   const m = document.getElementById(id);
   if (m) m.classList.add('open', 'active');
@@ -128,6 +136,14 @@ function abrirModal(id) {
 function cerrarModal(id) {
   const m = document.getElementById(id);
   if (m) m.classList.remove('open', 'active');
+}
+
+function hayDescuentoManualActivo() {
+  if (!ultimoCalculo) return false;
+  if (ultimoCalculo.descuento_manual_factura) return true;
+  if (Number(ultimoCalculo.monto_desc_manual_total || 0) > 0) return true;
+  return Array.isArray(ultimoCalculo.lineas)
+    && ultimoCalculo.lineas.some((ln) => Number(ln.monto_descuento_manual || 0) > 0);
 }
 
 /* ==========================================================================
@@ -268,7 +284,7 @@ function alCambiarCliente() {
   }
 
   actualizarInfoNcf();
-  if (cuponCodigoActivo) recalcularCarritoServidor();
+  if (cuponCodigoActivo && carritoRaw.length > 0) recalcularCarritoServidor();
 }
 
 function actualizarInfoNcf() {
@@ -283,6 +299,33 @@ function actualizarInfoNcf() {
   }
   const info = (window.POS_NCF_INFO || {})[tipo];
   badge.textContent = (info && info.ncf_proximo) ? ('NCF: ' + info.ncf_proximo) : ('SIN SECUENCIA ' + tipo);
+}
+
+function aplicarNcfActualizadoEnUi(ncfActualizado) {
+  if (!ncfActualizado || !ncfActualizado.tipo) return;
+  const tipo = String(ncfActualizado.tipo).toUpperCase();
+  window.POS_NCF_INFO = window.POS_NCF_INFO || {};
+
+  if (ncfActualizado.ncf_proximo) {
+    window.POS_NCF_INFO[tipo] = {
+      ...(window.POS_NCF_INFO[tipo] || {}),
+      ncf_proximo: ncfActualizado.ncf_proximo,
+      restantes: Number(ncfActualizado.restantes || 0)
+    };
+  } else {
+    window.POS_NCF_INFO[tipo] = null;
+  }
+
+  const optId = tipo === 'B01' ? 'optNcfB01' : (tipo === 'B02' ? 'optNcfB02' : '');
+  const optEl = optId ? document.getElementById(optId) : null;
+  if (optEl) {
+    const baseTxt = tipo === 'B01' ? 'B01 • Crédito Fiscal' : 'B02 • Consumo Final';
+    optEl.textContent = ncfActualizado.ncf_proximo
+      ? `${baseTxt} (${ncfActualizado.ncf_proximo})`
+      : `${baseTxt} [Sin bloque]`;
+  }
+
+  actualizarInfoNcf();
 }
 
 function alCambiarCondicionVenta() {
@@ -388,7 +431,7 @@ async function buscarEnCatalogoPos() {
 
       let btns = tienePresentacionBase ? '' : `
         <button type="button" class="btn-sm btn-outline"
-          onclick="agregarDesdeCatalogoPos(${item.producto_maestro_id}, null, '${escaparHtml(item.producto_nombre)}')"
+          onclick="agregarDesdeCatalogoPos(${item.producto_maestro_id}, null, '${escaparJs(item.producto_nombre)}')"
           style="margin: 2px; font-size: 0.78rem; padding: 4px 8px;">
           Unidad Base (x1) • <strong>RD$ ${Number(item.precio_base_unidad || 0).toFixed(2)}</strong>
         </button>
@@ -397,7 +440,7 @@ async function buscarEnCatalogoPos() {
       presentaciones.forEach((pr) => {
         btns += `
           <button type="button" class="btn-sm btn-outline"
-            onclick="agregarDesdeCatalogoPos(${item.producto_maestro_id}, ${pr.codigo_barra_id}, '${escaparHtml(pr.descripcion_presentacion)}')"
+            onclick="agregarDesdeCatalogoPos(${item.producto_maestro_id}, ${pr.codigo_barra_id}, '${escaparJs(pr.descripcion_presentacion)}')"
             style="margin: 2px; font-size: 0.78rem; padding: 4px 8px; background: #fff8ee; border-color: #d4a359; color: #5a3818;">
             <strong>${escaparHtml(pr.descripcion_presentacion)}</strong> (x${pr.factor_conversion}) • RD$ ${Number(pr.precio_venta || 0).toFixed(2)}
           </button>
@@ -432,8 +475,15 @@ function agregarDesdeCatalogoPos(pmId, cbId, etiqueta) {
 }
 
 /* ==========================================================================
-   GESTIÓN DEL CARRITO + RECÁLCULO EN SERVIDOR (PROMOS, DESC. MANUAL, IMPUESTOS)
+   GESTIÓN DEL CARRITO + RECÁLCULO OPTIMIZADO (DEBOUNCE + ABORTCONTROLLER)
    ========================================================================== */
+function programarRecalculoCarritoServidor(ms = 130) {
+  clearTimeout(timerRecalculoPos);
+  timerRecalculoPos = setTimeout(() => {
+    recalcularCarritoServidor();
+  }, ms);
+}
+
 function agregarItemCrudoAlCarrito(pmId, cbId, cantidad = 1) {
   const existente = carritoRaw.find(
     (it) => Number(it.producto_maestro_id) === Number(pmId) && Number(it.codigo_barra_id || 0) === Number(cbId || 0)
@@ -460,7 +510,17 @@ function cambiarCantidadProducto(pmId, delta) {
     return;
   }
   carritoRaw[idx].cantidad = nuevaCant;
-  recalcularCarritoServidor();
+
+  // Actualización visual inmediata del input mientras se agrupa la consulta con debounce
+  const inpFila = document.querySelector(`tr[data-pm-id="${Number(pmId)}"] .pos-qty-input`);
+  if (inpFila) {
+    const totalPres = carritoRaw
+      .filter((it) => Number(it.producto_maestro_id) === Number(pmId))
+      .reduce((acc, it) => acc + Number(it.cantidad || 0), 0);
+    inpFila.value = String(totalPres);
+  }
+
+  programarRecalculoCarritoServidor(130);
 }
 
 function fijarCantidadProducto(pmId, valor) {
@@ -480,17 +540,33 @@ function fijarCantidadProducto(pmId, valor) {
   recalcularCarritoServidor();
 }
 
-async function quitarProductoDelCarrito(pmId) {
+function quitarProductoDelCarrito(pmId) {
   const lineaAct = (ultimoCalculo?.lineas || []).find((l) => Number(l.producto_maestro_id) === Number(pmId));
+  const teniaDescManual = Boolean(lineaAct && Number(lineaAct.monto_descuento_manual || 0) > 0);
+  const teniaAlgunDesc = hayDescuentoManualActivo();
+
   carritoRaw = carritoRaw.filter((it) => Number(it.producto_maestro_id) !== Number(pmId));
 
   if (carritoRaw.length === 0) {
-    await limpiarDescuentosManualesEnServidor('TODOS', 0);
-  } else if (lineaAct && Number(lineaAct.monto_descuento_manual || 0) > 0) {
-    await limpiarDescuentosManualesEnServidor('PRODUCTO', Number(pmId));
+    clearTimeout(timerRecalculoPos);
+    if (abortCtrlCarrito) {
+      abortCtrlCarrito.abort();
+      abortCtrlCarrito = null;
+    }
+    ultimoCalculo = null;
+    renderizarCarritoDesdeCalculo(null);
+    if (teniaAlgunDesc) {
+      limpiarDescuentosManualesEnServidor('TODOS', 0);
+    }
+    return;
   }
 
-  recalcularCarritoServidor();
+  if (teniaDescManual) {
+    limpiarDescuentosManualesEnServidor('PRODUCTO', Number(pmId))
+      .finally(() => recalcularCarritoServidor());
+  } else {
+    recalcularCarritoServidor();
+  }
 }
 
 async function limpiarCarritoConConfirmacion() {
@@ -509,16 +585,32 @@ async function limpiarCarritoConConfirmacion() {
 
   if (!confirmar) return;
 
+  const teniaDesc = hayDescuentoManualActivo();
+
+  // Vaciado optimista instantáneo en pantalla (sin bloquear esperando red)
+  clearTimeout(timerRecalculoPos);
+  if (abortCtrlCarrito) {
+    abortCtrlCarrito.abort();
+    abortCtrlCarrito = null;
+  }
   carritoRaw = [];
+  ultimoCalculo = null;
   cuponCodigoActivo = '';
-  document.getElementById('inputCodigoCupon').value = '';
-  document.getElementById('btnQuitarCupon').style.display = 'none';
+  const inpCup = document.getElementById('inputCodigoCupon');
+  if (inpCup) inpCup.value = '';
+  const btnQ = document.getElementById('btnQuitarCupon');
+  if (btnQ) btnQ.style.display = 'none';
   desvincularCotizacion();
-  await limpiarDescuentosManualesEnServidor('TODOS', 0);
-  recalcularCarritoServidor();
+  renderizarCarritoDesdeCalculo(null);
+
+  if (teniaDesc) {
+    limpiarDescuentosManualesEnServidor('TODOS', 0);
+  }
 }
 
 async function recalcularCarritoServidor() {
+  clearTimeout(timerRecalculoPos);
+
   if (carritoRaw.length === 0) {
     if (abortCtrlCarrito) {
       abortCtrlCarrito.abort();
@@ -570,6 +662,101 @@ async function recalcularCarritoServidor() {
   } catch (err) {
     if (err?.name === 'AbortError') return;
     mostrarToast('Error de red al calcular totales del carrito.', 'error');
+  }
+}
+
+/* ==========================================================================
+   RESET INSTANTÁNEO POST-FACTURA (REEMPLAZA window.location.reload())
+   ========================================================================== */
+function limpiarCamposModalCobro() {
+  const idsVaciar = [
+    'sfCodigoCredito', 'tjUlt4', 'tjAutorizacion', 'tjLote',
+    'trBancoOrigen', 'trReferencia', 'trTitular',
+    'chNumero', 'chBanco', 'chTitular'
+  ];
+  idsVaciar.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const sfInfo = document.getElementById('sfInfoResultado');
+  if (sfInfo) sfInfo.innerHTML = '';
+  const trCuenta = document.getElementById('trCuentaId');
+  if (trCuenta) trCuenta.value = '';
+  const chCuenta = document.getElementById('chCuentaId');
+  if (chCuenta) chCuenta.value = '';
+}
+
+function resetearPosPostFactura(data = {}) {
+  clearTimeout(timerRecalculoPos);
+  if (abortCtrlCarrito) {
+    abortCtrlCarrito.abort();
+    abortCtrlCarrito = null;
+  }
+
+  // 1. Limpiar estado en memoria
+  carritoRaw = [];
+  ultimoCalculo = null;
+  cuponCodigoActivo = '';
+  cotizacionOrigenId = null;
+  pagosSplit = [];
+  creditoB04Verificado = null;
+
+  // 2. Actualizar próximo NCF sin recargar la página
+  if (data.ncf_actualizado) {
+    aplicarNcfActualizadoEnUi(data.ncf_actualizado);
+  }
+
+  // 3. Actualizar contadores de badges en el header
+  const cntFacEl = document.getElementById('countFacturasEmitidasPos');
+  if (cntFacEl) {
+    const actual = parseInt(cntFacEl.textContent || '0', 10) || 0;
+    cntFacEl.textContent = String(Math.min(40, actual + 1));
+  }
+  if (data.cotizacion_convertida) {
+    const cntCotEl = document.getElementById('countCotizacionesPendPos');
+    if (cntCotEl) {
+      const actual = Math.max(0, (parseInt(cntCotEl.textContent || '0', 10) || 0) - 1);
+      cntCotEl.textContent = String(actual);
+      cntCotEl.style.display = actual > 0 ? '' : 'none';
+    }
+  }
+
+  // 4. Restablecer cabecera (Cliente, NCF, Condición, Cupón, Delivery, Cotización)
+  const inpCup = document.getElementById('inputCodigoCupon');
+  if (inpCup) inpCup.value = '';
+  const btnQuitarCup = document.getElementById('btnQuitarCupon');
+  if (btnQuitarCup) btnQuitarCup.style.display = 'none';
+
+  desvincularCotizacion();
+
+  pedidoDeliveryConfig = {
+    activo: false,
+    zona_id: '',
+    zona_nombre: '',
+    zona_tarifa: 0,
+    repartidor_id: '',
+    repartidor_nombre: '',
+    direccion_destino: ''
+  };
+  actualizarVistaResumenDelivery();
+
+  const selCond = document.getElementById('selectCondicionVenta');
+  if (selCond) selCond.value = 'CONTADO';
+  alCambiarCondicionVenta();
+
+  const selNcf = document.getElementById('selectTipoNcf');
+  if (selNcf) selNcf.value = 'B02';
+
+  seleccionarClientePos({ ...CLIENTE_CONSUMIDOR_FINAL });
+  actualizarInfoNcf();
+  limpiarCamposModalCobro();
+
+  // 5. Renderizar carrito vacío al instante y devolver foco al escáner
+  renderizarCarritoDesdeCalculo(null);
+  const scanner = document.getElementById('inputScannerPos');
+  if (scanner) {
+    scanner.value = '';
+    scanner.focus();
   }
 }
 
@@ -897,6 +1084,10 @@ function renderizarCarritoDesdeCalculo(calc) {
     if (banDescFac) banDescFac.style.display = 'none';
     if (banCb) banCb.style.display = 'none';
     if (banStock) banStock.style.display = 'none';
+    const lblCup = document.getElementById('estadoCuponTexto');
+    if (lblCup) {
+      lblCup.innerHTML = 'Si el cliente presenta una <strong>Nota de Crédito B04</strong>, se aplica como medio de pago en el modal de Cobro.';
+    }
     renderizarSugerenciasPromos([]);
     renderizarTotales(null);
     return;
@@ -969,7 +1160,7 @@ function renderizarCarritoDesdeCalculo(calc) {
          </div>`;
 
     return `
-      <tr class="pos-cart-row" style="${sinStock ? 'background:#fff5f5;' : ''}">
+      <tr class="pos-cart-row" data-pm-id="${ln.producto_maestro_id}" style="${sinStock ? 'background:#fff5f5;' : ''}">
         <td><span class="pos-sku-code">${escaparHtml(ln.sku)}</span></td>
         <td>
           <div style="font-weight: 700; color: #211813;">${escaparHtml(ln.producto_nombre)}</div>
@@ -1227,7 +1418,7 @@ async function cargarRepartidoresZonaTripleFiltro(preseleccionadoId = '') {
              data-rep-id="${escaparHtml(r.repartidor_id)}"
              data-rep-nombre="${escaparHtml(r.codigo_empleado + ' • ' + r.nombre_completo)}"
              style="${!ok ? 'opacity:0.55; cursor:not-allowed; background:#fafafa;' : ''}"
-             onclick="${ok ? `seleccionarTarjetaRepartidor('${escaparHtml(r.repartidor_id)}')` : ''}">
+             onclick="${ok ? `seleccionarTarjetaRepartidor('${escaparJs(r.repartidor_id)}')` : ''}">
           <div class="pos-rep-check">${sel ? '✓' : (ok ? '' : '✕')}</div>
           <div class="pos-rep-body">
             <div class="pos-rep-top-line">
@@ -1660,44 +1851,155 @@ async function confirmarYGuardarFactura() {
 
     if (!data.ok) {
       mostrarToast(data.mensaje || 'Error al emitir la factura.', 'error');
-      btn.disabled = false;
-      btn.textContent = txtOrig;
       return;
     }
 
+    // 1. Cerrar modal y vaciar POS de inmediato (0 ms, sin reload)
     cerrarModal('modalCobroSplit');
+    const montoCuponFmt = data.cupon_emitido ? formatearMoneda(data.cupon_emitido.monto_credito) : '';
+    resetearPosPostFactura(data);
     mostrarToast(data.mensaje || 'Factura emitida con éxito.');
+
     if (data.cupon_emitido) {
       if (typeof mostrarToastSistema === 'function') {
-        mostrarToastSistema(`🎁 CUPÓN CASHBACK GENERADO\nCódigo: ${data.cupon_emitido.codigo_cupon} | Valor: ${formatearMoneda(data.cupon_emitido.monto_credito)} | Vence: ${data.cupon_emitido.fecha_vencimiento}`, 5500);
+        mostrarToastSistema(`🎁 CUPÓN CASHBACK GENERADO\nCódigo: ${data.cupon_emitido.codigo_cupon} | Valor: ${montoCuponFmt} | Vence: ${data.cupon_emitido.fecha_vencimiento}`, 5500);
       } else if (typeof alertaSistema === 'function') {
-        await alertaSistema(
-          `Código: ${data.cupon_emitido.codigo_cupon}\nValor: ${formatearMoneda(data.cupon_emitido.monto_credito)}\nVence: ${data.cupon_emitido.fecha_vencimiento}`,
+        alertaSistema(
+          `Código: ${data.cupon_emitido.codigo_cupon}\nValor: ${montoCuponFmt}\nVence: ${data.cupon_emitido.fecha_vencimiento}`,
           { tipo: 'exito', titulo: '🎁 Cupón Cashback Generado' }
         );
       }
     }
 
+    // 2. Lanzar impresión del ticket en paralelo sin bloquear el nuevo carrito
     if (data.factura_id && typeof imprimirPdfDirecto === 'function') {
       const urlTicket = `ticket/ver_ticket_factura.php?id=${encodeURIComponent(data.factura_id)}`;
-      imprimirPdfDirecto(urlTicket, () => {
-        setTimeout(() => window.location.reload(), 400);
-      });
-    } else {
-      setTimeout(() => window.location.reload(), data.cupon_emitido ? 2400 : 900);
+      imprimirPdfDirecto(urlTicket);
     }
   } catch (err) {
     mostrarToast('Error de red al emitir la factura.', 'error');
+  } finally {
     btn.disabled = false;
     btn.textContent = txtOrig;
   }
 }
 
 /* ==========================================================================
-   COTIZACIONES Y CLIENTE RÁPIDO
+   COTIZACIONES (LAZY LOAD) Y CLIENTE RÁPIDO
    ========================================================================== */
-function abrirModalCotizaciones() { abrirModal('modalImportarCotizacion'); }
-function abrirModalHistorial() { abrirModal('modalHistorialFacturas'); }
+function abrirModalCotizaciones() {
+  abrirModal('modalImportarCotizacion');
+  cargarCotizacionesPendientesPos();
+}
+
+async function cargarCotizacionesPendientesPos() {
+  const tbody = document.getElementById('tbodyCotizacionesPendPos');
+  const badge = document.getElementById('countCotizacionesPendPos');
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 24px; color: var(--text-muted);">Consultando cotizaciones vigentes...</td></tr>';
+
+  try {
+    const res = await fetch('procesar_facturacion.php?accion=listar_cotizaciones', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const data = await res.json();
+    const lista = Array.isArray(data.cotizaciones) ? data.cotizaciones : [];
+
+    if (badge) {
+      badge.textContent = String(lista.length);
+      badge.style.display = lista.length > 0 ? '' : 'none';
+    }
+
+    if (!data.ok || lista.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 28px; color: var(--text-muted);">No hay cotizaciones vigentes pendientes.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map((cot) => `
+      <tr>
+        <td><strong style="font-family: monospace; color: var(--accent-gold);">${escaparHtml(cot.numero_cotizacion)}</strong></td>
+        <td>
+          <div style="font-weight: 600;">${escaparHtml(cot.cliente_nombre)}</div>
+          <div style="font-size: 0.74rem; color: #8a7b70;">${escaparHtml(cot.cliente_doc || '')}</div>
+        </td>
+        <td style="font-size: 0.78rem;">
+          <div>Emitida: ${escaparHtml(cot.fecha_emision_fmt)}</div>
+          <div>Vence: ${escaparHtml(cot.fecha_vencimiento_fmt)}</div>
+        </td>
+        <td class="text-right" style="font-family: monospace; font-weight: 700;">
+          RD$ ${Number(cot.monto_total || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        </td>
+        <td class="text-right">
+          <button type="button" class="btn-sm btn-gold" onclick="cargarCotizacionEnCarrito(${Number(cot.id)})">Cargar</button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding: 24px; color: #c62828;">Error de red al consultar cotizaciones.</td></tr>';
+  }
+}
+
+function abrirModalHistorial() {
+  abrirModal('modalHistorialFacturas');
+  cargarHistorialFacturasPos();
+}
+
+async function cargarHistorialFacturasPos() {
+  const tbody = document.getElementById('tbodyHistorialFacturasPos');
+  const cntEl = document.getElementById('countFacturasEmitidasPos');
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 24px; color: var(--text-muted);">Consultando facturas recientes...</td></tr>';
+
+  try {
+    const res = await fetch('procesar_facturacion.php?accion=listar_historial', {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const data = await res.json();
+    const lista = Array.isArray(data.facturas) ? data.facturas : [];
+
+    if (cntEl) cntEl.textContent = String(lista.length);
+
+    if (!data.ok || lista.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 28px; color: var(--text-muted);">Aún no se han emitido facturas.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map((f) => {
+      const estF = String(f.estado || '').toUpperCase();
+      const puedeAnular = (estF !== 'ANULADA' && estF !== 'EN_TRANSITO');
+      return `
+        <tr>
+          <td><strong style="font-family: monospace; color: var(--accent-gold);">${escaparHtml(f.numero_factura)}</strong></td>
+          <td><span class="badge-count" style="font-size: 0.74rem;">${escaparHtml(f.ncf)}</span></td>
+          <td>
+            <div style="font-weight: 600;">${escaparHtml(f.cliente_nombre)}</div>
+            ${f.cliente_doc ? `<div style="font-size: 0.72rem; color: #8a7b70;">${escaparHtml(f.cliente_doc)}</div>` : ''}
+          </td>
+          <td style="font-size: 0.78rem;">
+            <strong>${escaparHtml(f.condicion_pago)}</strong>
+            <div style="color: #8a7b70;">${escaparHtml(f.origen_venta)}</div>
+          </td>
+          <td style="font-size: 0.77rem; font-family: monospace;">${escaparHtml(f.fecha_fmt)}</td>
+          <td class="text-right" style="font-family: monospace; font-weight: 700;">
+            RD$ ${Number(f.monto_total || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </td>
+          <td class="text-center">
+            <span class="status-badge ${estF === 'ANULADA' ? 'inactive' : 'active'}">${escaparHtml(estF)}</span>
+          </td>
+          <td class="text-right" style="white-space: nowrap;">
+            <button type="button" class="btn-sm btn-outline" onclick="verDetalleFactura(${Number(f.id)})">Ver</button>
+            ${puedeAnular ? `<button type="button" class="btn-sm btn-danger" onclick="abrirModalAnularFactura(${Number(f.id)}, '${escaparJs(f.numero_factura)}')">Anular</button>` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center" style="padding: 24px; color: #c62828;">Error de red al consultar el historial.</td></tr>';
+  }
+}
+
 function abrirModalNuevoCliente() {
   document.getElementById('formClienteRapido')?.reset();
   const fb = document.getElementById('cliPosPersonaFeedback');
@@ -2033,15 +2335,14 @@ async function confirmarAnulacionFactura(e) {
     const data = await res.json();
     if (!data.ok) {
       mostrarToast(data.mensaje || 'No se pudo anular la factura.', 'error');
-      btn.disabled = false;
-      btn.textContent = 'Confirmar Anulación';
       return;
     }
     cerrarModal('modalAnularFactura');
     mostrarToast(data.mensaje || 'Factura anulada.');
-    setTimeout(() => window.location.reload(), 900);
+    cargarHistorialFacturasPos();
   } catch (err) {
     mostrarToast('Error de red al anular la factura.', 'error');
+  } finally {
     btn.disabled = false;
     btn.textContent = 'Confirmar Anulación';
   }

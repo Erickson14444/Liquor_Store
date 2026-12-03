@@ -1,22 +1,15 @@
 <?php
 /**
  * ============================================================================
- * Módulo 4: Ventas • Proceso 3: Facturación (POS) — Controlador Backend Completo
+ * Módulo 4: Ventas • Proceso 3: Facturación (POS) — Controlador Backend Optimizado
  * Ubicación: Ventas y Facturacion/Facturacion/procesar_facturacion.php
  * House & Ice • Sistema Administrativo (ERP Licorero)
- * Cobertura:
- *   - Fase 1: Almacén POS, Escáner, Catálogo filtrado, Impuestos Dinámicos (cascada/paralelo)
- *   - Fase 2: Motor de Promociones en servidor (CROSS_SELLING, VOLUMEN, HAPPY_HOUR 1NF, FECHAS)
- *             + Notificaciones inteligentes de promociones elegibles/próximas
- *             + Descuentos Manuales autorizados con PIN de Supervisor (por Producto o Factura, % o RD$)
- *             + Canje de Cupones (cupones_descuento) con prorrateo fiscal
- *   - Fase 3: Validación B01 + Asignación concurrente de NCF (FOR UPDATE) + Multimoneda
- *   - Fase 4: Split Universal de Pagos (EFECTIVO consolidado, TARJETA, TRANSFERENCIA, CHEQUE,
- *             SALDO_FAVOR B04) con subtipos 1:1 en tesoreria.* y movimientos_bancarios
- *   - Fase 5: Bloqueo estricto de sesión (Control de Caja), Descarga FEFO sincronizada
- *             (inventario_stock + lotes + Kardex SALIDA_VENTA), Emisión automática CUPON_TICKET,
- *             CxC con límite de crédito, Delivery con Triple Filtro + Tarifa, Anulación con PIN
- *             y Auditoría Forense JSONB
+ * Optimizaciones:
+ *   - Liberación temprana de bloqueo de sesión (session_write_close)
+ *   - Consultas por lote (batch IN) en evaluarCarritoServidor() sin N+1
+ *   - Eliminación de lecturas a information_schema en cada venta
+ *   - Retorno de próximo NCF actualizado para limpiar POS sin recargar página
+ *   - Endpoints lazy-load para Historial de Facturas y Cotizaciones Pendientes
  * ============================================================================
  */
 
@@ -95,13 +88,22 @@ function limpiarDescuentosManualesSesion(): void
     unset($_SESSION['pos_descuentos_manuales']);
 }
 
+// Leer descuentos manuales antes de soltar el bloqueo del archivo de sesión
+$descuentosManualesSesion = obtenerDescuentosManualesSesion($vendedorId);
+$tieneDescEnSesion = !empty($descuentosManualesSesion['factura']) || !empty($descuentosManualesSesion['productos']);
+
+// Liberar bloqueo de sesión inmediatamente si esta petición no escribirá en $_SESSION
+$requiereEscribirSesion = in_array($accion, ['autorizar_descuento_manual', 'quitar_descuento_manual'], true)
+    || ($accion === 'guardar_factura' && $tieneDescEnSesion);
+
+if (!$requiereEscribirSesion && session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+
 // ============================================================================
 // FUNCIONES INTERNAS DEL MOTOR DE FACTURACIÓN (IMPUESTOS, PROMOS, DELIVERY)
 // ============================================================================
 
-/**
- * Obtiene la moneda seleccionada (o la moneda base DOP por defecto).
- */
 function obtenerMonedaFactura(PDO $pdo, int $monedaId): array
 {
     if ($monedaId > 0) {
@@ -137,49 +139,67 @@ function obtenerMonedaFactura(PDO $pdo, int $monedaId): array
 }
 
 /**
- * Obtiene los impuestos dinámicos asignados a un producto maestro, ordenados
- * por orden_calculo (para soportar cálculo paralelo y en cascada: ISC -> ITBIS).
+ * Precarga en una sola consulta los impuestos dinámicos de todos los productos del carrito.
  */
-function obtenerImpuestosProducto(PDO $pdo, int $productoId): array
+function obtenerImpuestosProductosBatch(PDO $pdo, array $productoIds): array
 {
-    static $cacheImp = [];
-    static $fallbackItbis = null;
-
-    if (isset($cacheImp[$productoId])) {
-        return $cacheImp[$productoId];
+    if (empty($productoIds)) {
+        return [];
     }
+
+    $ids = array_values(array_unique(array_map('intval', $productoIds)));
+    $ph = implode(',', array_fill(0, count($ids), '?'));
 
     $stmt = $pdo->prepare("
-        SELECT i.id, i.siglas, i.nombre, i.tipo_calculo, i.tasa_o_monto, i.orden_calculo
+        SELECT pi.producto_maestro_id,
+               i.id, i.siglas, i.nombre, i.tipo_calculo, i.tasa_o_monto, i.orden_calculo
         FROM inventario.producto_impuestos pi
         JOIN tesoreria.impuestos i ON i.id = pi.impuesto_id
-        WHERE pi.producto_maestro_id = ?
+        WHERE pi.producto_maestro_id IN ({$ph})
           AND i.activo = TRUE
-        ORDER BY i.orden_calculo ASC, i.id ASC
+        ORDER BY pi.producto_maestro_id ASC, i.orden_calculo ASC, i.id ASC
     ");
-    $stmt->execute([$productoId]);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $stmt->execute($ids);
 
-    if (empty($rows)) {
-        if ($fallbackItbis === null) {
-            $fallbackItbis = $pdo->query("
-                SELECT id, siglas, nombre, tipo_calculo, tasa_o_monto, orden_calculo
-                FROM tesoreria.impuestos
-                WHERE activo = TRUE AND UPPER(siglas) LIKE 'ITBIS%'
-                ORDER BY id ASC
-                LIMIT 1
-            ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        }
-        $rows = $fallbackItbis;
+    $mapa = [];
+    foreach ($ids as $id) {
+        $mapa[$id] = [];
+    }
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+        $pmId = intval($row['producto_maestro_id']);
+        unset($row['producto_maestro_id']);
+        $mapa[$pmId][] = $row;
     }
 
-    $cacheImp[$productoId] = $rows;
-    return $rows;
+    $faltaAlguno = false;
+    foreach ($mapa as $lista) {
+        if (empty($lista)) {
+            $faltaAlguno = true;
+            break;
+        }
+    }
+
+    if ($faltaAlguno) {
+        $fallbackItbis = $pdo->query("
+            SELECT id, siglas, nombre, tipo_calculo, tasa_o_monto, orden_calculo
+            FROM tesoreria.impuestos
+            WHERE activo = TRUE AND UPPER(siglas) LIKE 'ITBIS%'
+            ORDER BY id ASC
+            LIMIT 1
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        foreach ($mapa as $pmId => $lista) {
+            if (empty($lista)) {
+                $mapa[$pmId] = $fallbackItbis;
+            }
+        }
+    }
+
+    return $mapa;
 }
 
 /**
- * Calcula los impuestos en paralelo (mismo orden_calculo) y cascada (distinto orden_calculo)
- * sobre una base neta de línea (después de promociones, descuentos manuales y cupón prorrateado).
+ * Calcula los impuestos en paralelo (mismo orden_calculo) y cascada (distinto orden_calculo).
  */
 function calcularImpuestosLinea(array $impuestosCfg, float $baseNeta, int $cantidadUnidades): array
 {
@@ -221,7 +241,6 @@ function calcularImpuestosLinea(array $impuestosCfg, float $baseNeta, int $canti
             $sumaNivel += $monto;
             $totalImpLinea += $monto;
         }
-        // Cascada: los niveles superiores se calculan sobre base + impuestos de niveles previos
         $baseAcumulada = round($baseAcumulada + $sumaNivel, 2);
     }
 
@@ -232,16 +251,7 @@ function calcularImpuestosLinea(array $impuestosCfg, float $baseNeta, int $canti
 }
 
 /**
- * Evalúa el carrito completo en el servidor:
- *  - Verifica productos, presentaciones, factores, precios, costos y stock disponible en el almacén
- *  - Consolida por producto_maestro_id (respetando PK compuesta de factura_detalle)
- *  - Aplica las 4 campañas activas de línea (HAPPY_HOUR 1NF, CROSS_SELLING, VOLUMEN, FECHAS)
- *  - Aplica descuentos manuales por producto autorizados con PIN de supervisor (% o RD$)
- *  - Valida y prorratea Cupón Promocional + Descuento Manual General a la Factura (antes de impuestos)
- *  - Calcula impuestos dinámicos (cascada/paralelo)
- *  - Suma tarifa de Delivery si corresponde
- *  - Verifica si la venta califica para generar un nuevo Cupón Cashback (CUPON_TICKET)
- *  - Opcionalmente construye sugerencias accionables de promociones aplicables o próximas
+ * Evalúa el carrito completo en el servidor usando consultas por lote (sin N+1).
  */
 function evaluarCarritoServidor(
     PDO $pdo,
@@ -277,7 +287,30 @@ function evaluarCarritoServidor(
         ];
     }
 
-    $stmtProd = $pdo->prepare("
+    // 0. Recolectar IDs únicos para precarga por lote (Batch Queries)
+    $pmIdsMap = [];
+    $cbIdsMap = [];
+    foreach ($partidasRaw as $raw) {
+        $pmId = intval($raw['producto_maestro_id'] ?? 0);
+        $cant = intval($raw['cantidad'] ?? 0);
+        $cbId = !empty($raw['codigo_barra_id']) ? intval($raw['codigo_barra_id']) : 0;
+        if ($pmId > 0 && $cant > 0) {
+            $pmIdsMap[$pmId] = $pmId;
+            if ($cbId > 0) {
+                $cbIdsMap[$cbId] = $cbId;
+            }
+        }
+    }
+
+    if (empty($pmIdsMap)) {
+        throw new Exception('No hay líneas válidas en el carrito.');
+    }
+
+    $pmIdsList = array_values($pmIdsMap);
+    $phPm = implode(',', array_fill(0, count($pmIdsList), '?'));
+
+    // Batch 1: Productos Maestros
+    $stmtProds = $pdo->prepare("
         SELECT pm.id, pm.sku, pm.categoria_id, pm.marca_id, pm.requiere_lote,
                pm.costo_promedio, pm.precio_base_unidad,
                COALESCE(
@@ -288,22 +321,46 @@ function evaluarCarritoServidor(
                COALESCE(cp.nombre, 'General') AS categoria_nombre
         FROM inventario.productos_maestro pm
         LEFT JOIN inventario.categoria_producto cp ON cp.id = pm.categoria_id
-        WHERE pm.id = ? AND pm.id > 0
-        LIMIT 1
+        WHERE pm.id IN ({$phPm}) AND pm.id > 0
     ");
+    $stmtProds->execute($pmIdsList);
+    $prodsById = [];
+    foreach ($stmtProds->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+        $prodsById[intval($row['id'])] = $row;
+    }
 
-    $stmtPres = $pdo->prepare("
-        SELECT id, codigo_barra, descripcion_presentacion, factor_multiplicador, precio_venta_presentacion
-        FROM inventario.producto_codigos_barra
-        WHERE id = ? AND producto_maestro_id = ?
-        LIMIT 1
-    ");
+    // Batch 2: Presentaciones / Códigos de barra solicitados
+    $presById = [];
+    if (!empty($cbIdsMap)) {
+        $cbIdsList = array_values($cbIdsMap);
+        $phCb = implode(',', array_fill(0, count($cbIdsList), '?'));
+        $stmtPres = $pdo->prepare("
+            SELECT id, producto_maestro_id, codigo_barra, descripcion_presentacion,
+                   factor_multiplicador, precio_venta_presentacion
+            FROM inventario.producto_codigos_barra
+            WHERE id IN ({$phCb})
+        ");
+        $stmtPres->execute($cbIdsList);
+        foreach ($stmtPres->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $presById[intval($row['id'])] = $row;
+        }
+    }
 
-    $stmtStockAlm = $pdo->prepare("
-        SELECT COALESCE(SUM(stock_fisico_unidades - stock_comprometido), 0)
-        FROM inventario.inventario_stock
-        WHERE almacen_id = ? AND producto_maestro_id = ?
-    ");
+    // Batch 3: Existencias disponibles en el almacén POS activo
+    $stockByProdId = [];
+    if ($almacenId > 0) {
+        $stmtStockBatch = $pdo->prepare("
+            SELECT producto_maestro_id,
+                   COALESCE(SUM(stock_fisico_unidades - stock_comprometido), 0) AS disponible
+            FROM inventario.inventario_stock
+            WHERE almacen_id = ? AND producto_maestro_id IN ({$phPm})
+            GROUP BY producto_maestro_id
+        ");
+        $stmtStockBatch->execute(array_merge([$almacenId], $pmIdsList));
+        foreach ($stmtStockBatch->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $stockByProdId[intval($row['producto_maestro_id'])] = intval($row['disponible']);
+        }
+    }
 
     // 1. Consolidar partidas por producto_maestro_id desde catálogo real en BD
     $consolidadas = [];
@@ -317,11 +374,10 @@ function evaluarCarritoServidor(
             continue;
         }
 
-        $stmtProd->execute([$pmId]);
-        $prod = $stmtProd->fetch(PDO::FETCH_ASSOC);
-        if (!$prod) {
+        if (!isset($prodsById[$pmId])) {
             throw new Exception("El producto #{$pmId} no existe en el catálogo maestro.");
         }
+        $prod = $prodsById[$pmId];
 
         $factor = 1;
         $precioPres = floatval($prod['precio_base_unidad']);
@@ -329,9 +385,8 @@ function evaluarCarritoServidor(
         $codigoBar = $prod['sku'];
 
         if ($cbId !== null && $cbId > 0) {
-            $stmtPres->execute([$cbId, $pmId]);
-            $pres = $stmtPres->fetch(PDO::FETCH_ASSOC);
-            if ($pres) {
+            $pres = $presById[$cbId] ?? null;
+            if ($pres && intval($pres['producto_maestro_id']) === $pmId) {
                 $factor = max(1, intval($pres['factor_multiplicador']));
                 $precioPres = floatval($pres['precio_venta_presentacion']);
                 $descPres = $pres['descripcion_presentacion'];
@@ -344,19 +399,12 @@ function evaluarCarritoServidor(
         $unidadesLinea = $cant * $factor;
         $brutoAporte = round($cant * $precioPres, 2);
 
-        // Detectar si requiere confirmación de mayoría de edad (categorías no exentas de licor)
         $catLow = mb_strtolower($prod['categoria_nombre'] . ' ' . $prod['nombre'], 'UTF-8');
         if (!preg_match('/(hielo|vaso|agua|refresco|soda|jugo|energizante|snack|mezclador)/u', $catLow)) {
             $contieneAlcohol = true;
         }
 
         if (!isset($consolidadas[$pmId])) {
-            $stockDisp = 0;
-            if ($almacenId > 0) {
-                $stmtStockAlm->execute([$almacenId, $pmId]);
-                $stockDisp = intval($stmtStockAlm->fetchColumn());
-            }
-
             $consolidadas[$pmId] = [
                 'producto_maestro_id' => $pmId,
                 'sku' => $prod['sku'],
@@ -374,7 +422,7 @@ function evaluarCarritoServidor(
                 'precio_unitario_his' => round($precioPres, 2),
                 'costo_unitario_hist' => round(floatval($prod['costo_promedio']), 2),
                 'monto_subtotal' => $brutoAporte,
-                'stock_disponible_almacen' => $stockDisp,
+                'stock_disponible_almacen' => $stockByProdId[$pmId] ?? 0,
                 'promocion_aplicada' => null,
                 'etiqueta_promo' => '',
                 'monto_descuento_promo' => 0.00,
@@ -393,7 +441,6 @@ function evaluarCarritoServidor(
                 'monto_total_linea' => $brutoAporte,
             ];
         } else {
-            // Si el mismo producto maestro entra con distinta presentación, consolidar en unidades base
             $c = &$consolidadas[$pmId];
             $c['cantidad_unidades'] += $unidadesLinea;
             $c['monto_subtotal'] = round($c['monto_subtotal'] + $brutoAporte, 2);
@@ -598,9 +645,14 @@ function evaluarCarritoServidor(
             WHERE pm.id = ? AND pm.id > 0
             LIMIT 1
         ");
+        $stmtStockUno = $pdo->prepare("
+            SELECT COALESCE(SUM(stock_fisico_unidades - stock_comprometido), 0)
+            FROM inventario.inventario_stock
+            WHERE almacen_id = ? AND producto_maestro_id = ?
+        ");
         $cacheBenInfo = [];
 
-        $obtenerInfoProductoSug = function (int $prodId) use ($stmtBenInfo, $stmtStockAlm, $almacenId, &$cacheBenInfo): ?array {
+        $obtenerInfoProductoSug = function (int $prodId) use ($stmtBenInfo, $stmtStockUno, $almacenId, $stockByProdId, &$cacheBenInfo): ?array {
             if (array_key_exists($prodId, $cacheBenInfo)) {
                 return $cacheBenInfo[$prodId];
             }
@@ -610,10 +662,13 @@ function evaluarCarritoServidor(
                 $cacheBenInfo[$prodId] = null;
                 return null;
             }
-            $stockDisp = 0;
-            if ($almacenId > 0) {
-                $stmtStockAlm->execute([$almacenId, $prodId]);
-                $stockDisp = intval($stmtStockAlm->fetchColumn());
+            if (array_key_exists($prodId, $stockByProdId)) {
+                $stockDisp = $stockByProdId[$prodId];
+            } elseif ($almacenId > 0) {
+                $stmtStockUno->execute([$almacenId, $prodId]);
+                $stockDisp = intval($stmtStockUno->fetchColumn());
+            } else {
+                $stockDisp = 0;
             }
             $row['stock_disponible'] = $stockDisp;
             $row['codigo_barra_unidad_id'] = !empty($row['codigo_barra_unidad_id']) ? intval($row['codigo_barra_unidad_id']) : null;
@@ -905,7 +960,6 @@ function evaluarCarritoServidor(
             throw new Exception("El cupón '{$cuponCodigo}' es exclusivo de otro cliente registrado.");
         }
 
-        // Un cupón promocional nunca puede exceder la base imponible restante (chk_factura_descuento)
         $descCuponAplicar = round(min(floatval($cupRow['monto_credito']), $baseTrasLineasTotal), 2);
         $cuponAplicado = [
             'id' => intval($cupRow['id']),
@@ -917,7 +971,7 @@ function evaluarCarritoServidor(
         ];
     }
 
-    // 3B. Descuento Manual General a la Factura (autorizado con PIN de Supervisor)
+    // 3B. Descuento Manual General a la Factura
     $descuentoManualFactura = null;
     $descManualFacturaAplicar = 0.00;
     $baseTrasCuponTotal = round(max(0.0, $baseTrasLineasTotal - $descCuponAplicar), 2);
@@ -944,7 +998,7 @@ function evaluarCarritoServidor(
         }
     }
 
-    // Prorratear descuentos de cabecera (cupón + descuento manual general) entre líneas con base > 0
+    // Prorrateo de descuentos de cabecera (cupón + descuento manual general)
     if (($descCuponAplicar > 0 || $descManualFacturaAplicar > 0) && $baseTrasLineasTotal > 0) {
         $clavesConBase = [];
         foreach ($consolidadas as $k => $ln) {
@@ -998,7 +1052,8 @@ function evaluarCarritoServidor(
         }
     }
 
-    // 4. Calcular Impuestos Dinámicos por línea (paralelo/cascada) y totales finales
+    // 4. Batch 4: Impuestos dinámicos por línea (paralelo/cascada) en una sola consulta
+    $impuestosPorProducto = obtenerImpuestosProductosBatch($pdo, array_keys($consolidadas));
     $impuestosTotal = 0.0;
     $resumenImpuestos = [];
     $alertasStock = [];
@@ -1008,7 +1063,7 @@ function evaluarCarritoServidor(
             0.0,
             $ln['monto_subtotal'] - $ln['monto_descuento_linea_total'] - $ln['cupon_prorrateado'] - $ln['desc_manual_fac_prorrateado']
         ), 2);
-        $impCfg = obtenerImpuestosProducto($pdo, $ln['producto_maestro_id']);
+        $impCfg = $impuestosPorProducto[$ln['producto_maestro_id']] ?? [];
         $resImp = calcularImpuestosLinea($impCfg, $baseNeta, $ln['cantidad_unidades']);
 
         $ln['monto_impuestos'] = $resImp['total_impuestos'];
@@ -1052,80 +1107,73 @@ function evaluarCarritoServidor(
 
     $montoTotal = round(max(0.0, ($subtotalBrutoTotal - $descuentoTotal) + $impuestosTotal + $tarifaDelivery), 2);
 
-    // 6. Preview de Cupón Cashback (CUPON_TICKET) si supera monto_minimo_factura
+    // 6. Preview de Cupón Cashback (CUPON_TICKET) + próximo umbral en una sola consulta ligera
     $cuponCashbackPrev = null;
-    $stmtCb = $pdo->prepare("
-        SELECT pc.id AS promocion_id, pc.nombre_promocion, pc.monto_minimo_factura,
+    $sugerenciasCashback = [];
+
+    $stmtCb = $pdo->query("
+        SELECT pc.id AS promocion_id, pc.nombre_promocion, COALESCE(pc.monto_minimo_factura, 0) AS monto_minimo_factura,
                pd.beneficio_monto_fijo, pd.beneficio_porcentaje
         FROM promociones.promociones_campanas pc
         JOIN promociones.promociones_detalles pd ON pd.promocion_id = pc.id
         WHERE pc.estado = 'ACTIVA'
           AND pc.tipo_promocion = 'CUPON_TICKET'
           AND CURRENT_DATE BETWEEN pc.fecha_inicio AND pc.fecha_fin
-          AND COALESCE(pc.monto_minimo_factura, 0) <= ?
-        ORDER BY pc.monto_minimo_factura DESC, pc.id DESC
-        LIMIT 1
+        ORDER BY COALESCE(pc.monto_minimo_factura, 0) ASC, pc.id DESC
     ");
-    $stmtCb->execute([$montoTotal]);
-    $cbRow = $stmtCb->fetch(PDO::FETCH_ASSOC);
-    if ($cbRow) {
-        $fijo = floatval($cbRow['beneficio_monto_fijo'] ?? 0);
-        $porc = floatval($cbRow['beneficio_porcentaje'] ?? 0);
+    $campanasCb = $stmtCb->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $cbGanada = null;
+    $cbProxima = null;
+    foreach ($campanasCb as $cbRow) {
+        $minFac = floatval($cbRow['monto_minimo_factura']);
+        if ($minFac <= $montoTotal) {
+            $cbGanada = $cbRow;
+        } elseif ($cbProxima === null) {
+            $cbProxima = $cbRow;
+        }
+    }
+
+    if ($cbGanada) {
+        $fijo = floatval($cbGanada['beneficio_monto_fijo'] ?? 0);
+        $porc = floatval($cbGanada['beneficio_porcentaje'] ?? 0);
         $valorPremio = $fijo > 0 ? round($fijo, 2) : ($porc > 0 ? round($montoTotal * ($porc / 100.0), 2) : 0.0);
         if ($valorPremio > 0) {
             $cuponCashbackPrev = [
-                'promocion_id' => intval($cbRow['promocion_id']),
-                'nombre_promocion' => $cbRow['nombre_promocion'],
-                'monto_minimo_factura' => floatval($cbRow['monto_minimo_factura']),
+                'promocion_id' => intval($cbGanada['promocion_id']),
+                'nombre_promocion' => $cbGanada['nombre_promocion'],
+                'monto_minimo_factura' => floatval($cbGanada['monto_minimo_factura']),
                 'monto_credito_ganado' => $valorPremio,
             ];
         }
     }
 
-    // 6B. Sugerencia de próximo umbral de Cupón Cashback (CUPON_TICKET)
-    $sugerenciasCashback = [];
-    if ($incluirSugerencias && $montoTotal > 0) {
-        $stmtCbProx = $pdo->prepare("
-            SELECT pc.id AS promocion_id, pc.nombre_promocion, pc.monto_minimo_factura,
-                   pd.beneficio_monto_fijo, pd.beneficio_porcentaje
-            FROM promociones.promociones_campanas pc
-            JOIN promociones.promociones_detalles pd ON pd.promocion_id = pc.id
-            WHERE pc.estado = 'ACTIVA'
-              AND pc.tipo_promocion = 'CUPON_TICKET'
-              AND CURRENT_DATE BETWEEN pc.fecha_inicio AND pc.fecha_fin
-              AND COALESCE(pc.monto_minimo_factura, 0) > ?
-            ORDER BY pc.monto_minimo_factura ASC, pc.id DESC
-            LIMIT 1
-        ");
-        $stmtCbProx->execute([$montoTotal]);
-        $cbProx = $stmtCbProx->fetch(PDO::FETCH_ASSOC);
-        if ($cbProx) {
-            $minProx = floatval($cbProx['monto_minimo_factura']);
-            $faltanteCb = round($minProx - $montoTotal, 2);
-            $fijoProx = floatval($cbProx['beneficio_monto_fijo'] ?? 0);
-            $porcProx = floatval($cbProx['beneficio_porcentaje'] ?? 0);
-            $valorProx = $fijoProx > 0 ? round($fijoProx, 2) : ($porcProx > 0 ? round($minProx * ($porcProx / 100.0), 2) : 0.0);
-            $premioActual = $cuponCashbackPrev ? floatval($cuponCashbackPrev['monto_credito_ganado']) : 0.0;
+    if ($incluirSugerencias && $montoTotal > 0 && $cbProxima) {
+        $minProx = floatval($cbProxima['monto_minimo_factura']);
+        $faltanteCb = round($minProx - $montoTotal, 2);
+        $fijoProx = floatval($cbProxima['beneficio_monto_fijo'] ?? 0);
+        $porcProx = floatval($cbProxima['beneficio_porcentaje'] ?? 0);
+        $valorProx = $fijoProx > 0 ? round($fijoProx, 2) : ($porcProx > 0 ? round($minProx * ($porcProx / 100.0), 2) : 0.0);
+        $premioActual = $cuponCashbackPrev ? floatval($cuponCashbackPrev['monto_credito_ganado']) : 0.0;
 
-            if ($faltanteCb > 0 && $valorProx > $premioActual) {
-                $verbo = $cuponCashbackPrev ? 'subir tu cupón cashback a' : 'generar un cupón cashback de';
-                $sugerenciasCashback[] = [
-                    'tipo' => 'CUPON_TICKET_PROXIMO',
-                    'clase_ui' => 'tipo-cashback',
-                    'icono' => '🎟️',
-                    'etiqueta' => 'CUPÓN PRÓXIMO',
-                    'promocion_id' => intval($cbProx['promocion_id']),
-                    'nombre_promocion' => $cbProx['nombre_promocion'],
-                    'mensaje' => 'Agrega RD$ ' . number_format($faltanteCb, 2) . " más para {$verbo} RD$ " . number_format($valorProx, 2) . " («{$cbProx['nombre_promocion']}»).",
-                    'accion_tipo' => null,
-                    'accion_texto' => '',
-                    'producto_maestro_id' => null,
-                    'codigo_barra_id' => null,
-                    'cantidad_sugerida' => 0,
-                    'tiene_stock' => true,
-                    'stock_disponible' => 0,
-                ];
-            }
+        if ($faltanteCb > 0 && $valorProx > $premioActual) {
+            $verbo = $cuponCashbackPrev ? 'subir tu cupón cashback a' : 'generar un cupón cashback de';
+            $sugerenciasCashback[] = [
+                'tipo' => 'CUPON_TICKET_PROXIMO',
+                'clase_ui' => 'tipo-cashback',
+                'icono' => '🎟️',
+                'etiqueta' => 'CUPÓN PRÓXIMO',
+                'promocion_id' => intval($cbProxima['promocion_id']),
+                'nombre_promocion' => $cbProxima['nombre_promocion'],
+                'mensaje' => 'Agrega RD$ ' . number_format($faltanteCb, 2) . " más para {$verbo} RD$ " . number_format($valorProx, 2) . " («{$cbProxima['nombre_promocion']}»).",
+                'accion_tipo' => null,
+                'accion_texto' => '',
+                'producto_maestro_id' => null,
+                'codigo_barra_id' => null,
+                'cantidad_sugerida' => 0,
+                'tiene_stock' => true,
+                'stock_disponible' => 0,
+            ];
         }
     }
 
@@ -1224,11 +1272,6 @@ function consultarRepartidoresTripleFiltro(PDO $pdo, int $zonaId): array
  */
 function buscarCreditoB04Vigente(PDO $pdo, string $codigoOCredito, int $monedaId, bool $forUpdate = false): array
 {
-    $colsDev = obtenerColumnasTabla($pdo, 'ventas', 'devoluciones');
-    if (!isset($colsDev['saldo_disponible']) || !isset($colsDev['estado_saldo'])) {
-        throw new Exception('La tabla ventas.devoluciones aún no tiene aplicada la migración de saldo a favor (saldo_disponible / fecha_vencimiento_saldo).');
-    }
-
     $codigo = strtoupper(trim($codigoOCredito));
     if ($codigo === '') {
         throw new Exception('Ingresa o escanea el código de crédito o NCF B04.');
@@ -1276,7 +1319,7 @@ function buscarCreditoB04Vigente(PDO $pdo, string $codigoOCredito, int $monedaId
 
 try {
     // =========================================================================
-    // 1. BUSCADOR RÁPIDO POR CÓDIGO DE BARRAS O SKU (CON STOCK EN ALMACÉN POS)
+    // 1. BUSCADOR RÁPIDO POR CÓDIGO DE BARRAS O SKU
     // =========================================================================
     if ($accion === 'buscar_barcode') {
         $codigo = trim((string) ($datos['codigo'] ?? ''));
@@ -1351,7 +1394,7 @@ try {
     }
 
     // =========================================================================
-    // 2. BUSCADOR FILTRADO DE CATÁLOGO Y PRESENTACIONES (STOCK REAL EN ALMACÉN)
+    // 2. BUSCADOR FILTRADO DE CATÁLOGO Y PRESENTACIONES
     // =========================================================================
     if ($accion === 'buscar_catalogo') {
         $almacenId = intval($datos['almacen_id'] ?? 0);
@@ -1448,7 +1491,7 @@ try {
     }
 
     // =========================================================================
-    // 2B. BUSCADOR EN VIVO DE CLIENTES (NOMBRE, CÉDULA, RNC, CÓDIGO, TELÉFONO)
+    // 2B. BUSCADOR EN VIVO DE CLIENTES
     // =========================================================================
     if ($accion === 'buscar_clientes') {
         $q = trim((string) ($datos['q'] ?? ''));
@@ -1498,7 +1541,54 @@ try {
     }
 
     // =========================================================================
-    // 3. EVALUACIÓN EN VIVO DEL CARRITO (PROMOS, DESCUENTOS MANUALES, CUPÓN, IMPUESTOS)
+    // 2C. LAZY LOAD: HISTORIAL DE FACTURAS Y COTIZACIONES PENDIENTES
+    // =========================================================================
+    if ($accion === 'listar_historial') {
+        $facturas = $pdo->query("
+            SELECT f.id,
+                   f.numero_factura,
+                   f.tipo_ncf,
+                   COALESCE(f.ncf, 'S/C') AS ncf,
+                   f.condicion_pago,
+                   f.origen_venta,
+                   f.monto_total,
+                   f.estado,
+                   TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_fmt,
+                   COALESCE(NULLIF(f.razon_social_cliente, ''), p.nombre_razon_social, 'Consumidor Final') AS cliente_nombre,
+                   COALESCE(NULLIF(f.rnc_cedula_cliente, ''), p.documento_identidad, '') AS cliente_doc
+            FROM ventas.facturas f
+            LEFT JOIN identidad.clientes c ON f.cliente_id = c.persona_id
+            LEFT JOIN identidad.personas p ON c.persona_id = p.persona_id
+            ORDER BY f.fecha_emision DESC, f.id DESC
+            LIMIT 40
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        responderPos(true, 'OK', ['facturas' => $facturas]);
+    }
+
+    if ($accion === 'listar_cotizaciones') {
+        $cotizaciones = $pdo->query("
+            SELECT cot.id,
+                   cot.numero_cotizacion,
+                   cot.cliente_id,
+                   p.nombre_razon_social AS cliente_nombre,
+                   p.documento_identidad AS cliente_doc,
+                   TO_CHAR(cot.fecha_emision, 'DD/MM/YYYY') AS fecha_emision_fmt,
+                   TO_CHAR(cot.fecha_vencimiento, 'DD/MM/YYYY') AS fecha_vencimiento_fmt,
+                   cot.monto_total
+            FROM ventas.cotizaciones cot
+            INNER JOIN identidad.clientes c ON cot.cliente_id = c.persona_id
+            INNER JOIN identidad.personas p ON c.persona_id = p.persona_id
+            WHERE cot.estado = 'PENDIENTE'
+              AND cot.fecha_vencimiento >= CURRENT_DATE
+            ORDER BY cot.fecha_emision DESC
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        responderPos(true, 'OK', ['cotizaciones' => $cotizaciones]);
+    }
+
+    // =========================================================================
+    // 3. EVALUACIÓN EN VIVO DEL CARRITO (BATCH SIN N+1)
     // =========================================================================
     if ($accion === 'evaluar_carrito') {
         $partidasRaw = $datos['partidas'] ?? [];
@@ -1509,8 +1599,6 @@ try {
         $clienteInput = trim((string) ($datos['cliente_id'] ?? ''));
         $clienteUuid = ($clienteInput !== '' && $clienteInput !== 'CONSUMIDOR_FINAL') ? $clienteInput : null;
 
-        $descuentosManuales = obtenerDescuentosManualesSesion($vendedorId);
-
         $res = evaluarCarritoServidor(
             $pdo,
             is_array($partidasRaw) ? $partidasRaw : [],
@@ -1520,7 +1608,7 @@ try {
             $zonaDeliveryId,
             $clienteUuid,
             true,
-            $descuentosManuales
+            $descuentosManualesSesion
         );
 
         responderPos(true, 'Cálculo actualizado.', ['calculo' => $res]);
@@ -1557,10 +1645,9 @@ try {
             throw new Exception('Ingresa una justificación clara del descuento (mínimo 4 caracteres).');
         }
 
-        // Validación estricta del PIN de supervisor contra seguridad.usuarios
         $supInfo = validarPinSupervisor($pdo, $supervisorIn, $pinIngresado);
 
-        $estadoDm = obtenerDescuentosManualesSesion($vendedorId);
+        $estadoDm = $descuentosManualesSesion;
         $entrada = [
             'alcance' => $alcance,
             'producto_maestro_id' => ($alcance === 'PRODUCTO') ? $productoId : null,
@@ -1579,6 +1666,7 @@ try {
             $estadoDm['productos'][$productoId] = $entrada;
         }
         guardarDescuentosManualesSesion($vendedorId, $estadoDm);
+        session_write_close();
 
         $etqVal = ($tipoDesc === 'PORCENTAJE')
             ? ($valor . '%')
@@ -1601,22 +1689,24 @@ try {
 
         if ($alcance === 'TODOS') {
             limpiarDescuentosManualesSesion();
+            session_write_close();
             responderPos(true, 'Descuentos manuales retirados.');
         }
 
-        $estadoDm = obtenerDescuentosManualesSesion($vendedorId);
+        $estadoDm = $descuentosManualesSesion;
         if ($alcance === 'FACTURA') {
             $estadoDm['factura'] = null;
         } elseif ($alcance === 'PRODUCTO' && $productoId > 0) {
             unset($estadoDm['productos'][$productoId]);
         }
         guardarDescuentosManualesSesion($vendedorId, $estadoDm);
+        session_write_close();
 
         responderPos(true, 'Descuento manual retirado.');
     }
 
     // =========================================================================
-    // 4. VALIDAR CUPÓN PROMOCIONAL O NOTA DE CRÉDITO B04 (SALDO A FAVOR 15 DÍAS)
+    // 4. VALIDAR CUPÓN PROMOCIONAL O NOTA DE CRÉDITO B04
     // =========================================================================
     if ($accion === 'validar_cupon') {
         $codigo = strtoupper(trim((string) ($datos['codigo_cupon'] ?? '')));
@@ -1673,7 +1763,7 @@ try {
     }
 
     // =========================================================================
-    // 6. OBTENER COTIZACIÓN PENDIENTE (VALIDA VIGENCIA Y STOCK EN ALMACÉN)
+    // 6. OBTENER COTIZACIÓN PENDIENTE
     // =========================================================================
     if ($accion === 'obtener_cotizacion') {
         $cotizacionId = intval($datos['cotizacion_id'] ?? 0);
@@ -1720,11 +1810,23 @@ try {
         $detalles = $stmtDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
         $alertas = [];
-        if ($almacenId > 0) {
-            $stS = $pdo->prepare("SELECT COALESCE(SUM(stock_fisico_unidades - stock_comprometido), 0) FROM inventario.inventario_stock WHERE almacen_id = ? AND producto_maestro_id = ?");
+        if ($almacenId > 0 && !empty($detalles)) {
+            $idsCot = array_values(array_unique(array_map(fn($d) => intval($d['producto_maestro_id']), $detalles)));
+            $phCot = implode(',', array_fill(0, count($idsCot), '?'));
+            $stS = $pdo->prepare("
+                SELECT producto_maestro_id, COALESCE(SUM(stock_fisico_unidades - stock_comprometido), 0) AS disp
+                FROM inventario.inventario_stock
+                WHERE almacen_id = ? AND producto_maestro_id IN ({$phCot})
+                GROUP BY producto_maestro_id
+            ");
+            $stS->execute(array_merge([$almacenId], $idsCot));
+            $stockCot = [];
+            foreach ($stS->fetchAll(PDO::FETCH_ASSOC) ?: [] as $sr) {
+                $stockCot[intval($sr['producto_maestro_id'])] = intval($sr['disp']);
+            }
+
             foreach ($detalles as $d) {
-                $stS->execute([$almacenId, intval($d['producto_maestro_id'])]);
-                $disp = intval($stS->fetchColumn());
+                $disp = $stockCot[intval($d['producto_maestro_id'])] ?? 0;
                 $req = intval($d['cantidad']) * max(1, intval($d['factor_conversion']));
                 if ($disp < $req) {
                     $alertas[] = "{$d['sku']} ({$d['producto_nombre']}): disponible {$disp} uds., cotizado {$req} uds.";
@@ -1740,7 +1842,7 @@ try {
     }
 
     // =========================================================================
-    // 7. CREAR CLIENTE RÁPIDO (+ CLIENTE) CON VALIDACIÓN DE EDAD (>= 18) Y AUDITORÍA
+    // 7. CREAR CLIENTE RÁPIDO (+ CLIENTE) CON VALIDACIÓN DE EDAD (>= 18)
     // =========================================================================
     if ($accion === 'crear_cliente_rapido') {
         $tipoDocumento = strtoupper(trim((string) ($datos['tipo_documento'] ?? 'CEDULA')));
@@ -1858,7 +1960,7 @@ try {
     }
 
     // =========================================================================
-    // 8. DETALLE COMPLETO DE UNA FACTURA EMITIDA (HISTORIAL / ANULACIÓN)
+    // 8. DETALLE COMPLETO DE UNA FACTURA EMITIDA
     // =========================================================================
     if ($accion === 'detalle_factura') {
         $facturaId = intval($datos['factura_id'] ?? 0);
@@ -1866,24 +1968,13 @@ try {
             responderPos(false, 'ID de factura inválido.');
         }
 
-        $colsFac = obtenerColumnasTabla($pdo, 'ventas', 'facturas');
-        $tieneDescManFac = isset($colsFac['monto_descuento_manual'], $colsFac['supervisor_descuento_id']);
-        $selDescFac = $tieneDescManFac
-            ? "f.descuento_manual_tipo, f.descuento_manual_valor, f.monto_descuento_manual, f.motivo_descuento,
-               COALESCE(NULLIF(TRIM(psd.nombre_razon_social), ''), usd.username) AS supervisor_descuento_nombre,"
-            : "NULL::varchar AS descuento_manual_tipo, 0::numeric AS descuento_manual_valor, 0::numeric AS monto_descuento_manual,
-               NULL::varchar AS motivo_descuento, NULL::varchar AS supervisor_descuento_nombre,";
-        $joinDescFac = $tieneDescManFac
-            ? "LEFT JOIN seguridad.usuarios usd ON usd.usuario_id = f.supervisor_descuento_id
-               LEFT JOIN identidad.personas psd ON psd.persona_id = usd.persona_id"
-            : "";
-
         $stmtCab = $pdo->prepare("
             SELECT f.id, f.numero_factura, f.tipo_ncf, COALESCE(f.ncf, 'SIN NCF') AS ncf,
                    f.condicion_pago, f.origen_venta, f.estado,
                    f.monto_subtotal, f.monto_descuento, f.monto_impuestos, f.monto_total,
                    f.tasa_cambio, m.codigo_iso, m.simbolo,
-                   {$selDescFac}
+                   f.descuento_manual_tipo, f.descuento_manual_valor, f.monto_descuento_manual, f.motivo_descuento,
+                   COALESCE(NULLIF(TRIM(psd.nombre_razon_social), ''), usd.username) AS supervisor_descuento_nombre,
                    TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_fmt,
                    COALESCE(NULLIF(f.razon_social_cliente, ''), pc.nombre_razon_social, 'Consumidor Final') AS cliente_nombre,
                    COALESCE(NULLIF(f.rnc_cedula_cliente, ''), pc.documento_identidad, '') AS cliente_doc,
@@ -1895,7 +1986,8 @@ try {
             LEFT JOIN seguridad.usuarios uv ON uv.usuario_id = f.vendedor_id
             LEFT JOIN identidad.personas pv ON pv.persona_id = uv.persona_id
             LEFT JOIN promociones.cupones_descuento cup ON cup.id = f.cupon_aplicado_id
-            {$joinDescFac}
+            LEFT JOIN seguridad.usuarios usd ON usd.usuario_id = f.supervisor_descuento_id
+            LEFT JOIN identidad.personas psd ON psd.persona_id = usd.persona_id
             WHERE f.id = ?
             LIMIT 1
         ");
@@ -1905,17 +1997,12 @@ try {
             responderPos(false, 'Factura no encontrada.', [], 404);
         }
 
-        $colsDet = obtenerColumnasTabla($pdo, 'ventas', 'factura_detalle');
-        $tieneDescManDet = isset($colsDet['monto_descuento_manual'], $colsDet['motivo_descuento_manual']);
-        $selDescDet = $tieneDescManDet
-            ? "fd.descuento_manual_tipo, fd.descuento_manual_valor, fd.monto_descuento_manual, fd.motivo_descuento_manual,"
-            : "NULL::varchar AS descuento_manual_tipo, 0::numeric AS descuento_manual_valor, 0::numeric AS monto_descuento_manual, NULL::varchar AS motivo_descuento_manual,";
-
         $stmtDet = $pdo->prepare("
             SELECT fd.producto_maestro_id, fd.cantidad_presentacion, fd.factor_conversion,
                    fd.cantidad_unidades, fd.precio_unitario_his, fd.monto_subtotal,
                    fd.monto_descuento, fd.monto_impuestos, fd.monto_total,
-                   {$selDescDet}
+                   fd.descuento_manual_tipo, fd.descuento_manual_valor,
+                   fd.monto_descuento_manual, fd.motivo_descuento_manual,
                    pm.sku, COALESCE(NULLIF(TRIM(pm.nombre), ''), pm.sku) AS producto_nombre,
                    pr.nombre_promocion
             FROM ventas.factura_detalle fd
@@ -1964,7 +2051,7 @@ try {
     }
 
     // =========================================================================
-    // 9. GUARDAR FACTURA COMPLETA (FASES 1 A 5 EN UNA SOLA TRANSACCIÓN ATÓMICA)
+    // 9. GUARDAR FACTURA COMPLETA (TRANSACCIÓN ATÓMICA OPTIMIZADA)
     // =========================================================================
     if ($accion === 'guardar_factura') {
         $partidasRaw = $datos['partidas'] ?? [];
@@ -1978,12 +2065,10 @@ try {
         $cotizacionOrigen = !empty($datos['cotizacion_origen']) ? intval($datos['cotizacion_origen']) : null;
         $confirmoEdad = filter_var($datos['confirmo_mayoria_edad'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-        // Delivery
         $zonaDeliveryId = intval($datos['zona_id'] ?? 0);
         $repartidorId = trim((string) ($datos['repartidor_id'] ?? ''));
         $direccionDestino = trim((string) ($datos['direccion_destino'] ?? ''));
 
-        // Split Universal de Pagos
         $pagosInput = $datos['pagos'] ?? [];
         if ((!is_array($pagosInput) || empty($pagosInput)) && $condicionPago === 'CONTADO' && !empty($datos['metodo_pago_id'])) {
             $pagosInput = [
@@ -2020,13 +2105,9 @@ try {
             throw new Exception('No hay un almacén físico activo configurado para descargar inventario.');
         }
 
-        $descuentosManuales = obtenerDescuentosManualesSesion($vendedorId);
-
         $pdo->beginTransaction();
 
-        // ---------------------------------------------------------------------
-        // FASE 5 (Control de Caja): Validación ESTRICTA de sesión ABIERTA propia
-        // ---------------------------------------------------------------------
+        // Bloqueo estricto de sesión ABIERTA propia
         $stmtSes = $pdo->prepare("
             SELECT id, caja_id, estado
             FROM ventas.sesiones_caja
@@ -2042,14 +2123,11 @@ try {
         }
         $sesionCajaId = intval($sesionRow['id']);
 
-        // Moneda
         $moneda = obtenerMonedaFactura($pdo, $monedaIdIn);
         $monedaId = intval($moneda['id']);
         $tasaCambio = floatval($moneda['tasa_cambio_referencia']);
 
-        // ---------------------------------------------------------------------
         // Resolver Cliente y Datos Fiscales
-        // ---------------------------------------------------------------------
         $clienteUuid = null;
         $rncCedulaCliente = null;
         $razonSocialCliente = null;
@@ -2118,9 +2196,7 @@ try {
             }
         }
 
-        // ---------------------------------------------------------------------
-        // Evaluar Carrito en Servidor (Precios reales, Promos, Descuentos Manuales, Cupón, Impuestos)
-        // ---------------------------------------------------------------------
+        // Re-evaluación Zero-Trust del carrito (en lote, sin N+1)
         $eval = evaluarCarritoServidor(
             $pdo,
             $partidasRaw,
@@ -2130,7 +2206,7 @@ try {
             $zonaDeliveryId,
             $esConsumidorFinal ? null : $clienteUuid,
             false,
-            $descuentosManuales
+            $descuentosManualesSesion
         );
 
         if ($eval['contiene_alcohol'] && $esConsumidorFinal && !$confirmoEdad) {
@@ -2188,7 +2264,7 @@ try {
             $motivoDescCab = mb_substr(implode(' | ', $motivosLineas), 0, 255, 'UTF-8');
         }
 
-        // Validar Delivery + Triple Filtro (Zona + Horario + Capacidad)
+        // Validar Delivery + Triple Filtro
         if ($origenVenta === 'DELIVERY') {
             if ($zonaDeliveryId <= 0 || $direccionDestino === '') {
                 throw new Exception('Para ventas por Delivery debes indicar la Zona y la Dirección de entrega.');
@@ -2246,11 +2322,10 @@ try {
             }
         }
 
-        // ---------------------------------------------------------------------
-        // FASE 3: Bloqueo Concurrente de Secuencia Fiscal DGII (FOR UPDATE)
-        // ---------------------------------------------------------------------
+        // Bloqueo concurrente de Secuencia Fiscal DGII (FOR UPDATE)
         $secuenciaDgiiId = null;
         $ncfGenerado = null;
+        $ncfActualizado = null;
 
         if (in_array($tipoNcf, ['B01', 'B02'], true)) {
             $stmtSec = $pdo->prepare("
@@ -2286,8 +2361,18 @@ try {
 
             if ($numActual < $numHasta) {
                 $pdo->prepare("UPDATE ventas.secuencias_fiscales_dgii SET secuencia_actual = secuencia_actual + 1 WHERE id = ?")->execute([$secuenciaDgiiId]);
+                $ncfActualizado = [
+                    'tipo' => $tipoNcf,
+                    'ncf_proximo' => $tipoNcf . str_pad((string) ($numActual + 1), 8, '0', STR_PAD_LEFT),
+                    'restantes' => $numHasta - $numActual,
+                ];
             } else {
                 $pdo->prepare("UPDATE ventas.secuencias_fiscales_dgii SET estado = 'AGOTADO' WHERE id = ?")->execute([$secuenciaDgiiId]);
+                $ncfActualizado = [
+                    'tipo' => $tipoNcf,
+                    'ncf_proximo' => null,
+                    'restantes' => 0,
+                ];
             }
         }
 
@@ -2295,113 +2380,46 @@ try {
         $numeroFactura = 'FAC-' . date('Ymd') . '-' . str_pad((string) $facturaId, 5, '0', STR_PAD_LEFT);
         $estadoFactura = ($condicionPago === 'CONTADO' && $origenVenta === 'MOSTRADOR') ? 'PAGADA' : 'EMITIDA';
 
-        // ---------------------------------------------------------------------
-        // Insertar Cabecera en ventas.facturas (con trazabilidad de descuento manual)
-        // ---------------------------------------------------------------------
-        $colsFac = obtenerColumnasTabla($pdo, 'ventas', 'facturas');
-        $camposFac = [
-            'id',
-            'numero_factura',
-            'sesion_caja_id',
-            'cliente_id',
-            'vendedor_id',
-            'secuencia_dgii_id',
-            'tipo_ncf',
-            'ncf',
-            'condicion_pago',
-            'monto_subtotal',
-            'monto_descuento',
-            'monto_impuestos',
-            'monto_total',
-            'estado',
-            'cotizacion_origen',
-            'rnc_cedula_cliente',
-            'razon_social_cliente',
-            'origen_venta',
-            'cupon_aplicado_id',
-            'moneda_id',
-            'tasa_cambio'
-        ];
-        $valoresFac = [
-            $facturaId,
-            $numeroFactura,
-            $sesionCajaId,
-            $clienteUuid,
-            $vendedorId,
-            $secuenciaDgiiId,
-            $tipoNcf,
-            $ncfGenerado,
-            $condicionPago,
-            $facturaSubtotal,
-            $facturaDescuento,
-            $facturaImpuestos,
-            $facturaTotal,
-            $estadoFactura,
-            $cotizacionOrigen,
-            $rncCedulaCliente,
-            $razonSocialCliente,
-            $origenVenta,
-            $cuponAplicadoId,
-            $monedaId,
-            $tasaCambio
-        ];
-        if (isset($colsFac['supervisor_descuento_id'])) {
-            $camposFac[] = 'supervisor_descuento_id';
-            $valoresFac[] = $supervisorDescCabId;
-        }
-        if (isset($colsFac['descuento_manual_tipo'])) {
-            $camposFac[] = 'descuento_manual_tipo';
-            $valoresFac[] = $descManualTipoCab;
-        }
-        if (isset($colsFac['descuento_manual_valor'])) {
-            $camposFac[] = 'descuento_manual_valor';
-            $valoresFac[] = $descManualValorCab;
-        }
-        if (isset($colsFac['monto_descuento_manual'])) {
-            $camposFac[] = 'monto_descuento_manual';
-            $valoresFac[] = $descManualTotalFactura;
-        }
-        if (isset($colsFac['motivo_descuento'])) {
-            $camposFac[] = 'motivo_descuento';
-            $valoresFac[] = $motivoDescCab;
-        }
+        // Insertar Cabecera en ventas.facturas (directo sin consultar information_schema)
+        $stmtInsFac = $pdo->prepare("
+            INSERT INTO ventas.facturas (
+                id, numero_factura, sesion_caja_id, cliente_id, vendedor_id,
+                secuencia_dgii_id, tipo_ncf, ncf, condicion_pago,
+                monto_subtotal, monto_descuento, monto_impuestos, monto_total,
+                estado, cotizacion_origen, rnc_cedula_cliente, razon_social_cliente,
+                origen_venta, cupon_aplicado_id, moneda_id, tasa_cambio,
+                supervisor_descuento_id, descuento_manual_tipo, descuento_manual_valor,
+                monto_descuento_manual, motivo_descuento
+            ) VALUES (
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?,
+                ?, ?
+            )
+        ");
+        $stmtInsFac->execute([
+            $facturaId, $numeroFactura, $sesionCajaId, $clienteUuid, $vendedorId,
+            $secuenciaDgiiId, $tipoNcf, $ncfGenerado, $condicionPago,
+            $facturaSubtotal, $facturaDescuento, $facturaImpuestos, $facturaTotal,
+            $estadoFactura, $cotizacionOrigen, $rncCedulaCliente, $razonSocialCliente,
+            $origenVenta, $cuponAplicadoId, $monedaId, $tasaCambio,
+            $supervisorDescCabId, $descManualTipoCab, $descManualValorCab,
+            $descManualTotalFactura, $motivoDescCab
+        ]);
 
-        $phFac = implode(', ', array_fill(0, count($camposFac), '?'));
-        $stmtInsFac = $pdo->prepare("INSERT INTO ventas.facturas (" . implode(', ', $camposFac) . ") VALUES ({$phFac})");
-        $stmtInsFac->execute($valoresFac);
-
-        // ---------------------------------------------------------------------
-        // Insertar Detalles + Impuestos Congelados + Descarga FEFO + Kardex SALIDA_VENTA
-        // ---------------------------------------------------------------------
-        $colsDet = obtenerColumnasTabla($pdo, 'ventas', 'factura_detalle');
-        $tieneColsDescDet = isset(
-            $colsDet['descuento_manual_tipo'],
-            $colsDet['descuento_manual_valor'],
-            $colsDet['monto_descuento_manual'],
-            $colsDet['motivo_descuento_manual'],
-            $colsDet['supervisor_descuento_id']
-        );
-
-        if ($tieneColsDescDet) {
-            $stmtInsDet = $pdo->prepare("
-                INSERT INTO ventas.factura_detalle (
-                    factura_id, producto_maestro_id, cantidad_unidades, precio_unitario_his,
-                    codigo_barra_id, factor_conversion, cantidad_presentacion, costo_unitario_hist,
-                    promocion_aplicada, monto_descuento, monto_impuestos, monto_subtotal,
-                    descuento_manual_tipo, descuento_manual_valor, monto_descuento_manual,
-                    motivo_descuento_manual, supervisor_descuento_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-        } else {
-            $stmtInsDet = $pdo->prepare("
-                INSERT INTO ventas.factura_detalle (
-                    factura_id, producto_maestro_id, cantidad_unidades, precio_unitario_his,
-                    codigo_barra_id, factor_conversion, cantidad_presentacion, costo_unitario_hist,
-                    promocion_aplicada, monto_descuento, monto_impuestos, monto_subtotal
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-        }
-
+        // Detalles, Impuestos Congelados, Descarga FEFO y Kardex SALIDA_VENTA
+        $stmtInsDet = $pdo->prepare("
+            INSERT INTO ventas.factura_detalle (
+                factura_id, producto_maestro_id, cantidad_unidades, precio_unitario_his,
+                codigo_barra_id, factor_conversion, cantidad_presentacion, costo_unitario_hist,
+                promocion_aplicada, monto_descuento, monto_impuestos, monto_subtotal,
+                descuento_manual_tipo, descuento_manual_valor, monto_descuento_manual,
+                motivo_descuento_manual, supervisor_descuento_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
         $stmtInsDetImp = $pdo->prepare("
             INSERT INTO ventas.factura_detalle_impuestos (
                 factura_id, producto_maestro_id, impuesto_id, base_imponible,
@@ -2409,20 +2427,16 @@ try {
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
         ");
 
-        $colsMov = obtenerColumnasTabla($pdo, 'inventario', 'movimientos_inventario');
-        $camposMov = ['tipo_movimiento', 'justificacion', 'supervisor_id', 'documento_referencia_id'];
-        $valoresMov = ['SALIDA_VENTA', "Salida por facturación {$numeroFactura}" . ($ncfGenerado ? " (NCF: {$ncfGenerado})" : ""), null, $facturaId];
-        if (isset($colsMov['almacen_id'])) {
-            $camposMov[] = 'almacen_id';
-            $valoresMov[] = $almacenId;
-        }
-        if (isset($colsMov['usuario_id'])) {
-            $camposMov[] = 'usuario_id';
-            $valoresMov[] = $vendedorId;
-        }
-        $phMov = implode(', ', array_fill(0, count($camposMov), '?'));
-        $stmtInsMov = $pdo->prepare("INSERT INTO inventario.movimientos_inventario (" . implode(', ', $camposMov) . ") VALUES ({$phMov}) RETURNING id");
-        $stmtInsMov->execute($valoresMov);
+        $stmtInsMov = $pdo->prepare("
+            INSERT INTO inventario.movimientos_inventario
+                (tipo_movimiento, justificacion, supervisor_id, documento_referencia_id)
+            VALUES ('SALIDA_VENTA', ?, NULL, ?)
+            RETURNING id
+        ");
+        $stmtInsMov->execute([
+            "Salida por facturación {$numeroFactura}" . ($ncfGenerado ? " (NCF: {$ncfGenerado})" : ""),
+            $facturaId
+        ]);
         $movimientoKardexId = intval($stmtInsMov->fetchColumn());
 
         $stmtInsMovDet = $pdo->prepare("
@@ -2454,7 +2468,7 @@ try {
             $qty = intval($ln['cantidad_unidades']);
             $descLineaTotal = round(min($ln['monto_subtotal'], $ln['monto_descuento_promo'] + $ln['monto_descuento_manual']), 2);
 
-            $paramsDet = [
+            $stmtInsDet->execute([
                 $facturaId,
                 $pmId,
                 $qty,
@@ -2467,15 +2481,12 @@ try {
                 $descLineaTotal,
                 $ln['monto_impuestos'],
                 $ln['monto_subtotal'],
-            ];
-            if ($tieneColsDescDet) {
-                $paramsDet[] = $ln['descuento_manual_tipo'];
-                $paramsDet[] = floatval($ln['descuento_manual_valor'] ?? 0);
-                $paramsDet[] = floatval($ln['monto_descuento_manual'] ?? 0);
-                $paramsDet[] = ($ln['descuento_manual_motivo'] !== '') ? $ln['descuento_manual_motivo'] : null;
-                $paramsDet[] = !empty($ln['descuento_manual_supervisor_id']) ? $ln['descuento_manual_supervisor_id'] : null;
-            }
-            $stmtInsDet->execute($paramsDet);
+                $ln['descuento_manual_tipo'],
+                floatval($ln['descuento_manual_valor'] ?? 0),
+                floatval($ln['monto_descuento_manual'] ?? 0),
+                ($ln['descuento_manual_motivo'] !== '') ? $ln['descuento_manual_motivo'] : null,
+                !empty($ln['descuento_manual_supervisor_id']) ? $ln['descuento_manual_supervisor_id'] : null,
+            ]);
 
             foreach ($ln['impuestos_detalle'] as $di) {
                 $stmtInsDetImp->execute([
@@ -2489,7 +2500,6 @@ try {
                 ]);
             }
 
-            // Descarga FEFO estricta y sincronizada
             $stmtStockFefo->execute([$almacenId, $pmId]);
             $filasFefo = $stmtStockFefo->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
@@ -2530,9 +2540,7 @@ try {
             }
         }
 
-        // ---------------------------------------------------------------------
-        // FASE 4: Split Universal de Pagos (CONTADO) o CxC (CREDITO)
-        // ---------------------------------------------------------------------
+        // Split Universal de Pagos (CONTADO) o CxC (CREDITO)
         $pagosRegistrados = [];
 
         if ($condicionPago === 'CONTADO') {
@@ -2689,14 +2697,14 @@ try {
                                 (cuenta_bancaria_id, tipo_movimiento, monto, referencia, concepto, fecha_movimiento, usuario_id, detalle_pago_id)
                             VALUES (?, 'TRANSFERENCIA_ENTRADA', ?, ?, ?, ?, ?, ?)
                         ")->execute([
-                                    $cuentaId,
-                                    $aplicado,
-                                    $numRef,
-                                    "Cobro factura {$numeroFactura} ({$razonSocialCliente})",
-                                    $fechaTr,
-                                    $vendedorId,
-                                    $detallePagoId,
-                                ]);
+                            $cuentaId,
+                            $aplicado,
+                            $numRef,
+                            "Cobro factura {$numeroFactura} ({$razonSocialCliente})",
+                            $fechaTr,
+                            $vendedorId,
+                            $detallePagoId,
+                        ]);
 
                     } elseif ($codigoMetodo === 'CHEQUE') {
                         $numChq = trim((string) ($pg['numero_cheque'] ?? $pg['referencia'] ?? ''));
@@ -2721,14 +2729,14 @@ try {
                                     (cuenta_bancaria_id, tipo_movimiento, monto, referencia, concepto, fecha_movimiento, usuario_id, detalle_pago_id)
                                 VALUES (?, 'CHEQUE_ENTRADA', ?, ?, ?, ?, ?, ?)
                             ")->execute([
-                                        $cuentaId,
-                                        $aplicado,
-                                        $numChq,
-                                        "Cheque cobro factura {$numeroFactura} ({$razonSocialCliente})",
-                                        $fechaEmi,
-                                        $vendedorId,
-                                        $detallePagoId,
-                                    ]);
+                                $cuentaId,
+                                $aplicado,
+                                $numChq,
+                                "Cheque cobro factura {$numeroFactura} ({$razonSocialCliente})",
+                                $fechaEmi,
+                                $vendedorId,
+                                $detallePagoId,
+                            ]);
                         }
 
                     } elseif ($codigoMetodo === 'SALDO_FAVOR') {
@@ -2773,7 +2781,6 @@ try {
                 }
             }
         } else {
-            // Venta a CRÉDITO -> Cuenta por Cobrar
             $pdo->prepare("
                 INSERT INTO ventas.cuentas_por_cobrar (
                     cliente_id, factura_id, monto_original, saldo_pendiente,
@@ -2783,18 +2790,16 @@ try {
                     'PENDIENTE', CURRENT_DATE, (CURRENT_DATE + INTERVAL '30 days')::date, ?, ?
                 )
             ")->execute([
-                        $clienteUuid,
-                        $facturaId,
-                        $facturaTotal,
-                        $facturaTotal,
-                        $monedaId,
-                        $tasaCambio,
-                    ]);
+                $clienteUuid,
+                $facturaId,
+                $facturaTotal,
+                $facturaTotal,
+                $monedaId,
+                $tasaCambio,
+            ]);
         }
 
-        // ---------------------------------------------------------------------
-        // FASE 5: Quemado de Cupón Redimido + Emisión de Cupón Cashback
-        // ---------------------------------------------------------------------
+        // Quemado de Cupón Redimido + Emisión de Cupón Cashback
         if ($cuponAplicadoId !== null) {
             $stmtBurn = $pdo->prepare("
                 UPDATE promociones.cupones_descuento
@@ -2819,13 +2824,13 @@ try {
                     monto_credito, fecha_vencimiento, estado
                 ) VALUES (?, ?, ?, ?, ?, ?, 'DISPONIBLE')
             ")->execute([
-                        $codigoNuevo,
-                        $cb['promocion_id'],
-                        $facturaId,
-                        $esConsumidorFinal ? null : $clienteUuid,
-                        $cb['monto_credito_ganado'],
-                        $venceCupon,
-                    ]);
+                $codigoNuevo,
+                $cb['promocion_id'],
+                $facturaId,
+                $esConsumidorFinal ? null : $clienteUuid,
+                $cb['monto_credito_ganado'],
+                $venceCupon,
+            ]);
 
             $cuponEmitido = [
                 'codigo_cupon' => $codigoNuevo,
@@ -2835,21 +2840,19 @@ try {
             ];
         }
 
-        // Registrar pedido en Delivery si aplica
         if ($origenVenta === 'DELIVERY') {
             $pdo->prepare("
                 INSERT INTO ventas.pedidos_delivery (
                     factura_id, repartidor_id, direccion_destino, zona_id, estado_delivery
                 ) VALUES (?, ?, ?, ?, 'PENDIENTE')
             ")->execute([
-                        $facturaId,
-                        $repartidorId,
-                        $direccionDestino,
-                        $zonaDeliveryId,
-                    ]);
+                $facturaId,
+                $repartidorId,
+                $direccionDestino,
+                $zonaDeliveryId,
+            ]);
         }
 
-        // Convertir cotización origen si aplica
         if ($cotizacionOrigen !== null && $cotizacionOrigen > 0) {
             $pdo->prepare("
                 UPDATE ventas.cotizaciones
@@ -2858,7 +2861,6 @@ try {
             ")->execute([$facturaId, $cotizacionOrigen]);
         }
 
-        // Auditoría Forense JSONB (registra supervisor_descuento_id si hubo descuento manual)
         registrarAuditoria($pdo, $vendedorId, $supervisorDescCabId, 'POS_EMITIR_FACTURA', 'ventas.facturas', null, [
             'factura_id' => $facturaId,
             'numero_factura' => $numeroFactura,
@@ -2878,8 +2880,10 @@ try {
 
         $pdo->commit();
 
-        // Limpiar descuentos manuales de sesión para la siguiente factura
-        limpiarDescuentosManualesSesion();
+        if ($tieneDescEnSesion && session_status() === PHP_SESSION_ACTIVE) {
+            limpiarDescuentosManualesSesion();
+            session_write_close();
+        }
 
         $msg = "Factura {$numeroFactura}" . ($ncfGenerado ? " (NCF: {$ncfGenerado})" : '') . " emitida correctamente.";
         if ($cuponEmitido) {
@@ -2892,6 +2896,8 @@ try {
             'ncf' => $ncfGenerado ?? 'SIN NCF',
             'monto_total' => $facturaTotal,
             'cupon_emitido' => $cuponEmitido,
+            'ncf_actualizado' => $ncfActualizado,
+            'cotizacion_convertida' => ($cotizacionOrigen !== null && $cotizacionOrigen > 0),
         ]);
     }
 
@@ -2948,20 +2954,29 @@ try {
             WHERE id = ?
         ")->execute([$supervisorId, $facturaId]);
 
-        $colsMov = obtenerColumnasTabla($pdo, 'inventario', 'movimientos_inventario');
-        $selAlm = isset($colsMov['almacen_id']) ? 'm.almacen_id' : 'NULL::int AS almacen_id';
         $stmtOrigMov = $pdo->prepare("
-            SELECT m.id, {$selAlm}
-            FROM inventario.movimientos_inventario m
-            WHERE m.tipo_movimiento = 'SALIDA_VENTA' AND m.documento_referencia_id = ?
-            ORDER BY m.id DESC
+            SELECT id
+            FROM inventario.movimientos_inventario
+            WHERE tipo_movimiento = 'SALIDA_VENTA' AND documento_referencia_id = ?
+            ORDER BY id DESC
             LIMIT 1
         ");
         $stmtOrigMov->execute([$facturaId]);
-        $origMov = $stmtOrigMov->fetch(PDO::FETCH_ASSOC);
+        $origMovId = intval($stmtOrigMov->fetchColumn() ?: 0);
 
-        if ($origMov) {
-            $almacenRest = intval($origMov['almacen_id'] ?? 0);
+        if ($origMovId > 0) {
+            // Recuperar almacén exacto desde auditoría de emisión (con fallback al almacén activo)
+            $stAlmAud = $pdo->prepare("
+                SELECT (datos_nuevos->>'almacen_id')::int
+                FROM seguridad.auditoria
+                WHERE accion = 'POS_EMITIR_FACTURA'
+                  AND (datos_nuevos->>'factura_id')::int = ?
+                ORDER BY auditoria_id DESC
+                LIMIT 1
+            ");
+            $stAlmAud->execute([$facturaId]);
+            $almacenRest = intval($stAlmAud->fetchColumn() ?: 0);
+
             if ($almacenRest <= 0) {
                 $almacenRest = (int) $pdo->query("SELECT id FROM inventario.almacenes WHERE activo = TRUE ORDER BY id ASC LIMIT 1")->fetchColumn();
             }
@@ -2972,23 +2987,21 @@ try {
                 WHERE movimiento_id = ?
                 ORDER BY producto_maestro_id ASC, lote_id ASC
             ");
-            $stmtOrigDets->execute([intval($origMov['id'])]);
+            $stmtOrigDets->execute([$origMovId]);
             $detsOrig = $stmtOrigDets->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
             if (!empty($detsOrig)) {
-                $camposRev = ['tipo_movimiento', 'justificacion', 'supervisor_id', 'documento_referencia_id'];
-                $valoresRev = ['AJUSTE_ENTRADA', "Reintegro por anulación de factura {$fac['numero_factura']}: {$justificacion}", $supervisorId, $facturaId];
-                if (isset($colsMov['almacen_id'])) {
-                    $camposRev[] = 'almacen_id';
-                    $valoresRev[] = $almacenRest;
-                }
-                if (isset($colsMov['usuario_id'])) {
-                    $camposRev[] = 'usuario_id';
-                    $valoresRev[] = $vendedorId;
-                }
-                $phRev = implode(', ', array_fill(0, count($camposRev), '?'));
-                $stRevCab = $pdo->prepare("INSERT INTO inventario.movimientos_inventario (" . implode(', ', $camposRev) . ") VALUES ({$phRev}) RETURNING id");
-                $stRevCab->execute($valoresRev);
+                $stRevCab = $pdo->prepare("
+                    INSERT INTO inventario.movimientos_inventario
+                        (tipo_movimiento, justificacion, supervisor_id, documento_referencia_id)
+                    VALUES ('AJUSTE_ENTRADA', ?, ?, ?)
+                    RETURNING id
+                ");
+                $stRevCab->execute([
+                    "Reintegro por anulación de factura {$fac['numero_factura']}: {$justificacion}",
+                    $supervisorId,
+                    $facturaId
+                ]);
                 $revMovId = intval($stRevCab->fetchColumn());
 
                 $stRevDet = $pdo->prepare("
@@ -3025,14 +3038,14 @@ try {
                         (cuenta_por_cobrar_id, tipo_ajuste, moneda_id, tasa_cambio, monto_ajuste, saldo_anterior, saldo_restante, justificacion, supervisor_id)
                     VALUES (?, 'ANULACION_FACTURA', ?, ?, ?, ?, 0.00, ?, ?)
                 ")->execute([
-                            $cxc['id'],
-                            $fac['moneda_id'],
-                            $fac['tasa_cambio'],
-                            $cxc['saldo_pendiente'],
-                            $cxc['saldo_pendiente'],
-                            "Anulación factura {$fac['numero_factura']}: {$justificacion}",
-                            $supervisorId,
-                        ]);
+                    $cxc['id'],
+                    $fac['moneda_id'],
+                    $fac['tasa_cambio'],
+                    $cxc['saldo_pendiente'],
+                    $cxc['saldo_pendiente'],
+                    "Anulación factura {$fac['numero_factura']}: {$justificacion}",
+                    $supervisorId,
+                ]);
                 $pdo->prepare("UPDATE ventas.cuentas_por_cobrar SET saldo_pendiente = 0.00, estado = 'ANULADA' WHERE id = ?")->execute([$cxc['id']]);
             }
         } else {
@@ -3056,11 +3069,11 @@ try {
                             INSERT INTO ventas.movimiento_caja (sesion_caja_id, tipo_movimiento, monto, concepto, supervisor_id)
                             VALUES (?, 'EGRESO', ?, ?, ?)
                         ")->execute([
-                                    $pg['sesion_caja_id'],
-                                    $netoPag,
-                                    "Reversión efectivo por anulación factura {$fac['numero_factura']}: {$justificacion}",
-                                    $supervisorId,
-                                ]);
+                            $pg['sesion_caja_id'],
+                            $netoPag,
+                            "Reversión efectivo por anulación factura {$fac['numero_factura']}: {$justificacion}",
+                            $supervisorId,
+                        ]);
                     }
                 } elseif ($pg['codigo'] === 'SALDO_FAVOR' && $pg['origen_saldo'] === 'DEVOLUCION_B04' && !empty($pg['documento_origen_id'])) {
                     $montoRestaurar = round(floatval($pg['monto_pagado']), 2);
