@@ -146,18 +146,15 @@ if (PHP_SAPI !== 'cli') {
         }
     }
 
-    // Guardia por pestaña (sessionStorage): obliga a iniciar sesión si se abre desde otra pestaña
+    // Soporte multi-pestaña: permite trabajar en 2 o más pestañas con la misma sesión
+    // y sincroniza automáticamente el cierre de sesión si el usuario cierra en cualquiera de ellas.
     if (!empty($_SESSION['usuario']['usuario_id']) && !in_array($paginaActual, $paginasPublicas, true) && $esPeticionGetNormal) {
-        if (empty($_SESSION['usuario']['tab_token'])) {
-            $_SESSION['usuario']['tab_token'] = bin2hex(random_bytes(16));
-        }
-        $tabTokenJs = json_encode($_SESSION['usuario']['tab_token']);
-        ob_start(function (string $buffer) use ($tabTokenJs): string {
+        ob_start(function (string $buffer): string {
             if (stripos($buffer, '<head') === false) {
                 return $buffer;
             }
-            $guardScript = "<script>(function(){try{var tk={$tabTokenJs};var sp=new URLSearchParams(window.location.search);if(sp.get('auth_init')==='1'&&tk){sessionStorage.setItem('hi_tab_token',tk);sp.delete('auth_init');var u=window.location.pathname+(sp.toString()?'?'+sp.toString():'')+window.location.hash;window.history.replaceState({},'',u);}else if(!tk||sessionStorage.getItem('hi_tab_token')!==tk){sessionStorage.clear();window.location.replace('/Liquor_Store/Login%20y%20Menu/logout.php');}}catch(e){}})();</script>";
-            return preg_replace('/(<head\b[^>]*>)/i', '$1' . "\n  " . $guardScript, $buffer, 1);
+            $syncScript = "<script>(function(){try{window.addEventListener('storage',function(e){if(e.key==='hi_logout_ts'&&e.newValue){window.location.replace('/Liquor_Store/Login%20y%20Menu/login.php');}});}catch(e){}})();</script>";
+            return preg_replace('/(<head\b[^>]*>)/i', '$1' . "\n  " . $syncScript, $buffer, 1);
         });
     }
 }

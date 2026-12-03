@@ -31,7 +31,16 @@ $errorMsg = $_GET['error'] ?? null;
   <title>Acceso al Sistema • House &amp; Ice</title>
   <link rel="stylesheet" href="styles.css">
   <script>
-    try { sessionStorage.removeItem('hi_tab_token'); } catch (e) {}
+    try {
+      sessionStorage.removeItem('hi_tab_token');
+      var sp = new URLSearchParams(window.location.search);
+      if (sp.get('logged_out') === '1') {
+        localStorage.setItem('hi_logout_ts', String(Date.now()));
+        sp.delete('logged_out');
+        var cleanUrl = window.location.pathname + (sp.toString() ? '?' + sp.toString() : '');
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch (e) {}
   </script>
 </head>
 <body class="login-body">

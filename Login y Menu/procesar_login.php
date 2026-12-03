@@ -102,7 +102,7 @@ try {
             ->execute([$user['usuario_id']]);
     } catch (Throwable $e) {}
 
-    header("Location: menu.php?auth_init=1");
+    header("Location: menu.php");
     exit;
 
 } catch (Throwable $e) {
