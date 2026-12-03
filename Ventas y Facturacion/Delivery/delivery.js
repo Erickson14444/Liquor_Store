@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * LÓGICA FRONTEND: DESPACHO DELIVERY (PEDIDOS EN VIVO, HORARIOS Y ZONAS)
+ * LÓGICA FRONTEND: DESPACHO DELIVERY (PEDIDOS EN VIVO, ACTA DE ENTREGA, HORARIOS Y ZONAS)
  * Archivo: Ventas y Facturacion/Delivery/delivery.js
  * House & Ice • Sistema Administrativo (ERP Licorero)
  * ============================================================================
@@ -13,6 +13,7 @@ let horariosData = _datosDelivery ? JSON.parse(_datosDelivery.dataset.horarios |
 let zonasAsignadasData = _datosDelivery ? JSON.parse(_datosDelivery.dataset.zonasAsignadas || "[]") : [];
 
 let pestanaActiva = "pedidos"; // 'pedidos' | 'horarios' | 'zonas'
+let pedidoEntregaActual = null;
 
 const DIAS_SEMANA = {
   1: "Lunes", 2: "Martes", 3: "Miércoles", 4: "Jueves",
@@ -24,6 +25,24 @@ const ESTADOS_PEDIDO = {
   EN_CAMINO: { label: "EN CAMINO", bg: "#e3f2fd", color: "#1565c0" },
   ENTREGADO: { label: "ENTREGADO", bg: "#e8f5e9", color: "#2e7d32" },
   CANCELADO: { label: "CANCELADO", bg: "#ffebee", color: "#c62828" }
+};
+
+const ETIQUETAS_INCIDENCIA = {
+  NINGUNA: "Sin novedades",
+  DISGUSTO_CLIENTE: "Disgusto del cliente",
+  RETRASO_ENTREGA: "Retraso en entrega",
+  PRODUCTO_DANADO: "Producto dañado / incompleto",
+  DIFERENCIA_PAGO: "Diferencia de pago",
+  DIRECCION_INCORRECTA: "Dirección incorrecta",
+  OTRO: "Otro inconveniente"
+};
+
+const ETIQUETAS_COBRO = {
+  COBRADO_COMPLETO: "Cobrado completo",
+  COBRADO_PARCIAL: "Cobrado parcial",
+  PAGADO_EN_CAJA: "Pagado en caja / banco",
+  CREDITO_CXC: "Crédito (CxC)",
+  NO_COBRADO: "No cobrado"
 };
 
 // Referencias DOM
@@ -80,6 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       cerrarModalDetallePedido();
+      cerrarModalConfirmarEntrega();
     }
   });
 });
@@ -104,8 +124,8 @@ function cambiarPestana(pestana) {
     if (kpiGridDelivery) kpiGridDelivery.style.display = "grid";
     if (filtroEstadoPedido) filtroEstadoPedido.style.display = "";
     cardTitle.textContent = "Monitor de Pedidos a Domicilio";
-    inputBuscar.placeholder = "Buscar por factura, cliente, zona, dirección o motorista...";
-    footerSchema.innerHTML = "House &amp; Ice • Despacho en Puerta, Tránsito y Auditoría de Eficiencia";
+    inputBuscar.placeholder = "Buscar por factura, cliente, zona, dirección, motorista o novedad...";
+    footerSchema.innerHTML = "House &amp; Ice • Despacho en Puerta, Acta de Entrega e Incidencias";
   } else if (pestana === "horarios") {
     if (tabHorarios) tabHorarios.classList.add("active");
     if (btnNuevo) {
@@ -134,20 +154,31 @@ function cambiarPestana(pestana) {
   renderTabla();
 }
 
+function pedidoTieneIncidencia(p) {
+  const est = String(p.estado_delivery || "").toUpperCase();
+  if (est !== "ENTREGADO") return false;
+  const resEnt = String(p.resultado_entrega || "").toUpperCase();
+  const estCob = String(p.estado_cobro || "").toUpperCase();
+  return resEnt === "CON_INCIDENCIA" || estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO";
+}
+
 function actualizarBadgesYKpis() {
   if (badgeTabPedidos) badgeTabPedidos.textContent = pedidosData.length;
   if (badgeTabHorarios) badgeTabHorarios.textContent = horariosData.length;
   if (badgeTabZonas) badgeTabZonas.textContent = zonasAsignadasData.length;
 
-  let pend = 0, cam = 0, ent = 0, ret = 0;
+  let pend = 0, cam = 0, ent = 0, ret = 0, inc = 0;
   pedidosData.forEach((p) => {
     const e = String(p.estado_delivery || "").toUpperCase();
     if (e === "PENDIENTE") pend++;
     else if (e === "EN_CAMINO") cam++;
     else if (e === "ENTREGADO") {
       ent++;
-      if (p.minutos_viaje !== null && Number(p.minutos_viaje) > Number(p.tiempo_promedio_min || 30)) {
+      if (p.minutos_viaje !== null && p.minutos_viaje !== undefined && Number(p.minutos_viaje) > Number(p.tiempo_promedio_min || 30)) {
         ret++;
+      }
+      if (pedidoTieneIncidencia(p)) {
+        inc++;
       }
     }
   });
@@ -157,6 +188,7 @@ function actualizarBadgesYKpis() {
   setEl("kpiValEnCamino", cam);
   setEl("kpiValEntregados", ent);
   setEl("kpiValRetrasos", ret);
+  setEl("kpiValIncidencias", inc);
 }
 
 function filtrarDatos() {
@@ -185,7 +217,7 @@ function renderTablaPedidos(q) {
       <th>CLIENTE Y DIRECCIÓN</th>
       <th>ZONA / REPARTIDOR</th>
       <th class="text-center">TIEMPOS / EFICIENCIA</th>
-      <th class="text-center">ESTADO</th>
+      <th class="text-center">ESTADO / CIERRE</th>
       <th style="text-align: right;">ACCIONES</th>
     </tr>
   `;
@@ -194,8 +226,14 @@ function renderTablaPedidos(q) {
 
   const filtrados = pedidosData.filter((p) => {
     const est = String(p.estado_delivery || "").toUpperCase();
-    if (estFiltro && est !== estFiltro) return false;
+    if (estFiltro === "CON_INCIDENCIA") {
+      if (!pedidoTieneIncidencia(p)) return false;
+    } else if (estFiltro && est !== estFiltro) {
+      return false;
+    }
+
     if (!q) return true;
+    const lblInc = (ETIQUETAS_INCIDENCIA[String(p.tipo_incidencia || "").toUpperCase()] || "").toLowerCase();
     return (
       (p.numero_factura || "").toLowerCase().includes(q) ||
       (p.ncf || "").toLowerCase().includes(q) ||
@@ -203,7 +241,10 @@ function renderTablaPedidos(q) {
       (p.direccion_destino || "").toLowerCase().includes(q) ||
       (p.zona_nombre || "").toLowerCase().includes(q) ||
       (p.repartidor_nombre || "").toLowerCase().includes(q) ||
-      (p.repartidor_codigo || "").toLowerCase().includes(q)
+      (p.repartidor_codigo || "").toLowerCase().includes(q) ||
+      (p.recibido_por || "").toLowerCase().includes(q) ||
+      (p.observaciones_entrega || "").toLowerCase().includes(q) ||
+      lblInc.includes(q)
     );
   });
 
@@ -253,6 +294,30 @@ function renderTablaPedidos(q) {
       `;
     }
 
+    // Insignias del acta de cierre (cobro e incidencias) para pedidos entregados
+    let cierreBadgesHtml = "";
+    if (est === "ENTREGADO") {
+      const estCob = String(p.estado_cobro || "").toUpperCase();
+      const resEnt = String(p.resultado_entrega || "").toUpperCase();
+      const tipInc = String(p.tipo_incidencia || "").toUpperCase();
+      const difCob = Number(p.diferencia_cobro || 0);
+
+      if (estCob) {
+        const lblCob = ETIQUETAS_COBRO[estCob] || estCob;
+        if (estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO") {
+          const difTxt = difCob < 0 ? ` (${formatMoney(difCob)})` : "";
+          cierreBadgesHtml += `<div><span class="deliv-badge-cobro-warn">💵 ${escapeHtml(lblCob)}${escapeHtml(difTxt)}</span></div>`;
+        } else {
+          cierreBadgesHtml += `<div><span class="deliv-badge-cobro-ok">💵 ${escapeHtml(lblCob)}</span></div>`;
+        }
+      }
+
+      if (resEnt === "CON_INCIDENCIA") {
+        const lblInc = ETIQUETAS_INCIDENCIA[tipInc] || "Incidencia";
+        cierreBadgesHtml += `<div><span class="deliv-badge-inc">⚠️ ${escapeHtml(lblInc)}</span></div>`;
+      }
+    }
+
     let accionesHtml = `
       <button type="button" class="btn-sm btn-outline" onclick="verDetallePedido(${Number(p.id)})">
         Ver Detalle
@@ -267,8 +332,8 @@ function renderTablaPedidos(q) {
     } else if (est === "EN_CAMINO") {
       accionesHtml += `
         <button type="button" class="btn-sm btn-gold" style="background:#2e7d32; border-color:#2e7d32; color:#fff;"
-                onclick="marcarPedidoEntregado(${Number(p.id)}, '${escapeJs(p.numero_factura)}')">
-          ✅ Entregado
+                onclick="abrirModalConfirmarEntrega(${Number(p.id)})">
+          ✅ Registrar Entrega
         </button>
       `;
     }
@@ -289,6 +354,7 @@ function renderTablaPedidos(q) {
         <div style="font-weight: 700; color: var(--text-dark);">${escapeHtml(p.cliente_nombre)}</div>
         ${p.cliente_telefono ? `<div style="font-size:0.74rem; color:#794a15; font-weight:600;">📞 ${escapeHtml(p.cliente_telefono)}</div>` : ""}
         <div style="font-size: 0.78rem; color: #555; max-width: 280px;">📍 ${escapeHtml(p.direccion_destino)}</div>
+        ${p.recibido_por ? `<div style="font-size:0.72rem; color:#2e7d32; margin-top:2px;">👤 Recibió: <strong>${escapeHtml(p.recibido_por)}</strong></div>` : ""}
       </td>
       <td>
         <div style="font-weight: 700; color: var(--text-dark); font-size: 0.85rem;">🗺️ ${escapeHtml(p.zona_nombre)}</div>
@@ -306,6 +372,7 @@ function renderTablaPedidos(q) {
           ${escapeHtml(st.label)}
         </span>
         <div style="font-size: 0.7rem; color: #8a7b70; margin-top: 3px;">Fac: ${escapeHtml(p.estado_factura)}</div>
+        ${cierreBadgesHtml}
       </td>
       <td style="text-align: right; white-space: nowrap;">
         <div class="action-btns">${accionesHtml}</div>
@@ -319,9 +386,16 @@ function renderTablaPedidos(q) {
 }
 
 async function despacharPedido(pedidoId, numFactura) {
-  if (!(await confirmarAccionSistema({ titulo: '¿Despachar Pedido?', mensaje: `¿Confirmas la salida del motorista para ${numFactura}?\n\nEl pedido pasará a EN_CAMINO y la factura quedará bloqueada en EN_TRANSITO.`, textoConfirmar: 'Sí, Despachar', textoCancelar: 'Cancelar' }))) {
-    return;
-  }
+  const confirmado = typeof confirmarAccionSistema === "function"
+    ? await confirmarAccionSistema({
+      titulo: "¿Despachar Pedido?",
+      mensaje: `¿Confirmas la salida del motorista para ${numFactura}?\n\nEl pedido pasará a EN_CAMINO y la factura quedará bloqueada en EN_TRANSITO.`,
+      textoConfirmar: "Sí, Despachar",
+      textoCancelar: "Cancelar"
+    })
+    : true;
+
+  if (!confirmado) return;
 
   const fd = new FormData();
   fd.append("action", "despachar_pedido");
@@ -342,27 +416,279 @@ async function despacharPedido(pedidoId, numFactura) {
   }
 }
 
-async function marcarPedidoEntregado(pedidoId, numFactura) {
-  if (!(await confirmarAccionSistema({ titulo: '¿Confirmar Entrega?', mensaje: `¿Confirmas que el pedido ${numFactura} fue ENTREGADO al cliente?\n\nSe sellará la hora de entrega, se medirá la eficiencia y se liberará capacidad del repartidor.`, textoConfirmar: 'Sí, Entregado', textoCancelar: 'Cancelar' }))) {
+// ============================================================================
+// ACTA DETALLADA DE CIERRE DE ENTREGA (COBRO, RECEPTOR E INCIDENCIAS)
+// ============================================================================
+function marcarPedidoEntregado(pedidoId) {
+  abrirModalConfirmarEntrega(pedidoId);
+}
+
+function abrirModalConfirmarEntrega(pedidoId) {
+  const p = pedidosData.find((x) => Number(x.id) === Number(pedidoId));
+  if (!p) {
+    showToast("No se encontró el pedido seleccionado.", true);
     return;
   }
 
+  pedidoEntregaActual = p;
+  const totalFac = Number(p.monto_total || 0);
+  const cond = String(p.condicion_pago || "CONTADO").toUpperCase();
+  const metodos = String(p.metodos_pago_resumen || "").toUpperCase();
+
+  document.getElementById("formConfirmarEntrega")?.reset();
+  document.getElementById("entPedidoId").value = String(p.id);
+  document.getElementById("entTituloModal").textContent = `✅ Cierre de Entrega • ${p.numero_factura}`;
+  document.getElementById("entSubtituloModal").textContent = `Motorista: ${p.repartidor_nombre} (${p.repartidor_codigo}) • Zona: ${p.zona_nombre}`;
+
+  const resumenBox = document.getElementById("entResumenPedidoBox");
+  resumenBox.innerHTML = `
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+      <div><strong>Cliente:</strong> ${escapeHtml(p.cliente_nombre)}</div>
+      <div><strong>Total Factura:</strong> <span style="font-family:monospace; font-weight:800; color:#5a3818;">${formatMoney(totalFac)}</span></div>
+      <div><strong>Condición / Pago:</strong> ${escapeHtml(cond)}${metodos ? ` (${escapeHtml(metodos)})` : ""}</div>
+      <div><strong>Despachado:</strong> ${escapeHtml(p.hora_despacho_fmt || "Recién despachado")}</div>
+      <div style="grid-column:1 / -1;"><strong>Dirección:</strong> ${escapeHtml(p.direccion_destino)}</div>
+    </div>
+  `;
+
+  // Sugerir receptor si no es Consumidor Final genérico
+  const inpRec = document.getElementById("entRecibidoPor");
+  const nomCli = String(p.cliente_nombre || "").trim();
+  inpRec.value = (nomCli && nomCli.toLowerCase() !== "consumidor final") ? nomCli : "";
+
+  // Sugerir estado de cobro inteligente según condición y método de pago registrado
+  const selCobro = document.getElementById("entEstadoCobro");
+  const tieneEfectivo = metodos.includes("EFECTIVO");
+  const tieneElectronico = /(TARJETA|TRANSFERENCIA|CHEQUE|SALDO_FAVOR)/.test(metodos);
+
+  if (cond === "CREDITO") {
+    selCobro.value = "CREDITO_CXC";
+  } else if (tieneElectronico && !tieneEfectivo) {
+    selCobro.value = "PAGADO_EN_CAJA";
+  } else {
+    selCobro.value = "COBRADO_COMPLETO";
+  }
+
+  document.getElementById("entMontoCobrado").value = totalFac.toFixed(2);
+  document.getElementById("entResultadoEntrega").value = "CONFORME";
+  document.getElementById("entTipoIncidencia").value = "DISGUSTO_CLIENTE";
+  document.getElementById("entObservaciones").value = "";
+
+  alCambiarEstadoCobroEntrega(true);
+  alCambiarResultadoEntrega();
+
+  document.getElementById("modalConfirmarEntrega")?.classList.add("open");
+  setTimeout(() => inpRec?.focus(), 60);
+}
+
+function cerrarModalConfirmarEntrega() {
+  document.getElementById("modalConfirmarEntrega")?.classList.remove("open");
+  pedidoEntregaActual = null;
+}
+
+function usarNombreClienteReceptor() {
+  if (!pedidoEntregaActual) return;
+  const inp = document.getElementById("entRecibidoPor");
+  if (inp) {
+    inp.value = pedidoEntregaActual.cliente_nombre || "Cliente";
+    inp.focus();
+  }
+}
+
+function alCambiarEstadoCobroEntrega(esInicial = false) {
+  const estado = document.getElementById("entEstadoCobro")?.value || "COBRADO_COMPLETO";
+  const grpMonto = document.getElementById("grupoEntMontoCobrado");
+  const inpMonto = document.getElementById("entMontoCobrado");
+  const totalFac = Number(pedidoEntregaActual?.monto_total || 0);
+
+  const requiereMonto = (estado === "COBRADO_COMPLETO" || estado === "COBRADO_PARCIAL");
+  if (grpMonto) grpMonto.style.display = requiereMonto ? "" : "none";
+  if (inpMonto) {
+    inpMonto.required = requiereMonto;
+    if (estado === "COBRADO_COMPLETO") {
+      if (esInicial || parseFloat(inpMonto.value || "0") < totalFac) {
+        inpMonto.value = totalFac.toFixed(2);
+      }
+    } else if (estado === "COBRADO_PARCIAL") {
+      if (parseFloat(inpMonto.value || "0") >= totalFac || parseFloat(inpMonto.value || "0") <= 0) {
+        inpMonto.value = "";
+      }
+    } else {
+      inpMonto.value = "0.00";
+    }
+  }
+
+  // Si hay faltante o no se cobró, activar automáticamente reporte de incidencia por diferencia de pago
+  if (!esInicial && (estado === "COBRADO_PARCIAL" || estado === "NO_COBRADO")) {
+    const selRes = document.getElementById("entResultadoEntrega");
+    const selInc = document.getElementById("entTipoIncidencia");
+    if (selRes && selRes.value !== "CON_INCIDENCIA") {
+      selRes.value = "CON_INCIDENCIA";
+      if (selInc) selInc.value = "DIFERENCIA_PAGO";
+      alCambiarResultadoEntrega();
+    }
+  }
+
+  actualizarRequisitosObservacionesEntrega();
+  actualizarDiferenciaCobroEntrega();
+}
+
+function actualizarDiferenciaCobroEntrega() {
+  const box = document.getElementById("entDiferenciaCobroInfo");
+  if (!box || !pedidoEntregaActual) return;
+
+  const estado = document.getElementById("entEstadoCobro")?.value || "COBRADO_COMPLETO";
+  const totalFac = Number(pedidoEntregaActual.monto_total || 0);
+  const cobrado = parseFloat(document.getElementById("entMontoCobrado")?.value || "0") || 0;
+
+  if (estado === "PAGADO_EN_CAJA") {
+    box.style.display = "block";
+    box.style.background = "#e3f2fd";
+    box.style.color = "#1565c0";
+    box.textContent = "ℹ️ Pedido prepagado en caja/banco. No había dinero pendiente por cobrar en puerta.";
+    return;
+  }
+  if (estado === "CREDITO_CXC") {
+    box.style.display = "block";
+    box.style.background = "#e3f2fd";
+    box.style.color = "#1565c0";
+    box.textContent = `ℹ️ Factura a Crédito (${formatMoney(totalFac)} cargado a Cuentas por Cobrar).`;
+    return;
+  }
+  if (estado === "NO_COBRADO") {
+    box.style.display = "block";
+    box.style.background = "#ffebee";
+    box.style.color = "#c62828";
+    box.textContent = `⚠️ Pendiente sin cobrar en entrega: -${formatMoney(totalFac)}. Explica el motivo en observaciones.`;
+    return;
+  }
+
+  const dif = Number((cobrado - totalFac).toFixed(2));
+  box.style.display = "block";
+
+  if (estado === "COBRADO_COMPLETO") {
+    if (dif < -0.009) {
+      box.style.background = "#ffebee";
+      box.style.color = "#c62828";
+      box.textContent = `⚠️ Faltan ${formatMoney(Math.abs(dif))} respecto al total. Cambia a "Cobrado Parcial" si no se recibió completo.`;
+    } else if (dif > 0.009) {
+      box.style.background = "#edf7ed";
+      box.style.color = "#1b5e20";
+      box.textContent = `✅ Cobro completo. Cliente pagó con ${formatMoney(cobrado)} (devuelta / excedente: ${formatMoney(dif)}).`;
+    } else {
+      box.style.background = "#edf7ed";
+      box.style.color = "#1b5e20";
+      box.textContent = `✅ Monto exacto verificado (${formatMoney(totalFac)}).`;
+    }
+  } else {
+    // COBRADO_PARCIAL
+    if (cobrado <= 0 || cobrado >= totalFac) {
+      box.style.background = "#fff3e0";
+      box.style.color = "#b25e09";
+      box.textContent = `Ingresa un monto mayor a RD$ 0.00 y menor a ${formatMoney(totalFac)}.`;
+    } else {
+      box.style.background = "#ffebee";
+      box.style.color = "#c62828";
+      box.textContent = `⚠️ Diferencia / Faltante reportado: -${formatMoney(totalFac - cobrado)} (recibido ${formatMoney(cobrado)} de ${formatMoney(totalFac)}).`;
+    }
+  }
+}
+
+function alCambiarResultadoEntrega() {
+  const res = document.getElementById("entResultadoEntrega")?.value || "CONFORME";
+  const grpInc = document.getElementById("grupoEntTipoIncidencia");
+  if (grpInc) {
+    grpInc.style.display = (res === "CON_INCIDENCIA") ? "" : "none";
+  }
+  actualizarRequisitosObservacionesEntrega();
+}
+
+function actualizarRequisitosObservacionesEntrega() {
+  const res = document.getElementById("entResultadoEntrega")?.value || "CONFORME";
+  const cobro = document.getElementById("entEstadoCobro")?.value || "COBRADO_COMPLETO";
+  const obligatorio = (res === "CON_INCIDENCIA" || cobro === "COBRADO_PARCIAL" || cobro === "NO_COBRADO");
+
+  const txt = document.getElementById("entObservaciones");
+  const badge = document.getElementById("entObsRequeridoBadge");
+  if (txt) txt.required = obligatorio;
+  if (badge) {
+    badge.textContent = obligatorio ? "Obligatorio (mín. 8 caracteres)" : "Opcional";
+    badge.style.color = obligatorio ? "#c62828" : "#7a6b5d";
+  }
+}
+
+function agregarObservacionRapidaEntrega(texto) {
+  const txt = document.getElementById("entObservaciones");
+  if (!txt) return;
+  const actual = txt.value.trim();
+  txt.value = actual ? `${actual} ${texto}` : texto;
+  txt.focus();
+}
+
+async function enviarConfirmacionEntrega(e) {
+  e.preventDefault();
+  if (!pedidoEntregaActual) return;
+
+  const pedidoId = parseInt(document.getElementById("entPedidoId").value || "0", 10);
+  const recibidoPor = document.getElementById("entRecibidoPor").value.trim();
+  const estadoCobro = document.getElementById("entEstadoCobro").value;
+  const montoCobrado = parseFloat(document.getElementById("entMontoCobrado").value || "0") || 0;
+  const resultadoEntrega = document.getElementById("entResultadoEntrega").value;
+  const tipoIncidencia = (resultadoEntrega === "CON_INCIDENCIA")
+    ? document.getElementById("entTipoIncidencia").value
+    : "NINGUNA";
+  const observaciones = document.getElementById("entObservaciones").value.trim();
+  const totalFac = Number(pedidoEntregaActual.monto_total || 0);
+
+  if (recibidoPor.length < 2) {
+    showToast("Indica quién recibió el pedido.", true);
+    return;
+  }
+  if (estadoCobro === "COBRADO_COMPLETO" && montoCobrado + 0.01 < totalFac) {
+    showToast("El monto cobrado es menor al total. Selecciona 'Cobrado Parcial' y explica la diferencia.", true);
+    return;
+  }
+  if (estadoCobro === "COBRADO_PARCIAL" && (montoCobrado <= 0 || montoCobrado >= totalFac)) {
+    showToast("Para 'Cobrado Parcial', indica un monto mayor a 0 y menor al total de la factura.", true);
+    return;
+  }
+  if ((resultadoEntrega === "CON_INCIDENCIA" || estadoCobro === "COBRADO_PARCIAL" || estadoCobro === "NO_COBRADO") && observaciones.length < 8) {
+    showToast("Detalla el inconveniente o la diferencia de pago en observaciones (mínimo 8 caracteres).", true);
+    document.getElementById("entObservaciones")?.focus();
+    return;
+  }
+
+  const btn = document.getElementById("btnConfirmarEntregaFinal");
+  const txtOrig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Guardando acta...";
+
   const fd = new FormData();
   fd.append("action", "marcar_entregado");
-  fd.append("pedido_id", pedidoId);
+  fd.append("pedido_id", String(pedidoId));
+  fd.append("recibido_por", recibidoPor);
+  fd.append("estado_cobro", estadoCobro);
+  fd.append("monto_cobrado", montoCobrado.toFixed(2));
+  fd.append("resultado_entrega", resultadoEntrega);
+  fd.append("tipo_incidencia", tipoIncidencia);
+  fd.append("observaciones_entrega", observaciones);
 
   try {
     const res = await fetch("procesar_delivery.php", { method: "POST", body: fd });
     const data = await res.json();
     if (data.status === "success") {
       if (Array.isArray(data.pedidos)) pedidosData = data.pedidos;
-      showToast(data.message || "Entrega confirmada.");
+      cerrarModalConfirmarEntrega();
+      showToast(data.message || "Entrega cerrada correctamente.");
       renderTabla(inputBuscar ? inputBuscar.value : "");
     } else {
-      showToast(data.message || "No se pudo confirmar la entrega.", true);
+      showToast(data.message || "No se pudo cerrar la entrega.", true);
     }
   } catch (err) {
     showToast("Error de conexión al confirmar la entrega.", true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = txtOrig;
   }
 }
 
@@ -390,6 +716,42 @@ async function verDetallePedido(pedidoId) {
     tit.textContent = `Pedido • ${p.numero_factura} (${p.ncf})`;
     sub.textContent = `Estado Delivery: ${p.estado_delivery} • Factura: ${p.estado_factura}`;
 
+    let actaHtml = "";
+    if (String(p.estado_delivery || "").toUpperCase() === "ENTREGADO") {
+      const resEnt = String(p.resultado_entrega || "CONFORME").toUpperCase();
+      const tipInc = String(p.tipo_incidencia || "NINGUNA").toUpperCase();
+      const estCob = String(p.estado_cobro || "").toUpperCase();
+      const montoCob = Number(p.monto_cobrado || 0);
+      const difCob = Number(p.diferencia_cobro || 0);
+      const esInc = (resEnt === "CON_INCIDENCIA" || estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO");
+
+      const bgActa = esInc ? "#fff8eb" : "#edf7ed";
+      const bdActa = esInc ? "#ffcc80" : "#b7dfb9";
+      const clrTit = esInc ? "#b25e09" : "#1b5e20";
+      const lblRes = resEnt === "CON_INCIDENCIA"
+        ? `⚠️ Con Incidencia (${ETIQUETAS_INCIDENCIA[tipInc] || tipInc})`
+        : "✅ Entrega Conforme (Sin novedades)";
+      const lblCob = estCob ? (ETIQUETAS_COBRO[estCob] || estCob) : "No registrado (entrega previa)";
+
+      const montoDetalle = (estCob === "COBRADO_COMPLETO" || estCob === "COBRADO_PARCIAL")
+        ? ` • <strong>Recibido:</strong> ${formatMoney(montoCob)}${difCob !== 0 ? ` • <strong>Diferencia:</strong> <span style="color:${difCob < 0 ? "#c62828" : "#1b5e20"};">${formatMoney(difCob)}</span>` : ""}`
+        : (estCob === "NO_COBRADO" ? ` • <strong style="color:#c62828;">Pendiente: ${formatMoney(difCob)}</strong>` : "");
+
+      actaHtml = `
+        <div style="background:${bgActa}; border:1px solid ${bdActa}; border-radius:8px; padding:12px 14px; margin-bottom:14px; font-size:0.85rem;">
+          <div style="font-weight:800; color:${clrTit}; margin-bottom:6px;">📋 Acta de Cierre de Entrega</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div><strong>Resultado:</strong> ${escapeHtml(lblRes)}</div>
+            <div><strong>Recibido por:</strong> ${escapeHtml(p.recibido_por || "No especificado")}</div>
+            <div style="grid-column:1 / -1;"><strong>Verificación de cobro:</strong> ${escapeHtml(lblCob)}${montoDetalle}</div>
+            ${p.usuario_cierre_nombre ? `<div><strong>Registrado por:</strong> ${escapeHtml(p.usuario_cierre_nombre)}</div>` : ""}
+            ${p.hora_entrega_fmt ? `<div><strong>Fecha cierre:</strong> ${escapeHtml(p.hora_entrega_fmt)}</div>` : ""}
+            <div style="grid-column:1 / -1;"><strong>Observaciones:</strong> ${escapeHtml(p.observaciones_entrega || "Sin observaciones adicionales.")}</div>
+          </div>
+        </div>
+      `;
+    }
+
     const filas = dets.map((d) => `
       <tr>
         <td><strong>${escapeHtml(d.sku)}</strong> — ${escapeHtml(d.producto_nombre)}</td>
@@ -410,9 +772,11 @@ async function verDetallePedido(pedidoId) {
         <div><strong>Vehículo:</strong> ${escapeHtml(p.tipo_vehiculo)} ${p.placa_vehiculo ? `[${escapeHtml(p.placa_vehiculo)}]` : ""}</div>
         <div><strong>Hora Despacho:</strong> ${escapeHtml(p.hora_despacho_fmt || "Pendiente")}</div>
         <div><strong>Hora Entrega:</strong> ${escapeHtml(p.hora_entrega_fmt || "Pendiente")}</div>
-        <div><strong>Total Factura:</strong> <strong>RD$ ${Number(p.monto_total || 0).toFixed(2)}</strong> (${escapeHtml(p.condicion_pago)})</div>
+        <div><strong>Total Factura:</strong> <strong>RD$ ${Number(p.monto_total || 0).toFixed(2)}</strong> (${escapeHtml(p.condicion_pago)}${p.metodos_pago_resumen ? ` • ${escapeHtml(p.metodos_pago_resumen)}` : ""})</div>
         <div><strong>Tiempo Real:</strong> ${p.minutos_viaje !== null ? `<strong>${p.minutos_viaje} min</strong>` : "—"}</div>
       </div>
+
+      ${actaHtml}
 
       <table class="carrito-reglas-table">
         <thead>
@@ -644,7 +1008,7 @@ function abrirEditarHorario(repartidorId, diaSemana, horaInicio) {
 }
 
 async function cerrarModalHorario(forzar = false) {
-  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
+  if (!forzar && typeof confirmarAccionSistema === "function" && !(await confirmarAccionSistema({ titulo: "¿Cancelar operación?", mensaje: "¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.", textoConfirmar: "Sí, Cancelar", textoCancelar: "Volver" }))) return;
   if (modalHorario) modalHorario.classList.remove("open");
 }
 
@@ -666,7 +1030,7 @@ function abrirEditarZona(repartidorId, zonaId) {
 }
 
 async function cerrarModalZona(forzar = false) {
-  if (!forzar && !(await confirmarAccionSistema({ titulo: '¿Cancelar operación?', mensaje: '¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.', textoConfirmar: 'Sí, Cancelar', textoCancelar: 'Volver' }))) return;
+  if (!forzar && typeof confirmarAccionSistema === "function" && !(await confirmarAccionSistema({ titulo: "¿Cancelar operación?", mensaje: "¿Estás seguro de que deseas cancelar? Se perderán los cambios no guardados.", textoConfirmar: "Sí, Cancelar", textoCancelar: "Volver" }))) return;
   if (modalZonaAsignacion) modalZonaAsignacion.classList.remove("open");
 }
 
@@ -723,7 +1087,7 @@ async function guardarHorario(e) {
 
 async function eliminarHorario(repartidorId, diaSemana, horaInicio) {
   const diaTexto = DIAS_SEMANA[Number(diaSemana)] || `Día ${diaSemana}`;
-  if (!(await confirmarAccionSistema({ titulo: '¿Eliminar Horario?', mensaje: `¿Eliminar el horario del ${diaTexto} (${horaInicio})?`, textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) return;
+  if (typeof confirmarAccionSistema === "function" && !(await confirmarAccionSistema({ titulo: "¿Eliminar Horario?", mensaje: `¿Eliminar el horario del ${diaTexto} (${horaInicio})?`, textoConfirmar: "Sí, Eliminar", textoCancelar: "Cancelar", tipo: "peligro" }))) return;
 
   const fd = new FormData();
   fd.append("action", "eliminar_horario");
@@ -829,7 +1193,7 @@ async function toggleRutaPrincipal(repartidorId, zonaId, checked) {
 }
 
 async function eliminarZonaAsignada(repartidorId, zonaId) {
-  if (!(await confirmarAccionSistema({ titulo: '¿Eliminar Zona Asignada?', mensaje: '¿Eliminar esta asignación de zona al repartidor?', textoConfirmar: 'Sí, Eliminar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) return;
+  if (typeof confirmarAccionSistema === "function" && !(await confirmarAccionSistema({ titulo: "¿Eliminar Zona Asignada?", mensaje: "¿Eliminar esta asignación de zona al repartidor?", textoConfirmar: "Sí, Eliminar", textoCancelar: "Cancelar", tipo: "peligro" }))) return;
 
   const fd = new FormData();
   fd.append("action", "eliminar_zona");
@@ -856,6 +1220,15 @@ async function eliminarZonaAsignada(repartidorId, zonaId) {
 // ============================================================================
 // UTILIDADES
 // ============================================================================
+function formatMoney(val) {
+  const num = Number(val) || 0;
+  const signo = num < 0 ? "-" : "";
+  return signo + "RD$ " + Math.abs(num).toLocaleString("es-DO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
 function showToast(msg, isError = false) {
   const toast = document.getElementById("toast");
   if (!toast) return;

@@ -5,12 +5,12 @@
  * Archivo: Ventas y Facturacion/Delivery/procesar_delivery.php
  * House & Ice • Sistema Administrativo (ERP Licorero)
  * Tablas afectadas:
- *   - ventas.pedidos_delivery    (Fases 3 y 4: Despacho, Entrega y Eficiencia)
+ *   - ventas.pedidos_delivery    (Fases 3 y 4: Despacho, Acta de Entrega, Cobro e Incidencias)
  *   - ventas.facturas            (EMITIDA -> EN_TRANSITO -> ENTREGADA)
  *   - identidad.repartidores     (estado_logistico: BASE / EN_RUTA_CON_ESPACIO)
  *   - ventas.repartidor_horarios (Horarios de trabajo)
  *   - ventas.repartidor_zonas    (Asignación de zonas de cobertura)
- *   - seguridad.auditoria        (Bitácora forense JSONB y métricas de eficiencia)
+ *   - seguridad.auditoria        (Bitácora forense JSONB, incidencias y métricas de eficiencia)
  * ============================================================================
  */
 
@@ -113,7 +113,7 @@ function sincronizarEstadoLogisticoRepartidor(PDO $pdo, string $repartidorId): s
 }
 
 /**
- * Devuelve la lista actualizada de pedidos de delivery (filtrada solo para rol Repartidor).
+ * Devuelve la lista actualizada de pedidos de delivery (con acta de cierre, cobro e incidencias).
  */
 function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoId): array
 {
@@ -127,6 +127,25 @@ function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoI
         $params[] = $miEmpleadoId;
     }
 
+    $colsPd = obtenerColumnasTabla($pdo, 'ventas', 'pedidos_delivery');
+    $tieneActa = isset($colsPd['resultado_entrega'], $colsPd['estado_cobro'], $colsPd['observaciones_entrega']);
+
+    $selActa = $tieneActa
+        ? "pd.resultado_entrega,
+           pd.tipo_incidencia,
+           pd.estado_cobro,
+           COALESCE(pd.monto_cobrado, 0) AS monto_cobrado,
+           COALESCE(pd.diferencia_cobro, 0) AS diferencia_cobro,
+           COALESCE(pd.recibido_por, '') AS recibido_por,
+           COALESCE(pd.observaciones_entrega, '') AS observaciones_entrega,"
+        : "NULL::varchar AS resultado_entrega,
+           NULL::varchar AS tipo_incidencia,
+           NULL::varchar AS estado_cobro,
+           0::numeric AS monto_cobrado,
+           0::numeric AS diferencia_cobro,
+           ''::varchar AS recibido_por,
+           ''::text AS observaciones_entrega,";
+
     $sql = "
         SELECT pd.id,
                pd.factura_id,
@@ -134,6 +153,7 @@ function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoI
                pd.direccion_destino,
                pd.zona_id,
                pd.estado_delivery,
+               {$selActa}
                TO_CHAR(pd.hora_despacho, 'DD/MM/YYYY HH12:MI AM') AS hora_despacho_fmt,
                TO_CHAR(pd.hora_entrega,  'DD/MM/YYYY HH12:MI AM') AS hora_entrega_fmt,
                CASE
@@ -149,6 +169,13 @@ function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoI
                f.monto_total,
                f.estado AS estado_factura,
                TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_factura_fmt,
+               COALESCE((
+                   SELECT STRING_AGG(DISTINCT mp.codigo, ', ')
+                   FROM ventas.factura_pagos fp
+                   JOIN tesoreria.detalles_pago dp ON dp.id = fp.detalle_pago_id
+                   JOIN ventas.metodos_pago mp ON mp.id = dp.metodo_pago_id
+                   WHERE fp.factura_id = f.id
+               ), CASE WHEN f.condicion_pago = 'CREDITO' THEN 'CREDITO' ELSE '' END) AS metodos_pago_resumen,
                COALESCE(NULLIF(TRIM(f.razon_social_cliente), ''), pc.nombre_razon_social, 'Consumidor Final') AS cliente_nombre,
                COALESCE(pc.telefono_principal, '') AS cliente_telefono,
                z.nombre AS zona_nombre,
@@ -184,7 +211,7 @@ function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoI
 
 try {
     // =========================================================================
-    // CONSULTA GET: DETALLE DE PRODUCTOS Y RUTA DE UN PEDIDO DELIVERY
+    // CONSULTA GET: DETALLE DE PRODUCTOS, RUTA Y ACTA DE ENTREGA
     // =========================================================================
     if ($metodo === 'GET' && $action === 'detalle_pedido') {
         $pedidoId = intval($_GET['pedido_id'] ?? 0);
@@ -193,8 +220,38 @@ try {
             exit;
         }
 
+        $colsPd = obtenerColumnasTabla($pdo, 'ventas', 'pedidos_delivery');
+        $tieneActa = isset($colsPd['resultado_entrega'], $colsPd['estado_cobro'], $colsPd['observaciones_entrega']);
+        $tieneUsrCierre = isset($colsPd['usuario_cierre_id']);
+
+        $selActa = $tieneActa
+            ? "pd.resultado_entrega,
+               pd.tipo_incidencia,
+               pd.estado_cobro,
+               COALESCE(pd.monto_cobrado, 0) AS monto_cobrado,
+               COALESCE(pd.diferencia_cobro, 0) AS diferencia_cobro,
+               COALESCE(pd.recibido_por, '') AS recibido_por,
+               COALESCE(pd.observaciones_entrega, '') AS observaciones_entrega,"
+            : "NULL::varchar AS resultado_entrega,
+               NULL::varchar AS tipo_incidencia,
+               NULL::varchar AS estado_cobro,
+               0::numeric AS monto_cobrado,
+               0::numeric AS diferencia_cobro,
+               ''::varchar AS recibido_por,
+               ''::text AS observaciones_entrega,";
+
+        $selCierre = $tieneUsrCierre
+            ? "COALESCE(NULLIF(TRIM(puc.nombre_razon_social), ''), uc.username, '') AS usuario_cierre_nombre,"
+            : "''::varchar AS usuario_cierre_nombre,";
+        $joinCierre = $tieneUsrCierre
+            ? "LEFT JOIN seguridad.usuarios uc ON uc.usuario_id = pd.usuario_cierre_id
+               LEFT JOIN identidad.personas puc ON puc.persona_id = uc.persona_id"
+            : "";
+
         $stmtCab = $pdo->prepare("
             SELECT pd.id, pd.factura_id, pd.repartidor_id, pd.direccion_destino, pd.estado_delivery,
+                   {$selActa}
+                   {$selCierre}
                    TO_CHAR(pd.hora_despacho, 'DD/MM/YYYY HH12:MI AM') AS hora_despacho_fmt,
                    TO_CHAR(pd.hora_entrega,  'DD/MM/YYYY HH12:MI AM') AS hora_entrega_fmt,
                    CASE
@@ -206,6 +263,13 @@ try {
                    END AS minutos_viaje,
                    f.numero_factura, COALESCE(f.ncf, 'S/C') AS ncf, f.condicion_pago, f.monto_total, f.estado AS estado_factura,
                    TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_factura_fmt,
+                   COALESCE((
+                       SELECT STRING_AGG(DISTINCT mp.codigo, ', ')
+                       FROM ventas.factura_pagos fp
+                       JOIN tesoreria.detalles_pago dp ON dp.id = fp.detalle_pago_id
+                       JOIN ventas.metodos_pago mp ON mp.id = dp.metodo_pago_id
+                       WHERE fp.factura_id = f.id
+                   ), CASE WHEN f.condicion_pago = 'CREDITO' THEN 'CREDITO' ELSE '' END) AS metodos_pago_resumen,
                    COALESCE(NULLIF(TRIM(f.razon_social_cliente), ''), pc.nombre_razon_social, 'Consumidor Final') AS cliente_nombre,
                    COALESCE(pc.telefono_principal, 'No registrado') AS cliente_telefono,
                    z.nombre AS zona_nombre, z.tarifa_envio, z.tiempo_promedio_min,
@@ -218,6 +282,7 @@ try {
             JOIN identidad.repartidores r   ON r.empleado_id = pd.repartidor_id
             JOIN identidad.empleados e      ON e.empleado_id = r.empleado_id
             JOIN identidad.personas pr      ON pr.persona_id = e.persona_id
+            {$joinCierre}
             WHERE pd.id = ?
             LIMIT 1
         ");
@@ -364,12 +429,60 @@ try {
     }
 
     // =========================================================================
-    // FASE 4: MARCAR ENTREGADO (EN_CAMINO -> ENTREGADO + AUDITORÍA EFICIENCIA)
+    // FASE 4: REGISTRAR CIERRE DETALLADO DE ENTREGA (COBRO, RECEPTOR, INCIDENCIAS)
     // =========================================================================
     if ($action === 'marcar_entregado') {
         $pedidoId = intval($_POST['pedido_id'] ?? 0);
+        $resultadoEntrega = strtoupper(trim((string) ($_POST['resultado_entrega'] ?? 'CONFORME')));
+        $tipoIncidencia = strtoupper(trim((string) ($_POST['tipo_incidencia'] ?? 'NINGUNA')));
+        $estadoCobro = strtoupper(trim((string) ($_POST['estado_cobro'] ?? 'COBRADO_COMPLETO')));
+        $montoCobradoIn = round(floatval($_POST['monto_cobrado'] ?? 0), 2);
+        $recibidoPor = trim((string) ($_POST['recibido_por'] ?? ''));
+        $observaciones = trim((string) ($_POST['observaciones_entrega'] ?? ''));
+
         if ($pedidoId <= 0) {
             echo json_encode(['status' => 'error', 'message' => 'Pedido inválido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        if (!in_array($resultadoEntrega, ['CONFORME', 'CON_INCIDENCIA'], true)) {
+            echo json_encode(['status' => 'error', 'message' => 'Resultado de entrega no válido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $tiposIncValidos = ['NINGUNA', 'DISGUSTO_CLIENTE', 'RETRASO_ENTREGA', 'PRODUCTO_DANADO', 'DIFERENCIA_PAGO', 'DIRECCION_INCORRECTA', 'OTRO'];
+        if (!in_array($tipoIncidencia, $tiposIncValidos, true)) {
+            $tipoIncidencia = ($resultadoEntrega === 'CON_INCIDENCIA') ? 'OTRO' : 'NINGUNA';
+        }
+        if ($resultadoEntrega === 'CONFORME') {
+            $tipoIncidencia = 'NINGUNA';
+        } elseif ($tipoIncidencia === 'NINGUNA') {
+            echo json_encode(['status' => 'error', 'message' => 'Selecciona el tipo de inconveniente reportado en la entrega.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $estadosCobroValidos = ['COBRADO_COMPLETO', 'COBRADO_PARCIAL', 'PAGADO_EN_CAJA', 'CREDITO_CXC', 'NO_COBRADO'];
+        if (!in_array($estadoCobro, $estadosCobroValidos, true)) {
+            echo json_encode(['status' => 'error', 'message' => 'Estado de cobro no válido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        if (mb_strlen($recibidoPor, 'UTF-8') < 2) {
+            echo json_encode(['status' => 'error', 'message' => 'Indica el nombre de la persona que recibió el pedido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        if (mb_strlen($recibidoPor, 'UTF-8') > 120) {
+            $recibidoPor = mb_substr($recibidoPor, 0, 120, 'UTF-8');
+        }
+        if ($montoCobradoIn < 0) {
+            echo json_encode(['status' => 'error', 'message' => 'El monto cobrado no puede ser negativo.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $huboProblemaCobro = in_array($estadoCobro, ['COBRADO_PARCIAL', 'NO_COBRADO'], true);
+        if (($resultadoEntrega === 'CON_INCIDENCIA' || $huboProblemaCobro) && mb_strlen($observaciones, 'UTF-8') < 8) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Debes detallar en las observaciones qué ocurrió con la entrega o con el cobro (mínimo 8 caracteres).'
+            ], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -379,7 +492,7 @@ try {
 
         $stmtPd = $pdo->prepare("
             SELECT pd.id, pd.factura_id, pd.repartidor_id, pd.estado_delivery, pd.hora_despacho,
-                   f.numero_factura, f.estado AS estado_factura,
+                   f.numero_factura, f.estado AS estado_factura, f.condicion_pago, f.monto_total,
                    z.nombre AS zona_nombre, z.tiempo_promedio_min
             FROM ventas.pedidos_delivery pd
             JOIN ventas.facturas f       ON f.id = pd.factura_id
@@ -406,16 +519,96 @@ try {
             exit;
         }
 
-        // 1. Sellar hora_entrega y calcular minutos reales del viaje en PostgreSQL
-        $stmtEnt = $pdo->prepare("
-            UPDATE ventas.pedidos_delivery
-            SET estado_delivery = 'ENTREGADO',
-                hora_despacho   = COALESCE(hora_despacho, CURRENT_TIMESTAMP),
-                hora_entrega    = CURRENT_TIMESTAMP
-            WHERE id = ?
-            RETURNING ROUND(EXTRACT(EPOCH FROM (hora_entrega - hora_despacho)) / 60.0, 1) AS minutos_reales
-        ");
-        $stmtEnt->execute([$pedidoId]);
+        $montoFactura = round(floatval($pd['monto_total'] ?? 0), 2);
+        $montoCobradoFinal = 0.00;
+        $diferenciaCobro = 0.00;
+
+        if ($estadoCobro === 'COBRADO_COMPLETO') {
+            $montoCobradoFinal = ($montoCobradoIn > 0) ? $montoCobradoIn : $montoFactura;
+            if ($montoCobradoFinal + 0.01 < $montoFactura) {
+                $pdo->rollBack();
+                echo json_encode([
+                    'status' => 'error',
+                    'message' => 'El monto cobrado (RD$ ' . number_format($montoCobradoFinal, 2) . ') es menor al total de la factura (RD$ ' . number_format($montoFactura, 2) . '). Marca el cobro como "Cobrado Parcial" y explica la diferencia.'
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $diferenciaCobro = round($montoCobradoFinal - $montoFactura, 2);
+        } elseif ($estadoCobro === 'COBRADO_PARCIAL') {
+            if ($montoCobradoIn <= 0 || $montoCobradoIn >= $montoFactura) {
+                $pdo->rollBack();
+                echo json_encode([
+                    'status' => 'error',
+                    'message' => 'Para "Cobrado Parcial" el monto recibido debe ser mayor a RD$ 0.00 y menor al total de la factura (RD$ ' . number_format($montoFactura, 2) . ').'
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $montoCobradoFinal = $montoCobradoIn;
+            $diferenciaCobro = round($montoCobradoFinal - $montoFactura, 2);
+            if ($resultadoEntrega === 'CONFORME') {
+                $resultadoEntrega = 'CON_INCIDENCIA';
+                $tipoIncidencia = 'DIFERENCIA_PAGO';
+            }
+        } elseif ($estadoCobro === 'NO_COBRADO') {
+            $montoCobradoFinal = 0.00;
+            $diferenciaCobro = round(-$montoFactura, 2);
+            if ($resultadoEntrega === 'CONFORME') {
+                $resultadoEntrega = 'CON_INCIDENCIA';
+                $tipoIncidencia = 'DIFERENCIA_PAGO';
+            }
+        } else {
+            // PAGADO_EN_CAJA o CREDITO_CXC: no había efectivo pendiente por cobrar en puerta
+            $montoCobradoFinal = 0.00;
+            $diferenciaCobro = 0.00;
+        }
+
+        // 1. Sellar hora_entrega, guardar acta detallada y calcular minutos reales en PostgreSQL
+        $colsPd = obtenerColumnasTabla($pdo, 'ventas', 'pedidos_delivery');
+        $tieneActa = isset($colsPd['resultado_entrega'], $colsPd['estado_cobro'], $colsPd['observaciones_entrega']);
+
+        if ($tieneActa) {
+            $sqlEnt = "
+                UPDATE ventas.pedidos_delivery
+                SET estado_delivery       = 'ENTREGADO',
+                    hora_despacho         = COALESCE(hora_despacho, CURRENT_TIMESTAMP),
+                    hora_entrega          = CURRENT_TIMESTAMP,
+                    resultado_entrega     = ?,
+                    tipo_incidencia       = ?,
+                    estado_cobro          = ?,
+                    monto_cobrado         = ?,
+                    diferencia_cobro      = ?,
+                    recibido_por          = ?,
+                    observaciones_entrega = ?" .
+                (isset($colsPd['usuario_cierre_id']) ? ", usuario_cierre_id = ?" : "") . "
+                WHERE id = ?
+                RETURNING ROUND(EXTRACT(EPOCH FROM (hora_entrega - hora_despacho)) / 60.0, 1) AS minutos_reales
+            ";
+            $paramsEnt = [
+                $resultadoEntrega,
+                $tipoIncidencia,
+                $estadoCobro,
+                $montoCobradoFinal,
+                $diferenciaCobro,
+                $recibidoPor,
+                ($observaciones !== '') ? $observaciones : null,
+            ];
+            if (isset($colsPd['usuario_cierre_id'])) {
+                $paramsEnt[] = $usuarioSesionId;
+            }
+            $paramsEnt[] = $pedidoId;
+            $stmtEnt = $pdo->prepare($sqlEnt);
+            $stmtEnt->execute($paramsEnt);
+        } else {
+            $stmtEnt = $pdo->prepare("
+                UPDATE ventas.pedidos_delivery
+                SET estado_delivery = 'ENTREGADO',
+                    hora_despacho   = COALESCE(hora_despacho, CURRENT_TIMESTAMP),
+                    hora_entrega    = CURRENT_TIMESTAMP
+                WHERE id = ?
+                RETURNING ROUND(EXTRACT(EPOCH FROM (hora_entrega - hora_despacho)) / 60.0, 1) AS minutos_reales
+            ");
+            $stmtEnt->execute([$pedidoId]);
+        }
         $minutosReales = floatval($stmtEnt->fetchColumn() ?: 0);
 
         $metaMin = max(1, intval($pd['tiempo_promedio_min'] ?? 30));
@@ -433,12 +626,16 @@ try {
         // 3. Liberar espacio de carga en el repartidor
         $estadoRepNuevo = sincronizarEstadoLogisticoRepartidor($pdo, (string) $pd['repartidor_id']);
 
-        // 4. Auditoría Invisible de Eficiencia (para reportes gerenciales)
+        // 4. Auditoría Forense (distingue entregas con incidencia/faltante vs normales)
+        $accionAud = ($resultadoEntrega === 'CON_INCIDENCIA' || $huboProblemaCobro)
+            ? 'DELIVERY_ENTREGA_CON_INCIDENCIA'
+            : ($cumplioMeta ? 'DELIVERY_ENTREGA_A_TIEMPO' : 'DELIVERY_ENTREGA_CON_RETRASO');
+
         registrarAuditoria(
             $pdo,
             $usuarioSesionId,
             $puedeGestionarConfig ? $usuarioSesionId : null,
-            $cumplioMeta ? 'DELIVERY_ENTREGA_A_TIEMPO' : 'DELIVERY_ENTREGA_CON_RETRASO',
+            $accionAud,
             'ventas.pedidos_delivery',
             [
                 'estado_delivery' => 'EN_CAMINO',
@@ -453,6 +650,14 @@ try {
                 'estado_delivery' => 'ENTREGADO',
                 'estado_factura' => 'ENTREGADA',
                 'estado_logistico' => $estadoRepNuevo,
+                'resultado_entrega' => $resultadoEntrega,
+                'tipo_incidencia' => $tipoIncidencia,
+                'estado_cobro' => $estadoCobro,
+                'monto_factura' => $montoFactura,
+                'monto_cobrado' => $montoCobradoFinal,
+                'diferencia_cobro' => $diferenciaCobro,
+                'recibido_por' => $recibidoPor,
+                'observaciones_entrega' => $observaciones,
                 'tiempo_promedio_min' => $metaMin,
                 'minutos_reales' => $minutosReales,
                 'diferencia_min' => $diferenciaMin,
@@ -467,10 +672,13 @@ try {
         $msgEficiencia = $cumplioMeta
             ? "A tiempo ({$minutosReales} min vs meta de {$metaMin} min)."
             : "Con retraso de +{$diferenciaMin} min ({$minutosReales} min vs meta de {$metaMin} min).";
+        $msgNovedad = ($resultadoEntrega === 'CON_INCIDENCIA')
+            ? " Registrada con incidencia ({$tipoIncidencia})."
+            : " Entrega conforme.";
 
         echo json_encode([
             'status' => 'success',
-            'message' => "Entrega de {$pd['numero_factura']} confirmada. {$msgEficiencia}",
+            'message' => "Entrega de {$pd['numero_factura']} cerrada.{$msgNovedad} {$msgEficiencia}",
             'pedidos' => $pedidosActualizados,
         ], JSON_UNESCAPED_UNICODE);
         exit;

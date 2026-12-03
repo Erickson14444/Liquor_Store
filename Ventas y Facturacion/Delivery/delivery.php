@@ -44,7 +44,26 @@ if ($pdo) {
       $miEmpleadoId = $stEmpMe->fetchColumn() ?: null;
     }
 
-    // 1. Pedidos de Delivery en Vivo (Fases 3 y 4)
+    // 1. Pedidos de Delivery en Vivo (Fases 3 y 4 + Acta de Entrega e Incidencias)
+    $colsPd = obtenerColumnasTabla($pdo, 'ventas', 'pedidos_delivery');
+    $tieneActa = isset($colsPd['resultado_entrega'], $colsPd['estado_cobro'], $colsPd['observaciones_entrega']);
+
+    $selActa = $tieneActa
+      ? "pd.resultado_entrega,
+         pd.tipo_incidencia,
+         pd.estado_cobro,
+         COALESCE(pd.monto_cobrado, 0) AS monto_cobrado,
+         COALESCE(pd.diferencia_cobro, 0) AS diferencia_cobro,
+         COALESCE(pd.recibido_por, '') AS recibido_por,
+         COALESCE(pd.observaciones_entrega, '') AS observaciones_entrega,"
+      : "NULL::varchar AS resultado_entrega,
+         NULL::varchar AS tipo_incidencia,
+         NULL::varchar AS estado_cobro,
+         0::numeric AS monto_cobrado,
+         0::numeric AS diferencia_cobro,
+         ''::varchar AS recibido_por,
+         ''::text AS observaciones_entrega,";
+
     $wherePed = (!$puedeVerTodosPedidos && $miEmpleadoId) ? "WHERE pd.repartidor_id = ?" : "";
     $paramsPed = (!$puedeVerTodosPedidos && $miEmpleadoId) ? [$miEmpleadoId] : [];
 
@@ -55,6 +74,7 @@ if ($pdo) {
                    pd.direccion_destino,
                    pd.zona_id,
                    pd.estado_delivery,
+                   {$selActa}
                    TO_CHAR(pd.hora_despacho, 'DD/MM/YYYY HH12:MI AM') AS hora_despacho_fmt,
                    TO_CHAR(pd.hora_entrega,  'DD/MM/YYYY HH12:MI AM') AS hora_entrega_fmt,
                    CASE
@@ -70,6 +90,13 @@ if ($pdo) {
                    f.monto_total,
                    f.estado AS estado_factura,
                    TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_factura_fmt,
+                   COALESCE((
+                       SELECT STRING_AGG(DISTINCT mp.codigo, ', ')
+                       FROM ventas.factura_pagos fp
+                       JOIN tesoreria.detalles_pago dp ON dp.id = fp.detalle_pago_id
+                       JOIN ventas.metodos_pago mp ON mp.id = dp.metodo_pago_id
+                       WHERE fp.factura_id = f.id
+                   ), CASE WHEN f.condicion_pago = 'CREDITO' THEN 'CREDITO' ELSE '' END) AS metodos_pago_resumen,
                    COALESCE(NULLIF(TRIM(f.razon_social_cliente), ''), pc.nombre_razon_social, 'Consumidor Final') AS cliente_nombre,
                    COALESCE(pc.telefono_principal, '') AS cliente_telefono,
                    z.nombre AS zona_nombre,
@@ -164,16 +191,23 @@ $kpiPendientes = 0;
 $kpiEnCamino = 0;
 $kpiEntregados = 0;
 $kpiRetrasos = 0;
+$kpiIncidencias = 0;
+
 foreach ($pedidos as $p) {
   $est = strtoupper((string) $p['estado_delivery']);
-  if ($est === 'PENDIENTE')
+  if ($est === 'PENDIENTE') {
     $kpiPendientes++;
-  elseif ($est === 'EN_CAMINO')
+  } elseif ($est === 'EN_CAMINO') {
     $kpiEnCamino++;
-  elseif ($est === 'ENTREGADO') {
+  } elseif ($est === 'ENTREGADO') {
     $kpiEntregados++;
     if ($p['minutos_viaje'] !== null && floatval($p['minutos_viaje']) > floatval($p['tiempo_promedio_min'] ?? 30)) {
       $kpiRetrasos++;
+    }
+    $resEnt = strtoupper((string) ($p['resultado_entrega'] ?? ''));
+    $estCob = strtoupper((string) ($p['estado_cobro'] ?? ''));
+    if ($resEnt === 'CON_INCIDENCIA' || in_array($estCob, ['COBRADO_PARCIAL', 'NO_COBRADO'], true)) {
+      $kpiIncidencias++;
     }
   }
 }
@@ -186,6 +220,59 @@ foreach ($pedidos as $p) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Despacho Delivery • Pedidos, Horarios y Zonas | House &amp; Ice</title>
   <link rel="stylesheet" href="../styles.css?v=17" />
+  <style>
+    .deliv-chip-btn {
+      padding: 3px 9px;
+      border-radius: 99px;
+      border: 1px solid #dcc7a8;
+      background: #faf6ef;
+      color: #5a3818;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .deliv-chip-btn:hover {
+      background: #f2e4cc;
+      border-color: #a66e2e;
+    }
+
+    .deliv-badge-inc {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      background: #fff3e0;
+      color: #b25e09;
+      border: 1px solid #ffcc80;
+    }
+
+    .deliv-badge-cobro-ok {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: #edf7ed;
+      color: #1b5e20;
+      border: 1px solid #c8e6c9;
+    }
+
+    .deliv-badge-cobro-warn {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      background: #ffebee;
+      color: #c62828;
+      border: 1px solid #ef9a9a;
+    }
+  </style>
 </head>
 
 <body>
@@ -211,10 +298,10 @@ foreach ($pedidos as $p) {
             <span class="user-role-text"><?= htmlspecialchars($sesionRol) ?></span>
             <span class="user-bullet">•</span>
             <?php if (function_exists('renderizarPillCajaTopbar')): ?>
-              <?= renderizarPillCajaTopbar() ?>
+                <?= renderizarPillCajaTopbar() ?>
             <?php else: ?>
-              <span class="user-caja-pill open"><span class="pill-dot green"></span> Caja
-                0<?= htmlspecialchars((string) $sesionCajaId) ?></span>
+                <span class="user-caja-pill open"><span class="pill-dot green"></span> Caja
+                  0<?= htmlspecialchars((string) $sesionCajaId) ?></span>
             <?php endif; ?>
           </div>
         </div>
@@ -230,7 +317,7 @@ foreach ($pedidos as $p) {
         <div>
           <h1 class="page-title">Despacho Delivery • Pedidos, Horarios y Zonas</h1>
           <p class="page-subtitle" id="pageSubtitle">
-            Monitor de salidas y entregas en vivo con auditoría de tiempos, asignación de turnos y cobertura por zona
+            Monitor de salidas y entregas en vivo con acta de cobro, incidencias, auditoría de tiempos y cobertura por zona
           </p>
         </div>
         <div style="display: flex; gap: 10px;">
@@ -242,29 +329,35 @@ foreach ($pedidos as $p) {
 
       <!-- RESUMEN KPI DEL MONITOR DE PEDIDOS -->
       <div id="kpiGridDelivery"
-        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px;">
+        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; margin-bottom: 18px;">
         <div style="background: #fff; border: 1px solid #ffe0b2; border-radius: 10px; padding: 14px 16px;">
-          <div style="font-size: 0.76rem; color: #e65100; font-weight: 700;">PENDIENTES EN PUERTA</div>
+          <div style="font-size: 0.74rem; color: #e65100; font-weight: 700;">PENDIENTES EN PUERTA</div>
           <div id="kpiValPendientes" style="font-size: 1.5rem; font-weight: 800; color: #e65100; margin-top: 4px;">
             <?= $kpiPendientes ?>
           </div>
         </div>
         <div style="background: #fff; border: 1px solid #bbdefb; border-radius: 10px; padding: 14px 16px;">
-          <div style="font-size: 0.76rem; color: #1565c0; font-weight: 700;">EN CAMINO (EN RUTA)</div>
+          <div style="font-size: 0.74rem; color: #1565c0; font-weight: 700;">EN CAMINO (EN RUTA)</div>
           <div id="kpiValEnCamino" style="font-size: 1.5rem; font-weight: 800; color: #1565c0; margin-top: 4px;">
             <?= $kpiEnCamino ?>
           </div>
         </div>
         <div style="background: #fff; border: 1px solid #c8e6c9; border-radius: 10px; padding: 14px 16px;">
-          <div style="font-size: 0.76rem; color: #2e7d32; font-weight: 700;">ENTREGADOS</div>
+          <div style="font-size: 0.74rem; color: #2e7d32; font-weight: 700;">ENTREGADOS</div>
           <div id="kpiValEntregados" style="font-size: 1.5rem; font-weight: 800; color: #2e7d32; margin-top: 4px;">
             <?= $kpiEntregados ?>
           </div>
         </div>
         <div style="background: #fff; border: 1px solid #ffcdd2; border-radius: 10px; padding: 14px 16px;">
-          <div style="font-size: 0.76rem; color: #c62828; font-weight: 700;">ENTREGAS CON RETRASO</div>
+          <div style="font-size: 0.74rem; color: #c62828; font-weight: 700;">ENTREGAS CON RETRASO</div>
           <div id="kpiValRetrasos" style="font-size: 1.5rem; font-weight: 800; color: #c62828; margin-top: 4px;">
             <?= $kpiRetrasos ?>
+          </div>
+        </div>
+        <div style="background: #fff; border: 1px solid #ffcc80; border-radius: 10px; padding: 14px 16px;">
+          <div style="font-size: 0.74rem; color: #b25e09; font-weight: 700;">CON INCIDENCIA / NOVEDAD</div>
+          <div id="kpiValIncidencias" style="font-size: 1.5rem; font-weight: 800; color: #b25e09; margin-top: 4px;">
+            <?= $kpiIncidencias ?>
           </div>
         </div>
       </div>
@@ -276,14 +369,14 @@ foreach ($pedidos as $p) {
           <span class="tab-badge" id="badgeTabPedidos"><?= count($pedidos) ?></span>
         </button>
         <?php if ($puedeGestionarConfig): ?>
-          <button type="button" class="tab-btn" id="tabHorarios" onclick="cambiarPestana('horarios')">
-            <span>🕒 Asignar Horario de Trabajo</span>
-            <span class="tab-badge" id="badgeTabHorarios"><?= count($horarios) ?></span>
-          </button>
-          <button type="button" class="tab-btn" id="tabZonas" onclick="cambiarPestana('zonas')">
-            <span>📍 Asignar Zona de Delivery</span>
-            <span class="tab-badge" id="badgeTabZonas"><?= count($zonasAsignadas) ?></span>
-          </button>
+            <button type="button" class="tab-btn" id="tabHorarios" onclick="cambiarPestana('horarios')">
+              <span>🕒 Asignar Horario de Trabajo</span>
+              <span class="tab-badge" id="badgeTabHorarios"><?= count($horarios) ?></span>
+            </button>
+            <button type="button" class="tab-btn" id="tabZonas" onclick="cambiarPestana('zonas')">
+              <span>📍 Asignar Zona de Delivery</span>
+              <span class="tab-badge" id="badgeTabZonas"><?= count($zonasAsignadas) ?></span>
+            </button>
         <?php endif; ?>
       </div>
 
@@ -296,12 +389,13 @@ foreach ($pedidos as $p) {
           </div>
 
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <select id="filtroEstadoPedido" class="form-control" style="width: 175px; height: 38px;"
+            <select id="filtroEstadoPedido" class="form-control" style="width: 205px; height: 38px;"
               onchange="filtrarDatos()">
               <option value="">Todos los estados</option>
               <option value="PENDIENTE">PENDIENTE</option>
               <option value="EN_CAMINO">EN CAMINO</option>
               <option value="ENTREGADO">ENTREGADO</option>
+              <option value="CON_INCIDENCIA">⚠️ CON INCIDENCIA / NOVEDAD</option>
               <option value="CANCELADO">CANCELADO</option>
             </select>
 
@@ -331,7 +425,7 @@ foreach ($pedidos as $p) {
   </div>
 
   <!-- ========================================================================= -->
-  <!-- MODAL 0: DETALLE DEL PEDIDO DELIVERY (PRODUCTOS, DIRECCIÓN Y TIEMPOS)     -->
+  <!-- MODAL 0: DETALLE DEL PEDIDO DELIVERY (PRODUCTOS, RUTA Y ACTA DE ENTREGA)  -->
   <!-- ========================================================================= -->
   <div class="modal-overlay" id="modalDetallePedido"
     onclick="if(event.target.id==='modalDetallePedido') cerrarModalDetallePedido()">
@@ -340,12 +434,12 @@ foreach ($pedidos as $p) {
         <div>
           <h2 class="modal-title" id="detPedTitulo" style="margin: 0;">Detalle del Pedido Delivery</h2>
           <p class="modal-subtitle" id="detPedSub"
-            style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Hoja de ruta y artículos a entregar
+            style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Hoja de ruta, artículos y reporte de cierre
           </p>
         </div>
         <button type="button" class="btn-sm btn-secondary" onclick="cerrarModalDetallePedido()">✕</button>
       </div>
-      <div class="modal-body" id="detPedBody" style="max-height: 70vh; overflow-y: auto;">
+      <div class="modal-body" id="detPedBody" style="max-height: 74vh; overflow-y: auto;">
         <p style="color: #888;">Consultando información del pedido...</p>
       </div>
       <div class="modal-footer">
@@ -354,162 +448,272 @@ foreach ($pedidos as $p) {
     </div>
   </div>
 
-  <?php if ($puedeGestionarConfig): ?>
-    <!-- ========================================================================= -->
-    <!-- MODAL 1: ASIGNAR / EDITAR HORARIO DE TRABAJO                              -->
-    <!-- ========================================================================= -->
-    <div class="modal-overlay" id="modalHorario">
-      <div class="modal-box" style="max-width: 560px;">
-        <div class="modal-header">
-          <div>
-            <h2 class="modal-title" id="modalHorarioTitle">Asignar Horario de Trabajo</h2>
-            <p class="modal-subtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Configura el
-              día laboral y el turno asignado al repartidor</p>
+  <!-- ========================================================================= -->
+  <!-- MODAL 0B: ACTA DETALLADA DE CIERRE DE ENTREGA (COBRO E INCIDENCIAS)       -->
+  <!-- ========================================================================= -->
+  <div class="modal-overlay" id="modalConfirmarEntrega"
+    onclick="if(event.target.id==='modalConfirmarEntrega') cerrarModalConfirmarEntrega()">
+    <div class="modal-box" style="max-width: 620px; width: 94vw;">
+      <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h2 class="modal-title" id="entTituloModal" style="margin: 0;">✅ Registrar Cierre de Entrega</h2>
+          <p class="modal-subtitle" id="entSubtituloModal"
+            style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">
+            Detalla el dinero recibido, quién recibió el pedido y si hubo algún inconveniente
+          </p>
+        </div>
+        <button type="button" class="btn-sm btn-secondary" onclick="cerrarModalConfirmarEntrega()">✕</button>
+      </div>
+
+      <form id="formConfirmarEntrega" onsubmit="enviarConfirmacionEntrega(event)">
+        <input type="hidden" id="entPedidoId" value="" />
+        <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; max-height: 72vh; overflow-y: auto;">
+          <!-- Resumen de la factura / cliente -->
+          <div id="entResumenPedidoBox"
+            style="background: #faf7f2; border: 1px solid #e7dcc8; border-radius: 8px; padding: 10px 12px; font-size: 0.84rem; color: #3d2c1e;">
+          </div>
+
+          <!-- Quién recibió el pedido -->
+          <div class="form-group" style="margin: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <label class="form-label" for="entRecibidoPor" style="margin: 0;">RECIBIDO POR (NOMBRE / RELACIÓN) *</label>
+              <button type="button" class="deliv-chip-btn" onclick="usarNombreClienteReceptor()">Usar nombre del cliente</button>
+            </div>
+            <input type="text" id="entRecibidoPor" class="form-control" required minlength="2" maxlength="120"
+              placeholder="Ej. El mismo cliente, recepción del residencial, familiar..." />
+          </div>
+
+          <!-- Verificación de dinero / cobro -->
+          <div style="background: #fff; border: 1px solid #e7dcc8; border-radius: 8px; padding: 12px;">
+            <div style="font-size: 0.78rem; font-weight: 800; color: #5a3818; margin-bottom: 8px;">💵 VERIFICACIÓN DE COBRO / DINERO</div>
+            <div class="form-row" style="display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px;">
+              <div class="form-group" style="margin: 0;">
+                <label class="form-label" for="entEstadoCobro">ESTADO DEL PAGO EN ENTREGA *</label>
+                <select id="entEstadoCobro" class="form-control" onchange="alCambiarEstadoCobroEntrega()">
+                  <option value="COBRADO_COMPLETO">✅ Cobrado Completo</option>
+                  <option value="COBRADO_PARCIAL">⚠️ Cobrado Parcial (Faltante)</option>
+                  <option value="PAGADO_EN_CAJA">🏦 Ya Pagado en Caja / Transferencia</option>
+                  <option value="CREDITO_CXC">📋 Factura a Crédito (CxC)</option>
+                  <option value="NO_COBRADO">❌ No Cobrado (Inconveniente)</option>
+                </select>
+              </div>
+              <div class="form-group" id="grupoEntMontoCobrado" style="margin: 0;">
+                <label class="form-label" for="entMontoCobrado">MONTO RECIBIDO (RD$) *</label>
+                <input type="number" step="0.01" min="0" id="entMontoCobrado" class="form-control"
+                  style="font-family: monospace; font-weight: 800;" oninput="actualizarDiferenciaCobroEntrega()" />
+              </div>
+            </div>
+            <div id="entDiferenciaCobroInfo"
+              style="display: none; margin-top: 8px; padding: 7px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 700;">
+            </div>
+          </div>
+
+          <!-- Resultado de la entrega e incidencias -->
+          <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="form-group" style="margin: 0;">
+              <label class="form-label" for="entResultadoEntrega">RESULTADO DE LA ENTREGA *</label>
+              <select id="entResultadoEntrega" class="form-control" onchange="alCambiarResultadoEntrega()">
+                <option value="CONFORME">✅ Entrega Conforme (Sin novedades)</option>
+                <option value="CON_INCIDENCIA">⚠️ Con Incidencia / Inconveniente</option>
+              </select>
+            </div>
+            <div class="form-group" id="grupoEntTipoIncidencia" style="margin: 0; display: none;">
+              <label class="form-label" for="entTipoIncidencia">TIPO DE INCONVENIENTE *</label>
+              <select id="entTipoIncidencia" class="form-control">
+                <option value="DISGUSTO_CLIENTE">😠 Disgusto / queja del cliente</option>
+                <option value="RETRASO_ENTREGA">⏱️ Retraso en la entrega</option>
+                <option value="PRODUCTO_DANADO">🍾 Producto dañado / incompleto</option>
+                <option value="DIFERENCIA_PAGO">💵 Diferencia o problema de pago</option>
+                <option value="DIRECCION_INCORRECTA">📍 Dirección incorrecta / difícil acceso</option>
+                <option value="OTRO">📝 Otro inconveniente</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Observaciones detalladas -->
+          <div class="form-group" style="margin: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <label class="form-label" for="entObservaciones" style="margin: 0;">OBSERVACIONES / DETALLE DE LA ENTREGA</label>
+              <span id="entObsRequeridoBadge" style="font-size: 0.72rem; font-weight: 700; color: #7a6b5d;">Opcional</span>
+            </div>
+            <textarea id="entObservaciones" class="form-control" rows="3" maxlength="500"
+              placeholder="Ej. Pedido entregado en mano sin novedad, o detalle del disgusto del cliente / faltante de pago..."></textarea>
+            <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
+              <button type="button" class="deliv-chip-btn" onclick="agregarObservacionRapidaEntrega('Entregado completo y cliente conforme.')">Cliente conforme</button>
+              <button type="button" class="deliv-chip-btn" onclick="agregarObservacionRapidaEntrega('Cliente expresó disgusto por el tiempo de espera.')">Disgusto por demora</button>
+              <button type="button" class="deliv-chip-btn" onclick="agregarObservacionRapidaEntrega('Se entregó con diferencia en el pago; requiere seguimiento en caja.')">Diferencia en pago</button>
+              <button type="button" class="deliv-chip-btn" onclick="agregarObservacionRapidaEntrega('Pedido dejado en recepción / seguridad con autorización del cliente.')">Dejado en recepción</button>
+            </div>
           </div>
         </div>
 
-        <form id="formHorario" onsubmit="guardarHorario(event)">
-          <div class="modal-body">
-            <input type="hidden" id="horOrigRepartidorId" value="" />
-            <input type="hidden" id="horOrigDiaSemana" value="" />
-            <input type="hidden" id="horOrigHoraInicio" value="" />
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="cerrarModalConfirmarEntrega()">Cancelar</button>
+          <button type="submit" class="btn btn-gold" id="btnConfirmarEntregaFinal"
+            style="background: #2e7d32; border-color: #2e7d32; color: #fff;">
+            ✅ Guardar Acta y Cerrar Entrega
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-            <div class="form-group">
-              <label class="form-label" for="horRepartidorId">REPARTIDOR *</label>
-              <select id="horRepartidorId" class="form-control" required>
-                <option value="">-- Seleccione el Repartidor --</option>
-                <?php foreach ($repartidores as $rep): ?>
-                  <option value="<?= htmlspecialchars($rep['empleado_id']) ?>">
-                    <?= htmlspecialchars($rep['nombre_razon_social']) ?> (<?= htmlspecialchars($rep['codigo_empleado']) ?> •
-                    <?= htmlspecialchars($rep['tipo_vehiculo']) ?>
-                    <?= !empty($rep['placa_vehiculo']) ? ' [' . htmlspecialchars($rep['placa_vehiculo']) . ']' : '' ?>)
-                  </option>
-                <?php endforeach; ?>
-              </select>
+  <?php if ($puedeGestionarConfig): ?>
+      <!-- ========================================================================= -->
+      <!-- MODAL 1: ASIGNAR / EDITAR HORARIO DE TRABAJO                              -->
+      <!-- ========================================================================= -->
+      <div class="modal-overlay" id="modalHorario">
+        <div class="modal-box" style="max-width: 560px;">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title" id="modalHorarioTitle">Asignar Horario de Trabajo</h2>
+              <p class="modal-subtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Configura el
+                día laboral y el turno asignado al repartidor</p>
             </div>
+          </div>
 
-            <div class="form-group">
-              <div class="days-header-row">
-                <label class="form-label" style="margin-bottom: 0;">DÍAS DE LA SEMANA *</label>
-                <div class="days-quick-actions">
-                  <button type="button" class="btn-day-preset"
-                    onclick="seleccionarDiasPreset([1,2,3,4,5])">Lun–Vie</button>
-                  <button type="button" class="btn-day-preset"
-                    onclick="seleccionarDiasPreset([1,2,3,4,5,6])">Lun–Sáb</button>
-                  <button type="button" class="btn-day-preset" onclick="seleccionarDiasPreset([6,7])">Fin Sem.</button>
-                  <button type="button" class="btn-day-preset"
-                    onclick="seleccionarDiasPreset([1,2,3,4,5,6,7])">Todos</button>
-                  <button type="button" class="btn-day-preset" onclick="seleccionarDiasPreset([])">Limpiar</button>
+          <form id="formHorario" onsubmit="guardarHorario(event)">
+            <div class="modal-body">
+              <input type="hidden" id="horOrigRepartidorId" value="" />
+              <input type="hidden" id="horOrigDiaSemana" value="" />
+              <input type="hidden" id="horOrigHoraInicio" value="" />
+
+              <div class="form-group">
+                <label class="form-label" for="horRepartidorId">REPARTIDOR *</label>
+                <select id="horRepartidorId" class="form-control" required>
+                  <option value="">-- Seleccione el Repartidor --</option>
+                  <?php foreach ($repartidores as $rep): ?>
+                      <option value="<?= htmlspecialchars($rep['empleado_id']) ?>">
+                        <?= htmlspecialchars($rep['nombre_razon_social']) ?> (<?= htmlspecialchars($rep['codigo_empleado']) ?> •
+                        <?= htmlspecialchars($rep['tipo_vehiculo']) ?>
+                        <?= !empty($rep['placa_vehiculo']) ? ' [' . htmlspecialchars($rep['placa_vehiculo']) . ']' : '' ?>)
+                      </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <div class="days-header-row">
+                  <label class="form-label" style="margin-bottom: 0;">DÍAS DE LA SEMANA *</label>
+                  <div class="days-quick-actions">
+                    <button type="button" class="btn-day-preset"
+                      onclick="seleccionarDiasPreset([1,2,3,4,5])">Lun–Vie</button>
+                    <button type="button" class="btn-day-preset"
+                      onclick="seleccionarDiasPreset([1,2,3,4,5,6])">Lun–Sáb</button>
+                    <button type="button" class="btn-day-preset" onclick="seleccionarDiasPreset([6,7])">Fin Sem.</button>
+                    <button type="button" class="btn-day-preset"
+                      onclick="seleccionarDiasPreset([1,2,3,4,5,6,7])">Todos</button>
+                    <button type="button" class="btn-day-preset" onclick="seleccionarDiasPreset([])">Limpiar</button>
+                  </div>
+                </div>
+
+                <div class="days-check-grid" id="gridDiasSemana">
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="1"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Lunes</span></label>
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="2"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Martes</span></label>
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="3"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Miércoles</span></label>
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="4"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Jueves</span></label>
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="5"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Viernes</span></label>
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="6"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Sábado</span></label>
+                  <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="7"
+                      onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
+                      class="day-check-name">Domingo</span></label>
                 </div>
               </div>
 
-              <div class="days-check-grid" id="gridDiasSemana">
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="1"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Lunes</span></label>
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="2"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Martes</span></label>
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="3"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Miércoles</span></label>
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="4"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Jueves</span></label>
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="5"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Viernes</span></label>
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="6"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Sábado</span></label>
-                <label class="day-check-card"><input type="checkbox" class="chk-dia-horario" value="7"
-                    onchange="actualizarEstiloDias()" /><span class="day-check-box">✓</span><span
-                    class="day-check-name">Domingo</span></label>
+              <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+                <div class="form-group">
+                  <label class="form-label" for="horHoraInicio">HORA DE INICIO *</label>
+                  <input type="time" id="horHoraInicio" class="form-control" required />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="horHoraFin">HORA DE FIN *</label>
+                  <input type="time" id="horHoraFin" class="form-control" required />
+                </div>
               </div>
             </div>
 
-            <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div class="form-group">
-                <label class="form-label" for="horHoraInicio">HORA DE INICIO *</label>
-                <input type="time" id="horHoraInicio" class="form-control" required />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="horHoraFin">HORA DE FIN *</label>
-                <input type="time" id="horHoraFin" class="form-control" required />
-              </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" onclick="cerrarModalHorario()">Cancelar</button>
+              <button type="submit" class="btn btn-gold" id="btnGuardarHorario">Guardar Horario</button>
             </div>
-          </div>
-
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" onclick="cerrarModalHorario()">Cancelar</button>
-            <button type="submit" class="btn btn-gold" id="btnGuardarHorario">Guardar Horario</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- ========================================================================= -->
-    <!-- MODAL 2: ASIGNAR / EDITAR ZONA DE DELIVERY                                -->
-    <!-- ========================================================================= -->
-    <div class="modal-overlay" id="modalZonaAsignacion">
-      <div class="modal-box" style="max-width: 560px;">
-        <div class="modal-header">
-          <div>
-            <h2 class="modal-title" id="modalZonaTitle">Asignar Zona de Delivery</h2>
-            <p class="modal-subtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Vincula un
-              sector de entrega al repartidor y define la prioridad de la ruta</p>
-          </div>
+          </form>
         </div>
-
-        <form id="formZonaAsignacion" onsubmit="guardarZonaAsignacion(event)">
-          <div class="modal-body">
-            <input type="hidden" id="zonOrigRepartidorId" value="" />
-            <input type="hidden" id="zonOrigZonaId" value="" />
-
-            <div class="form-group">
-              <label class="form-label" for="zonRepartidorId">REPARTIDOR *</label>
-              <select id="zonRepartidorId" class="form-control" required>
-                <option value="">-- Seleccione el Repartidor --</option>
-                <?php foreach ($repartidores as $rep): ?>
-                  <option value="<?= htmlspecialchars($rep['empleado_id']) ?>">
-                    <?= htmlspecialchars($rep['nombre_razon_social']) ?> (<?= htmlspecialchars($rep['codigo_empleado']) ?> •
-                    <?= htmlspecialchars($rep['tipo_vehiculo']) ?> • Cap: <?= intval($rep['capacidad_pedidos']) ?> ped.)
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="zonZonaId">ZONA DE DELIVERY *</label>
-              <select id="zonZonaId" class="form-control" required>
-                <option value="">-- Seleccione la Zona Geográfica --</option>
-                <?php foreach ($zonasDelivery as $z):
-                  $esActivaZ = ($z['activa'] === true || $z['activa'] === 't' || $z['activa'] === 1 || $z['activa'] === '1');
-                  ?>
-                  <option value="<?= intval($z['id']) ?>">
-                    <?= htmlspecialchars($z['nombre']) ?> (RD$ <?= number_format((float) $z['tarifa_envio'], 2) ?> •
-                    ~<?= intval($z['tiempo_promedio_min']) ?> min<?= !$esActivaZ ? ' [INACTIVA]' : '' ?>)
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="zonEsRutaPrincipal">¿ES RUTA PRINCIPAL? *</label>
-              <select id="zonEsRutaPrincipal" class="form-control" required>
-                <option value="false">No • Ruta Secundaria / Cobertura de Apoyo</option>
-                <option value="true">Sí • Ruta Principal Prioritaria del Repartidor</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" onclick="cerrarModalZona()">Cancelar</button>
-            <button type="submit" class="btn btn-gold" id="btnGuardarZona">Guardar Asignación</button>
-          </div>
-        </form>
       </div>
-    </div>
+
+      <!-- ========================================================================= -->
+      <!-- MODAL 2: ASIGNAR / EDITAR ZONA DE DELIVERY                                -->
+      <!-- ========================================================================= -->
+      <div class="modal-overlay" id="modalZonaAsignacion">
+        <div class="modal-box" style="max-width: 560px;">
+          <div class="modal-header">
+            <div>
+              <h2 class="modal-title" id="modalZonaTitle">Asignar Zona de Delivery</h2>
+              <p class="modal-subtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Vincula un
+                sector de entrega al repartidor y define la prioridad de la ruta</p>
+            </div>
+          </div>
+
+          <form id="formZonaAsignacion" onsubmit="guardarZonaAsignacion(event)">
+            <div class="modal-body">
+              <input type="hidden" id="zonOrigRepartidorId" value="" />
+              <input type="hidden" id="zonOrigZonaId" value="" />
+
+              <div class="form-group">
+                <label class="form-label" for="zonRepartidorId">REPARTIDOR *</label>
+                <select id="zonRepartidorId" class="form-control" required>
+                  <option value="">-- Seleccione el Repartidor --</option>
+                  <?php foreach ($repartidores as $rep): ?>
+                      <option value="<?= htmlspecialchars($rep['empleado_id']) ?>">
+                        <?= htmlspecialchars($rep['nombre_razon_social']) ?> (<?= htmlspecialchars($rep['codigo_empleado']) ?> •
+                        <?= htmlspecialchars($rep['tipo_vehiculo']) ?> • Cap: <?= intval($rep['capacidad_pedidos']) ?> ped.)
+                      </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="zonZonaId">ZONA DE DELIVERY *</label>
+                <select id="zonZonaId" class="form-control" required>
+                  <option value="">-- Seleccione la Zona Geográfica --</option>
+                  <?php foreach ($zonasDelivery as $z):
+                    $esActivaZ = ($z['activa'] === true || $z['activa'] === 't' || $z['activa'] === 1 || $z['activa'] === '1');
+                    ?>
+                      <option value="<?= intval($z['id']) ?>">
+                        <?= htmlspecialchars($z['nombre']) ?> (RD$ <?= number_format((float) $z['tarifa_envio'], 2) ?> •
+                        ~<?= intval($z['tiempo_promedio_min']) ?> min<?= !$esActivaZ ? ' [INACTIVA]' : '' ?>)
+                      </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="zonEsRutaPrincipal">¿ES RUTA PRINCIPAL? *</label>
+                <select id="zonEsRutaPrincipal" class="form-control" required>
+                  <option value="false">No • Ruta Secundaria / Cobertura de Apoyo</option>
+                  <option value="true">Sí • Ruta Principal Prioritaria del Repartidor</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" onclick="cerrarModalZona()">Cancelar</button>
+              <button type="submit" class="btn btn-gold" id="btnGuardarZona">Guardar Asignación</button>
+            </div>
+          </form>
+        </div>
+      </div>
   <?php endif; ?>
 
   <div class="toast" id="toast">Operación exitosa</div>
@@ -520,7 +724,7 @@ foreach ($pedidos as $p) {
     data-zonas-asignadas="<?= htmlspecialchars(json_encode($zonasAsignadas, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>"
     style="display: none;"></div>
 
-  <script src="delivery.js?v=<?= time() ?>"></script>
+  <script src="delivery.js?v=<?= filemtime(__DIR__ . '/delivery.js') ?>"></script>
 </body>
 
 </html>

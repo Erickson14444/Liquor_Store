@@ -12,6 +12,9 @@ require_once __DIR__ . '/../../config/auditoria_helper.php';
 
 requerirSesionActiva(false, '../../Login y Menu/login.php');
 
+// Cada carga nueva del POS inicia sin descuentos manuales pendientes en sesión
+unset($_SESSION['pos_descuentos_manuales']);
+
 $metodosPago = [];
 $secuenciasFiscales = [];
 $almacenes = [];
@@ -224,9 +227,6 @@ foreach ($secuenciasFiscales as $sec) {
       padding: 2px 8px;
       border-radius: 6px;
     }
-
-
-
 
     .btn-close:hover {
       color: #211813;
@@ -446,6 +446,91 @@ foreach ($secuenciasFiscales as $sec) {
       font-weight: 600;
       margin-bottom: 12px;
       display: none;
+    }
+
+    /* Banner y controles de Descuento Manual con PIN de Supervisor */
+    .pos-desc-manual-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #fff9ec;
+      border: 1px solid #e6c280;
+      border-left: 4px solid #a66e2e;
+      color: #5a3818;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      margin-bottom: 12px;
+    }
+
+    .pos-btn-desc-linea {
+      margin-top: 3px;
+      padding: 2px 7px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      border-radius: 5px;
+      border: 1px solid #d8b888;
+      background: #fffcf5;
+      color: #794a15;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      transition: all 0.14s ease;
+    }
+
+    .pos-btn-desc-linea:hover {
+      background: #f7ecd8;
+      border-color: #a66e2e;
+    }
+
+    .pos-btn-desc-linea.activo {
+      background: #e8f5e9;
+      border-color: #81c784;
+      color: #1b5e20;
+    }
+
+    .pos-btn-desc-quitar {
+      margin-top: 3px;
+      margin-left: 3px;
+      padding: 2px 6px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      border-radius: 5px;
+      border: 1px solid #ef9a9a;
+      background: #fff5f5;
+      color: #c62828;
+      cursor: pointer;
+    }
+
+    .pos-desc-manual-tag {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      background: #fdf3dc;
+      color: #7a4c14;
+      border: 1px solid #e6c280;
+    }
+
+    .desc-motivo-chip {
+      padding: 3px 9px;
+      border-radius: 99px;
+      border: 1px solid #dcc7a8;
+      background: #faf6ef;
+      color: #5a3818;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .desc-motivo-chip:hover {
+      background: #f2e4cc;
+      border-color: #a66e2e;
     }
 
     /* Notificaciones inteligentes de promociones elegibles */
@@ -835,7 +920,8 @@ foreach ($secuenciasFiscales as $sec) {
       <div class="page-header" style="align-items: center;">
         <div>
           <h1 class="page-title">Facturación (Punto de Venta POS)</h1>
-          <p class="page-subtitle">Motor fiscal DGII, promociones automáticas, cupones, descarga FEFO y Split Universal
+          <p class="page-subtitle">Motor fiscal DGII, promociones automáticas, descuentos con PIN, cupones, descarga
+            FEFO y Split Universal
             de pagos</p>
         </div>
         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
@@ -862,13 +948,13 @@ foreach ($secuenciasFiscales as $sec) {
             🧾 Facturas Emitidas (<?= count($facturasRecientes) ?>)
           </button>
 
-          <!-- 4. PEDIDO A DOMICILIO (SIN PARÉNTESIS) -->
+          <!-- 4. PEDIDO A DOMICILIO -->
           <button type="button" class="btn btn-outline pos-btn-sync" id="btnAbrirPedidoDelivery"
             onclick="abrirModalPedidoDelivery()" title="Configurar pedido a domicilio">
             🛵 Pedido a Domicilio
           </button>
 
-          <!-- 5. FINALIZAR / EMPEZAR TURNO (MÁS GRANDE QUE LOS ANTERIORES) -->
+          <!-- 5. FINALIZAR / EMPEZAR TURNO -->
           <?php if (!empty($sesionCajaActiva)): ?>
             <button type="button" class="btn btn-gold pos-btn-turno" onclick="abrirModalArqueoFacturacion()"
               style="background: #965318; border-color: #965318; color: #fff;" title="Finalizar turno y arqueo">
@@ -887,7 +973,7 @@ foreach ($secuenciasFiscales as $sec) {
             </a>
           <?php endif; ?>
 
-          <!-- 6. EMITIR FACTURA (EL MÁS GRANDE DE TODOS AL FINAL DE LA LÍNEA) -->
+          <!-- 6. EMITIR FACTURA -->
           <?php if (!$puedeFacturar): ?>
             <button type="button" class="pos-btn-emitir" id="btnGuardarFactura" disabled title="Caja cerrada o en arqueo">
               🔒 <?= $enCuadreCaja ? 'En Arqueo' : 'Sin Turno' ?>
@@ -1057,7 +1143,7 @@ foreach ($secuenciasFiscales as $sec) {
         Cobro.
       </div>
 
-      <!-- BANNERS DINÁMICOS (DELIVERY, COTIZACIÓN, CASHBACK, SUGERENCIAS PROMO, ALERTAS STOCK) -->
+      <!-- BANNERS DINÁMICOS (DELIVERY, COTIZACIÓN, DESCUENTO MANUAL, CASHBACK, SUGERENCIAS PROMO, ALERTAS STOCK) -->
       <div id="bannerPedidoDeliveryActivo" class="pos-delivery-summary-bar" style="display: none;">
         <div class="pos-delivery-summary-info">
           <span class="pos-delivery-badge-icon">🛵</span>
@@ -1079,22 +1165,40 @@ foreach ($secuenciasFiscales as $sec) {
         <button type="button" class="btn-sm btn-outline" onclick="desvincularCotizacion()">Quitar Vínculo</button>
       </div>
 
+      <div id="bannerDescuentoManualFactura" class="pos-desc-manual-banner">
+        <div id="textoDescuentoManualFactura"></div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <button type="button" class="btn-sm btn-outline"
+            onclick="abrirModalDescuentoManual('FACTURA')">Editar</button>
+          <button type="button" class="btn-sm btn-danger" onclick="quitarDescuentoManual('FACTURA')">Quitar</button>
+        </div>
+      </div>
+
       <div id="bannerCashbackPreview" class="pos-cashback-banner"></div>
       <div id="bannerSugerenciasPromos" class="pos-promo-alerts-wrap"></div>
       <div id="bannerAlertasStock" class="pos-stock-alert-banner"></div>
 
       <!-- TABLA PRINCIPAL: DETALLE DE PARTIDAS EN CARRITO -->
       <div class="table-card pos-cart-card">
-        <div class="table-card-top" style="display: flex; align-items: center; justify-content: space-between;">
+        <div class="table-card-top"
+          style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
           <div class="table-card-info" style="display: flex; align-items: center; gap: 10px;">
             <h2 class="table-card-title">Detalle de Partidas en Carrito</h2>
             <span class="badge-count" id="badgeArticulosCarrito">0 Artículos</span>
           </div>
-          <button type="button" class="btn btn-outline pos-btn-sync" id="btnLimpiarCarrito"
-            onclick="limpiarCarritoConConfirmacion()" style="display: none; color: #b71c1c; border-color: #f0c5c1;"
-            title="Vaciar todos los artículos del carrito">
-            🗑️ Vaciar Carrito
-          </button>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline pos-btn-sync" id="btnDescuentoFacturaPin"
+              onclick="abrirModalDescuentoManual('FACTURA')"
+              style="display: none; border-color: #d4a359; color: #794a15; background: #fffcf5;"
+              title="Aplicar descuento general a la factura con PIN de supervisor">
+              🔐 Desc. Factura (PIN)
+            </button>
+            <button type="button" class="btn btn-outline pos-btn-sync" id="btnLimpiarCarrito"
+              onclick="limpiarCarritoConConfirmacion()" style="display: none; color: #b71c1c; border-color: #f0c5c1;"
+              title="Vaciar todos los artículos del carrito">
+              🗑️ Vaciar Carrito
+            </button>
+          </div>
         </div>
 
         <div class="table-wrapper">
@@ -1457,20 +1561,20 @@ foreach ($secuenciasFiscales as $sec) {
       <form id="formPedidoDelivery" onsubmit="confirmarPedidoDeliveryModal(event)">
         <div class="modal-body">
           <div class="form-group">
-            <label for="inputBuscarZonaDelivery" class="form-label">ZONA DE ENTREGA (SUMA TARIFA A LA FACTURA) *:</label>
+            <label for="inputBuscarZonaDelivery" class="form-label">ZONA DE ENTREGA (SUMA TARIFA A LA FACTURA)
+              *:</label>
             <input type="text" id="inputBuscarZonaDelivery" class="form-control" autocomplete="off"
-              placeholder="🔍 Buscar zona por nombre o tarifa..."
-              oninput="filtrarListaZonasDelivery()"
+              placeholder="🔍 Buscar zona por nombre o tarifa..." oninput="filtrarListaZonasDelivery()"
               style="margin-bottom: 8px;" />
             <div id="listaZonasDeliveryModal"
               style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px; max-height: 155px; overflow-y: auto; padding: 6px; border: 1px solid #e6ddd0; border-radius: 8px; background: #fcfaf7;">
               <?php foreach ($zonasDelivery as $z): ?>
-                <button type="button" class="pos-zona-pick-btn"
-                  data-zona-id="<?= (int) $z['id'] ?>"
+                <button type="button" class="pos-zona-pick-btn" data-zona-id="<?= (int) $z['id'] ?>"
                   data-zona-buscar="<?= htmlspecialchars(mb_strtolower($z['nombre'] . ' ' . $z['tarifa_envio'], 'UTF-8')) ?>"
                   onclick="seleccionarZonaDeliveryRapida(<?= (int) $z['id'] ?>)"
                   style="text-align: left; padding: 8px 10px; border: 1px solid #e2d8c8; border-radius: 7px; background: #fff; cursor: pointer; transition: all 0.12s; display: flex; flex-direction: column; gap: 2px;">
-                  <span style="font-weight: 700; font-size: 0.83rem; color: #2c2017;"><?= htmlspecialchars($z['nombre']) ?></span>
+                  <span
+                    style="font-weight: 700; font-size: 0.83rem; color: #2c2017;"><?= htmlspecialchars($z['nombre']) ?></span>
                   <span style="font-size: 0.74rem; color: #7a6b5d;">
                     RD$ <?= number_format((float) $z['tarifa_envio'], 2) ?> • ~<?= (int) $z['tiempo_promedio_min'] ?> min
                   </span>
@@ -1604,7 +1708,8 @@ foreach ($secuenciasFiscales as $sec) {
               <label for="cliDocumento" class="form-label">Número de Documento *</label>
               <input type="text" id="cliDocumento" class="form-control" required placeholder="001-1234567-8"
                 maxlength="13" oninput="aplicarMascaraDocClienteRapido()" onblur="buscarPersonaClienteRapidoPos()" />
-              <small id="cliPosPersonaFeedback" style="display: none; color: #2e7d52; font-weight: 600; font-size: 0.72rem; margin-top: 3px;"></small>
+              <small id="cliPosPersonaFeedback"
+                style="display: none; color: #2e7d52; font-weight: 600; font-size: 0.72rem; margin-top: 3px;"></small>
             </div>
           </div>
           <div class="form-group">
@@ -1733,7 +1838,8 @@ foreach ($secuenciasFiscales as $sec) {
         <a id="btnTicketDetFacPos" href="#" target="_blank" class="btn btn-outline" style="text-decoration: none;"
           title="Ver Ticket Térmico 80mm">🧾 Ticket 80mm</a>
         <button type="button" class="btn btn-outline"
-          onclick="imprimirPdfDirecto(document.getElementById('btnTicketDetFacPos').getAttribute('href'))">🖨️ Imprimir Ticket</button>
+          onclick="imprimirPdfDirecto(document.getElementById('btnTicketDetFacPos').getAttribute('href'))">🖨️ Imprimir
+          Ticket</button>
         <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalDetalleFactura')">Cerrar</button>
       </div>
     </div>
@@ -1929,6 +2035,101 @@ foreach ($secuenciasFiscales as $sec) {
     </div>
   </div>
 
+  <!-- ==================================================================== -->
+  <!-- MODAL 9: DESCUENTO MANUAL CON PIN DE SUPERVISOR (FACTURA / PRODUCTO) -->
+  <!-- ==================================================================== -->
+  <div id="modalDescuentoManual" class="modal-overlay" style="z-index: 1260;">
+    <div class="modal-box" style="max-width: 520px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="tituloModalDescManual">🔐 Descuento Autorizado por Supervisor</h3>
+          <p class="modal-subtitle" id="subtituloModalDescManual">Aplica un porcentaje o monto fijo antes de impuestos
+            con PIN</p>
+        </div>
+        <button type="button" class="btn-close" onclick="cerrarModal('modalDescuentoManual')">&times;</button>
+      </div>
+      <form id="formDescuentoManual" onsubmit="enviarDescuentoManual(event)">
+        <input type="hidden" id="descManAlcance" value="FACTURA" />
+        <input type="hidden" id="descManProductoId" value="0" />
+        <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
+          <div id="descManContextoBox"
+            style="background: #faf7f2; border: 1px solid #e7dcc8; border-radius: 8px; padding: 10px 12px; font-size: 0.84rem; color: #3d2c1e;">
+          </div>
+
+          <div class="form-row-2" style="margin-bottom: 0;">
+            <div class="form-group" style="margin: 0;">
+              <label for="descManTipo" class="form-label">TIPO DE DESCUENTO *</label>
+              <select id="descManTipo" class="form-control" onchange="actualizarUiDescuentoManual()">
+                <option value="PORCENTAJE">Porcentaje (%)</option>
+                <option value="MONTO_FIJO">Monto Fijo (RD$)</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label for="descManValor" class="form-label" id="descManValorLabel">PORCENTAJE (%) *</label>
+              <input type="number" step="0.01" min="0.01" max="100" id="descManValor" class="form-control" required
+                placeholder="Ej. 10" style="font-family: monospace; font-weight: 800;"
+                oninput="actualizarPreviewDescuentoManual()" />
+            </div>
+          </div>
+
+          <div id="descManPreview"
+            style="font-size: 0.82rem; font-weight: 700; color: #2e7d32; background: #edf7ed; border: 1px solid #c8e6c9; border-radius: 6px; padding: 7px 10px; display: none;">
+          </div>
+
+          <div class="form-group" style="margin: 0;">
+            <label for="descManMotivo" class="form-label">MOTIVO / JUSTIFICACIÓN *</label>
+            <input type="text" id="descManMotivo" class="form-control" required minlength="4" maxlength="255"
+              placeholder="Ej. Cliente frecuente con compra de alto volumen" />
+            <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
+              <button type="button" class="desc-motivo-chip"
+                onclick="seleccionarMotivoDescuento('Cliente frecuente')">Cliente frecuente</button>
+              <button type="button" class="desc-motivo-chip"
+                onclick="seleccionarMotivoDescuento('Compra por volumen / cantidad')">Por cantidad</button>
+              <button type="button" class="desc-motivo-chip"
+                onclick="seleccionarMotivoDescuento('Cortesía autorizada por gerencia')">Cortesía gerencial</button>
+              <button type="button" class="desc-motivo-chip"
+                onclick="seleccionarMotivoDescuento('Ajuste comercial en caja')">Ajuste comercial</button>
+            </div>
+          </div>
+
+          <div style="background: #fff8e1; border: 1.5px dashed #e6c280; padding: 12px; border-radius: 8px;">
+            <div style="font-weight: 800; color: #794a15; margin-bottom: 8px; font-size: 0.8rem;">🔐 AUTORIZACIÓN DEL
+              SUPERVISOR</div>
+            <div class="form-row-2" style="margin-bottom: 0;">
+              <div class="form-group" style="margin: 0;">
+                <label for="descManSupervisorId" class="form-label">Supervisor *</label>
+                <select id="descManSupervisorId" class="form-control" required>
+                  <option value="">-- Seleccionar --</option>
+                  <?php foreach ($supervisoresAutorizados as $sup): ?>
+                    <option value="<?= htmlspecialchars($sup['usuario_id']) ?>">
+                      <?= htmlspecialchars($sup['nombre_completo'] . ' (' . $sup['username'] . ')') ?>
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+              <div class="form-group" style="margin: 0;">
+                <label for="descManPin" class="form-label">PIN de Supervisor *</label>
+                <input type="password" id="descManPin" class="form-control" required inputmode="numeric" maxlength="6"
+                  placeholder="••••••"
+                  style="text-align: center; font-family: monospace; letter-spacing: 4px; font-weight: 800;"
+                  oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6);" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+          <button type="button" class="btn btn-danger" id="btnQuitarDescManualModal" style="display: none;"
+            onclick="quitarDescuentoManualDesdeModal()">Quitar Descuento</button>
+          <div style="display: flex; gap: 8px; margin-left: auto;">
+            <button type="button" class="btn btn-secondary"
+              onclick="cerrarModal('modalDescuentoManual')">Cancelar</button>
+            <button type="submit" class="btn btn-gold" id="btnSubmitDescManual">🔐 Autorizar y Aplicar</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -1936,7 +2137,7 @@ foreach ($secuenciasFiscales as $sec) {
     window.POS_NCF_INFO = <?= json_encode($ncfDisponibles, JSON_UNESCAPED_UNICODE) ?>;
     window.POS_METODOS_PAGO = <?= json_encode($metodosPago, JSON_UNESCAPED_UNICODE) ?>;
   </script>
-  <script src="facturacion.js?v=<?= time() ?>"></script>
+  <script src="facturacion.js?v=<?= filemtime(__DIR__ . '/facturacion.js') ?>"></script>
 </body>
 
 </html>

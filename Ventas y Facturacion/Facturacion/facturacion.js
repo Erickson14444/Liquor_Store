@@ -15,6 +15,8 @@ let creditoB04Verificado = null;
 let timerCatPos = null;
 let timerCliPos = null;
 let resultadosClientesPos = [];
+let abortCtrlCarrito = null;
+let descManBaseActual = 0;
 
 const CLIENTE_CONSUMIDOR_FINAL = {
   cliente_id: 'CONSUMIDOR_FINAL',
@@ -173,7 +175,6 @@ async function buscarClientesPos() {
     const data = await res.json();
     const listaDb = Array.isArray(data.clientes) ? data.clientes : [];
 
-    // Incluir Consumidor Final primero si la búsqueda está vacía o coincide con su texto
     const incluirCf = (!q || 'consumidor final mostrador'.includes(q.toLowerCase()));
     resultadosClientesPos = incluirCf ? [{ ...CLIENTE_CONSUMIDOR_FINAL }, ...listaDb] : listaDb;
 
@@ -431,7 +432,7 @@ function agregarDesdeCatalogoPos(pmId, cbId, etiqueta) {
 }
 
 /* ==========================================================================
-   GESTIÓN DEL CARRITO + RECÁLCULO EN SERVIDOR (PROMOS, CUPÓN, IMPUESTOS)
+   GESTIÓN DEL CARRITO + RECÁLCULO EN SERVIDOR (PROMOS, DESC. MANUAL, IMPUESTOS)
    ========================================================================== */
 function agregarItemCrudoAlCarrito(pmId, cbId, cantidad = 1) {
   const existente = carritoRaw.find(
@@ -479,28 +480,59 @@ function fijarCantidadProducto(pmId, valor) {
   recalcularCarritoServidor();
 }
 
-function quitarProductoDelCarrito(pmId) {
+async function quitarProductoDelCarrito(pmId) {
+  const lineaAct = (ultimoCalculo?.lineas || []).find((l) => Number(l.producto_maestro_id) === Number(pmId));
   carritoRaw = carritoRaw.filter((it) => Number(it.producto_maestro_id) !== Number(pmId));
+
+  if (carritoRaw.length === 0) {
+    await limpiarDescuentosManualesEnServidor('TODOS', 0);
+  } else if (lineaAct && Number(lineaAct.monto_descuento_manual || 0) > 0) {
+    await limpiarDescuentosManualesEnServidor('PRODUCTO', Number(pmId));
+  }
+
   recalcularCarritoServidor();
 }
 
 async function limpiarCarritoConConfirmacion() {
   if (carritoRaw.length === 0) return;
-  if (!(await confirmarAccionSistema({ titulo: '¿Vaciar carrito?', mensaje: '¿Deseas vaciar todos los productos del carrito?', textoConfirmar: 'Sí, Vaciar', textoCancelar: 'Cancelar', tipo: 'peligro' }))) return;
+  const confirmar = typeof confirmarAccionSistema === 'function'
+    ? await confirmarAccionSistema({
+      titulo: '¿Vaciar carrito?',
+      mensaje: '¿Deseas vaciar todos los productos del carrito?',
+      textoConfirmar: 'Sí, Vaciar',
+      textoCancelar: 'Cancelar',
+      tipo: 'peligro'
+    })
+    : (typeof confirmarSistema === 'function'
+      ? await confirmarSistema('¿Deseas vaciar todos los productos del carrito?', { titulo: 'Vaciar Carrito', tipo: 'peligro', textoBoton: 'Sí, Vaciar' })
+      : true);
+
+  if (!confirmar) return;
+
   carritoRaw = [];
   cuponCodigoActivo = '';
   document.getElementById('inputCodigoCupon').value = '';
   document.getElementById('btnQuitarCupon').style.display = 'none';
   desvincularCotizacion();
+  await limpiarDescuentosManualesEnServidor('TODOS', 0);
   recalcularCarritoServidor();
 }
 
 async function recalcularCarritoServidor() {
   if (carritoRaw.length === 0) {
+    if (abortCtrlCarrito) {
+      abortCtrlCarrito.abort();
+      abortCtrlCarrito = null;
+    }
     ultimoCalculo = null;
     renderizarCarritoDesdeCalculo(null);
     return;
   }
+
+  if (abortCtrlCarrito) {
+    abortCtrlCarrito.abort();
+  }
+  abortCtrlCarrito = new AbortController();
 
   const almacenId = parseInt(document.getElementById('selectAlmacenPos')?.value || '0', 10);
   const clienteId = clienteSeleccionadoPos.cliente_id || 'CONSUMIDOR_FINAL';
@@ -511,6 +543,7 @@ async function recalcularCarritoServidor() {
     const res = await fetch('procesar_facturacion.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      signal: abortCtrlCarrito.signal,
       body: JSON.stringify({
         accion: 'evaluar_carrito',
         partidas: carritoRaw,
@@ -535,8 +568,241 @@ async function recalcularCarritoServidor() {
     ultimoCalculo = data.calculo;
     renderizarCarritoDesdeCalculo(ultimoCalculo);
   } catch (err) {
+    if (err?.name === 'AbortError') return;
     mostrarToast('Error de red al calcular totales del carrito.', 'error');
   }
+}
+
+/* ==========================================================================
+   DESCUENTOS MANUALES AUTORIZADOS CON PIN DE SUPERVISOR (FACTURA / PRODUCTO)
+   ========================================================================== */
+function abrirModalDescuentoManual(alcance = 'FACTURA', productoId = 0) {
+  if (!ultimoCalculo || !Array.isArray(ultimoCalculo.lineas) || ultimoCalculo.lineas.length === 0) {
+    mostrarToast('Agrega al menos un producto al carrito para aplicar un descuento.', 'error');
+    return;
+  }
+
+  const alc = String(alcance || 'FACTURA').toUpperCase();
+  const pmId = Number(productoId || 0);
+
+  document.getElementById('formDescuentoManual')?.reset();
+  document.getElementById('descManAlcance').value = alc;
+  document.getElementById('descManProductoId').value = String(pmId);
+  document.getElementById('descManPin').value = '';
+
+  const tituloEl = document.getElementById('tituloModalDescManual');
+  const subEl = document.getElementById('subtituloModalDescManual');
+  const ctxBox = document.getElementById('descManContextoBox');
+  const btnQuitar = document.getElementById('btnQuitarDescManualModal');
+
+  let existente = null;
+
+  if (alc === 'PRODUCTO') {
+    const ln = ultimoCalculo.lineas.find((x) => Number(x.producto_maestro_id) === pmId);
+    if (!ln) {
+      mostrarToast('Producto no encontrado en el carrito.', 'error');
+      return;
+    }
+    descManBaseActual = Math.max(0, Number((Number(ln.monto_subtotal || 0) - Number(ln.monto_descuento_promo || 0)).toFixed(2)));
+    if (descManBaseActual <= 0) {
+      mostrarToast('Este producto ya tiene el 100% descontado por promoción.', 'error');
+      return;
+    }
+
+    tituloEl.textContent = '🔐 Descuento por Producto (PIN)';
+    subEl.textContent = 'Se aplica sobre la línea antes de calcular impuestos DGII';
+    ctxBox.innerHTML = `
+      <div><strong>Producto:</strong> ${escaparHtml(ln.sku)} — ${escaparHtml(ln.producto_nombre)}</div>
+      <div style="margin-top:3px;"><strong>Base disponible tras promos:</strong> <span style="font-family:monospace; font-weight:800;">${formatearMoneda(descManBaseActual)}</span> (${ln.cantidad_presentacion} • ${ln.cantidad_unidades} uds.)</div>
+    `;
+
+    if (Number(ln.monto_descuento_manual || 0) > 0) {
+      existente = {
+        tipo: ln.descuento_manual_tipo || 'PORCENTAJE',
+        valor: Number(ln.descuento_manual_valor || 0),
+        motivo: ln.descuento_manual_motivo || '',
+        supervisor_id: ln.descuento_manual_supervisor_id || ''
+      };
+    }
+  } else {
+    const baseTrasLineas = Number(ultimoCalculo.monto_subtotal || 0)
+      - Number(ultimoCalculo.monto_desc_promos || 0)
+      - Number(ultimoCalculo.monto_desc_manual_lineas || 0)
+      - Number(ultimoCalculo.monto_desc_cupon || 0);
+    descManBaseActual = Math.max(0, Number(baseTrasLineas.toFixed(2)));
+
+    if (descManBaseActual <= 0) {
+      mostrarToast('No queda base imponible disponible para descontar en esta factura.', 'error');
+      return;
+    }
+
+    tituloEl.textContent = '🔐 Descuento General a la Factura (PIN)';
+    subEl.textContent = 'Se prorratea sobre las líneas antes de calcular impuestos DGII';
+    ctxBox.innerHTML = `
+      <div><strong>Cliente:</strong> ${escaparHtml(clienteSeleccionadoPos.nombre_razon_social)}</div>
+      <div style="margin-top:3px;"><strong>Base disponible para descuento:</strong> <span style="font-family:monospace; font-weight:800;">${formatearMoneda(descManBaseActual)}</span> (${ultimoCalculo.lineas.length} producto(s))</div>
+    `;
+
+    if (ultimoCalculo.descuento_manual_factura) {
+      existente = ultimoCalculo.descuento_manual_factura;
+    }
+  }
+
+  if (existente) {
+    document.getElementById('descManTipo').value = existente.tipo || 'PORCENTAJE';
+    document.getElementById('descManValor').value = Number(existente.valor || 0);
+    document.getElementById('descManMotivo').value = existente.motivo || '';
+    if (existente.supervisor_id) {
+      document.getElementById('descManSupervisorId').value = existente.supervisor_id;
+    }
+    btnQuitar.style.display = 'inline-flex';
+  } else {
+    document.getElementById('descManTipo').value = 'PORCENTAJE';
+    document.getElementById('descManValor').value = '';
+    document.getElementById('descManMotivo').value = '';
+    btnQuitar.style.display = 'none';
+  }
+
+  actualizarUiDescuentoManual();
+  abrirModal('modalDescuentoManual');
+  setTimeout(() => document.getElementById('descManValor')?.focus(), 70);
+}
+
+function actualizarUiDescuentoManual() {
+  const tipo = document.getElementById('descManTipo')?.value || 'PORCENTAJE';
+  const lbl = document.getElementById('descManValorLabel');
+  const inp = document.getElementById('descManValor');
+
+  if (tipo === 'PORCENTAJE') {
+    if (lbl) lbl.textContent = 'PORCENTAJE (%) *';
+    if (inp) {
+      inp.max = '100';
+      inp.placeholder = 'Ej. 10';
+    }
+  } else {
+    if (lbl) lbl.textContent = `MONTO FIJO (${obtenerSimboloMoneda()}) *`;
+    if (inp) {
+      inp.max = String(descManBaseActual.toFixed(2));
+      inp.placeholder = 'Ej. 250.00';
+    }
+  }
+  actualizarPreviewDescuentoManual();
+}
+
+function actualizarPreviewDescuentoManual() {
+  const prev = document.getElementById('descManPreview');
+  if (!prev) return;
+
+  const tipo = document.getElementById('descManTipo')?.value || 'PORCENTAJE';
+  const val = parseFloat(document.getElementById('descManValor')?.value || '0');
+
+  if (isNaN(val) || val <= 0 || descManBaseActual <= 0) {
+    prev.style.display = 'none';
+    return;
+  }
+
+  const rebaja = (tipo === 'PORCENTAJE')
+    ? Math.min(descManBaseActual, Number((descManBaseActual * (Math.min(100, val) / 100)).toFixed(2)))
+    : Math.min(descManBaseActual, Number(val.toFixed(2)));
+  const nuevaBase = Math.max(0, Number((descManBaseActual - rebaja).toFixed(2)));
+
+  prev.style.display = 'block';
+  prev.innerHTML = `💰 Descuento estimado antes de impuestos: <strong>-${formatearMoneda(rebaja)}</strong> • Base resultante: <strong>${formatearMoneda(nuevaBase)}</strong>`;
+}
+
+function seleccionarMotivoDescuento(texto) {
+  const inp = document.getElementById('descManMotivo');
+  if (inp) {
+    inp.value = texto;
+    inp.focus();
+  }
+}
+
+async function enviarDescuentoManual(e) {
+  e.preventDefault();
+  const alcance = document.getElementById('descManAlcance').value;
+  const productoId = parseInt(document.getElementById('descManProductoId').value || '0', 10);
+  const tipoDesc = document.getElementById('descManTipo').value;
+  const valor = parseFloat(document.getElementById('descManValor').value || '0');
+  const motivo = document.getElementById('descManMotivo').value.trim();
+  const supervisorId = document.getElementById('descManSupervisorId').value;
+  const pin = document.getElementById('descManPin').value.trim();
+
+  if (isNaN(valor) || valor <= 0) {
+    mostrarToast('Ingresa un valor de descuento mayor a cero.', 'error');
+    return;
+  }
+  if (tipoDesc === 'PORCENTAJE' && valor > 100) {
+    mostrarToast('El porcentaje no puede superar el 100%.', 'error');
+    return;
+  }
+  if (motivo.length < 4) {
+    mostrarToast('Ingresa una justificación del descuento (mínimo 4 caracteres).', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('btnSubmitDescManual');
+  const txtOrig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Validando PIN...';
+
+  try {
+    const res = await fetch('procesar_facturacion.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({
+        accion: 'autorizar_descuento_manual',
+        alcance: alcance,
+        producto_maestro_id: productoId,
+        tipo_descuento: tipoDesc,
+        valor: valor,
+        motivo: motivo,
+        supervisor_id: supervisorId,
+        pin_autorizacion: pin
+      })
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      mostrarToast(data.mensaje || 'No se pudo autorizar el descuento.', 'error');
+      return;
+    }
+
+    cerrarModal('modalDescuentoManual');
+    await recalcularCarritoServidor();
+    mostrarToast(data.mensaje || 'Descuento manual aplicado.');
+  } catch (err) {
+    mostrarToast('Error de red al validar el PIN de supervisor.', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = txtOrig;
+  }
+}
+
+async function limpiarDescuentosManualesEnServidor(alcance = 'TODOS', productoId = 0) {
+  try {
+    await fetch('procesar_facturacion.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({
+        accion: 'quitar_descuento_manual',
+        alcance: alcance,
+        producto_maestro_id: Number(productoId || 0)
+      })
+    });
+  } catch (err) { }
+}
+
+async function quitarDescuentoManual(alcance = 'FACTURA', productoId = 0) {
+  await limpiarDescuentosManualesEnServidor(alcance, productoId);
+  await recalcularCarritoServidor();
+  mostrarToast('Descuento manual retirado.');
+}
+
+async function quitarDescuentoManualDesdeModal() {
+  const alcance = document.getElementById('descManAlcance').value;
+  const productoId = parseInt(document.getElementById('descManProductoId').value || '0', 10);
+  cerrarModal('modalDescuentoManual');
+  await quitarDescuentoManual(alcance, productoId);
 }
 
 /* ==========================================================================
@@ -610,6 +876,9 @@ function renderizarCarritoDesdeCalculo(calc) {
   const badge = document.getElementById('badgeArticulosCarrito');
   const footer = document.getElementById('footerResumenPartidas');
   const btnLimp = document.getElementById('btnLimpiarCarrito');
+  const btnDescFac = document.getElementById('btnDescuentoFacturaPin');
+  const banDescFac = document.getElementById('bannerDescuentoManualFactura');
+  const txtDescFac = document.getElementById('textoDescuentoManualFactura');
   const banCb = document.getElementById('bannerCashbackPreview');
   const banStock = document.getElementById('bannerAlertasStock');
 
@@ -624,6 +893,8 @@ function renderizarCarritoDesdeCalculo(calc) {
     if (badge) badge.textContent = '0 Artículos';
     if (footer) footer.textContent = '0 líneas registradas en la factura actual';
     if (btnLimp) btnLimp.style.display = 'none';
+    if (btnDescFac) btnDescFac.style.display = 'none';
+    if (banDescFac) banDescFac.style.display = 'none';
     if (banCb) banCb.style.display = 'none';
     if (banStock) banStock.style.display = 'none';
     renderizarSugerenciasPromos([]);
@@ -632,11 +903,42 @@ function renderizarCarritoDesdeCalculo(calc) {
   }
 
   if (btnLimp) btnLimp.style.display = 'inline-flex';
+  if (btnDescFac) {
+    btnDescFac.style.display = 'inline-flex';
+    const dmFac = calc.descuento_manual_factura;
+    if (dmFac) {
+      const etq = dmFac.tipo === 'PORCENTAJE' ? `${dmFac.valor}%` : formatearMoneda(dmFac.valor);
+      btnDescFac.innerHTML = `🔐 Desc. Factura: -${escaparHtml(etq)}`;
+      btnDescFac.style.background = '#e8f5e9';
+      btnDescFac.style.borderColor = '#81c784';
+      btnDescFac.style.color = '#1b5e20';
+    } else {
+      btnDescFac.innerHTML = '🔐 Desc. Factura (PIN)';
+      btnDescFac.style.background = '#fffcf5';
+      btnDescFac.style.borderColor = '#d4a359';
+      btnDescFac.style.color = '#794a15';
+    }
+  }
+
+  if (banDescFac && txtDescFac) {
+    const dmFac = calc.descuento_manual_factura;
+    if (dmFac && Number(dmFac.monto_aplicado || 0) > 0) {
+      const etqVal = dmFac.tipo === 'PORCENTAJE'
+        ? `${dmFac.valor}% (${formatearMoneda(dmFac.monto_aplicado)})`
+        : formatearMoneda(dmFac.monto_aplicado);
+      banDescFac.style.display = 'flex';
+      txtDescFac.innerHTML = `🔐 <strong>Descuento General Autorizado: -${escaparHtml(etqVal)}</strong> • <strong>Motivo:</strong> ${escaparHtml(dmFac.motivo)} • <strong>Sup.:</strong> ${escaparHtml(dmFac.supervisor_nombre)}`;
+    } else {
+      banDescFac.style.display = 'none';
+    }
+  }
 
   let totalUds = 0;
   tbody.innerHTML = calc.lineas.map((ln) => {
     totalUds += Number(ln.cantidad_unidades || 0);
     const descPromo = Number(ln.monto_descuento_promo || 0);
+    const descManual = Number(ln.monto_descuento_manual || 0);
+    const descTotalLinea = Number(ln.monto_descuento_linea_total ?? (descPromo + descManual));
     const impLinea = Number(ln.monto_impuestos || 0);
     const totLinea = Number(ln.monto_total_linea || 0);
     const sinStock = Number(ln.cantidad_unidades) > Number(ln.stock_disponible_almacen);
@@ -644,6 +946,27 @@ function renderizarCarritoDesdeCalculo(calc) {
     const impPills = (ln.impuestos_detalle || []).map((di) =>
       `<span class="pos-tax-pill">${escaparHtml(di.siglas)}: ${formatearMoneda(di.monto_impuesto)}</span>`
     ).join('');
+
+    let tagDescManual = '';
+    if (descManual > 0) {
+      const etqDm = ln.descuento_manual_tipo === 'PORCENTAJE'
+        ? `-${ln.descuento_manual_valor}%`
+        : `-${formatearMoneda(descManual)}`;
+      tagDescManual = `
+        <div class="pos-desc-manual-tag" title="Autorizado por ${escaparHtml(ln.descuento_manual_supervisor_nombre || 'Supervisor')}">
+          🔐 Manual ${escaparHtml(etqDm)}: ${escaparHtml(ln.descuento_manual_motivo || 'Autorizado')} (${escaparHtml(ln.descuento_manual_supervisor_nombre || 'Sup.')})
+        </div>
+      `;
+    }
+
+    const btnDescLineaHtml = descManual > 0
+      ? `<div>
+           <button type="button" class="pos-btn-desc-linea activo" onclick="abrirModalDescuentoManual('PRODUCTO', ${ln.producto_maestro_id})" title="Editar descuento manual">🔐 Editar</button>
+           <button type="button" class="pos-btn-desc-quitar" onclick="quitarDescuentoManual('PRODUCTO', ${ln.producto_maestro_id})" title="Quitar descuento manual">✕</button>
+         </div>`
+      : `<div>
+           <button type="button" class="pos-btn-desc-linea" onclick="abrirModalDescuentoManual('PRODUCTO', ${ln.producto_maestro_id})" title="Aplicar descuento con PIN de supervisor">🔐 Desc.</button>
+         </div>`;
 
     return `
       <tr class="pos-cart-row" style="${sinStock ? 'background:#fff5f5;' : ''}">
@@ -655,6 +978,7 @@ function renderizarCarritoDesdeCalculo(calc) {
             ${sinStock ? `<strong style="color:#c62828;"> (Disp: ${ln.stock_disponible_almacen})</strong>` : ''}
           </div>
           ${ln.etiqueta_promo ? `<span class="pos-promo-tag">🏷️ ${escaparHtml(ln.etiqueta_promo)}</span>` : ''}
+          ${tagDescManual}
           ${ln.promo_hint ? `<div style="font-size:0.72rem; color:#a66e2e; margin-top:2px;">💡 ${escaparHtml(ln.promo_hint)}</div>` : ''}
         </td>
         <td class="text-center">
@@ -666,8 +990,9 @@ function renderizarCarritoDesdeCalculo(calc) {
           </div>
         </td>
         <td class="text-right" style="font-family: monospace;">${formatearMoneda(ln.precio_unitario_his)}</td>
-        <td class="text-right" style="font-family: monospace; color: ${descPromo > 0 ? '#2e7d32' : '#8a7b70'}; font-weight: ${descPromo > 0 ? '700' : '400'};">
-          ${descPromo > 0 ? '-' + formatearMoneda(descPromo) : formatearMoneda(0)}
+        <td class="text-right" style="font-family: monospace; color: ${descTotalLinea > 0 ? '#2e7d32' : '#8a7b70'}; font-weight: ${descTotalLinea > 0 ? '700' : '400'};">
+          <div>${descTotalLinea > 0 ? '-' + formatearMoneda(descTotalLinea) : formatearMoneda(0)}</div>
+          ${btnDescLineaHtml}
         </td>
         <td class="text-right">
           <div style="font-family: monospace; font-weight: 600;">${formatearMoneda(impLinea)}</div>
@@ -983,7 +1308,7 @@ function actualizarVistaResumenDelivery() {
     btn.innerHTML = `🛵 Delivery: ${escaparHtml(pedidoDeliveryConfig.zona_nombre)}`;
   } else {
     banner.style.display = 'none';
-    btn.innerHTML = '🛵 Pedido a Domicilio (Delivery)';
+    btn.innerHTML = '🛵 Pedido a Domicilio';
   }
 }
 
@@ -1030,6 +1355,7 @@ function abrirModalCobro() {
 
   const panelContado = document.getElementById('panelCobroContado');
   const panelCredito = document.getElementById('panelCobroCredito');
+  const totalFact = Number(ultimoCalculo.monto_total || 0);
 
   if (cond === 'CREDITO') {
     panelContado.style.display = 'none';
@@ -1038,7 +1364,15 @@ function abrirModalCobro() {
     document.getElementById('textoResumenCredito').innerHTML = `
       <strong>Cliente:</strong> ${escaparHtml(clienteSeleccionadoPos.nombre_razon_social)}<br>
       <strong>Límite autorizado:</strong> ${formatearMoneda(clienteSeleccionadoPos.limite_credito)} • <strong>Plazo:</strong> 30 días calendario<br>
-      <strong>Monto a cargar a Cuentas por Cobrar:</strong> <strong>${formatearMoneda(ultimoCalculo.monto_total)}</strong>
+      <strong>Monto a cargar a Cuentas por Cobrar:</strong> <strong>${formatearMoneda(totalFact)}</strong>
+    `;
+  } else if (totalFact <= 0) {
+    panelContado.style.display = 'none';
+    panelCredito.style.display = 'block';
+    document.getElementById('tituloModalCobro').textContent = 'Confirmar Emisión (Descuento 100%)';
+    document.getElementById('textoResumenCredito').innerHTML = `
+      <strong>Total a cobrar:</strong> ${formatearMoneda(0)} (cubierto al 100% por descuentos/cupones autorizados).<br>
+      Presiona <strong>Confirmar y Emitir Factura</strong> para descargar el inventario y emitir el comprobante.
     `;
   } else {
     panelContado.style.display = 'block';
@@ -1273,6 +1607,7 @@ function actualizarResumenSplit() {
 async function confirmarYGuardarFactura() {
   const cond = document.getElementById('selectCondicionVenta').value;
   const cliId = clienteSeleccionadoPos.cliente_id;
+  const totalFact = Number(ultimoCalculo?.monto_total || 0);
 
   if (ultimoCalculo?.contiene_alcohol && cliId === 'CONSUMIDOR_FINAL') {
     const chk = document.getElementById('chkConfirmoMayoriaEdad');
@@ -1282,7 +1617,7 @@ async function confirmarYGuardarFactura() {
     }
   }
 
-  if (cond === 'CONTADO') {
+  if (cond === 'CONTADO' && totalFact > 0) {
     if (pagosSplit.length === 0) {
       agregarPagoSplit();
     }
@@ -1313,7 +1648,7 @@ async function confirmarYGuardarFactura() {
       repartidor_id: pedidoDeliveryConfig.activo ? pedidoDeliveryConfig.repartidor_id : '',
       direccion_destino: pedidoDeliveryConfig.activo ? pedidoDeliveryConfig.direccion_destino : '',
       partidas: carritoRaw,
-      pagos: cond === 'CONTADO' ? pagosSplit : []
+      pagos: (cond === 'CONTADO' && totalFact > 0) ? pagosSplit : []
     };
 
     const res = await fetch('procesar_facturacion.php', {
@@ -1333,7 +1668,14 @@ async function confirmarYGuardarFactura() {
     cerrarModal('modalCobroSplit');
     mostrarToast(data.mensaje || 'Factura emitida con éxito.');
     if (data.cupon_emitido) {
-      mostrarToastSistema(`🎁 CUPÓN CASHBACK GENERADO\nCódigo: ${data.cupon_emitido.codigo_cupon} | Valor: ${formatearMoneda(data.cupon_emitido.monto_credito)} | Vence: ${data.cupon_emitido.fecha_vencimiento}`, 5500);
+      if (typeof mostrarToastSistema === 'function') {
+        mostrarToastSistema(`🎁 CUPÓN CASHBACK GENERADO\nCódigo: ${data.cupon_emitido.codigo_cupon} | Valor: ${formatearMoneda(data.cupon_emitido.monto_credito)} | Vence: ${data.cupon_emitido.fecha_vencimiento}`, 5500);
+      } else if (typeof alertaSistema === 'function') {
+        await alertaSistema(
+          `Código: ${data.cupon_emitido.codigo_cupon}\nValor: ${formatearMoneda(data.cupon_emitido.monto_credito)}\nVence: ${data.cupon_emitido.fecha_vencimiento}`,
+          { tipo: 'exito', titulo: '🎁 Cupón Cashback Generado' }
+        );
+      }
     }
 
     if (data.factura_id && typeof imprimirPdfDirecto === 'function') {
@@ -1492,7 +1834,7 @@ async function buscarPersonaClienteRapidoPos() {
         : '✓ Persona localizada en directorio. Datos y fecha de nacimiento cargados.';
       fb.style.display = 'block';
     }
-  } catch (err) {}
+  } catch (err) { }
 }
 
 function formatearTelefonoRapido(input) {
@@ -1594,16 +1936,27 @@ async function verDetalleFactura(facturaId) {
     const c = data.cabecera;
     titulo.textContent = `${c.numero_factura} • ${c.ncf}`;
 
-    const detHtml = (data.detalles || []).map((d) => `
-      <tr>
-        <td><strong>${escaparHtml(d.sku)}</strong> — ${escaparHtml(d.producto_nombre)}${d.nombre_promocion ? `<div style="font-size:0.72rem; color:#2e7d32;">🏷️ ${escaparHtml(d.nombre_promocion)}</div>` : ''}</td>
-        <td style="text-align:center;">${d.cantidad_presentacion} (x${d.factor_conversion} = ${d.cantidad_unidades} uds.)</td>
-        <td style="text-align:right; font-family:monospace;">RD$ ${Number(d.monto_subtotal).toFixed(2)}</td>
-        <td style="text-align:right; font-family:monospace; color:#2e7d32;">-RD$ ${Number(d.monto_descuento).toFixed(2)}</td>
-        <td style="text-align:right; font-family:monospace;">RD$ ${Number(d.monto_impuestos).toFixed(2)}</td>
-        <td style="text-align:right; font-family:monospace; font-weight:700;">RD$ ${Number(d.monto_total).toFixed(2)}</td>
-      </tr>
-    `).join('');
+    const detHtml = (data.detalles || []).map((d) => {
+      const dmLn = Number(d.monto_descuento_manual || 0);
+      const dmLnHtml = dmLn > 0
+        ? `<div style="font-size:0.72rem; color:#7a4c14;">🔐 Desc. manual: -RD$ ${dmLn.toFixed(2)}${d.motivo_descuento_manual ? ' (' + escaparHtml(d.motivo_descuento_manual) + ')' : ''}</div>`
+        : '';
+
+      return `
+        <tr>
+          <td>
+            <strong>${escaparHtml(d.sku)}</strong> — ${escaparHtml(d.producto_nombre)}
+            ${d.nombre_promocion ? `<div style="font-size:0.72rem; color:#2e7d32;">🏷️ ${escaparHtml(d.nombre_promocion)}</div>` : ''}
+            ${dmLnHtml}
+          </td>
+          <td style="text-align:center;">${d.cantidad_presentacion} (x${d.factor_conversion} = ${d.cantidad_unidades} uds.)</td>
+          <td style="text-align:right; font-family:monospace;">RD$ ${Number(d.monto_subtotal).toFixed(2)}</td>
+          <td style="text-align:right; font-family:monospace; color:#2e7d32;">-RD$ ${Number(d.monto_descuento).toFixed(2)}</td>
+          <td style="text-align:right; font-family:monospace;">RD$ ${Number(d.monto_impuestos).toFixed(2)}</td>
+          <td style="text-align:right; font-family:monospace; font-weight:700;">RD$ ${Number(d.monto_total).toFixed(2)}</td>
+        </tr>
+      `;
+    }).join('');
 
     const pagHtml = (data.pagos || []).map((p) => `
       <li><strong>${escaparHtml(p.metodo_codigo)}</strong>: RD$ ${Number(p.monto_pagado).toFixed(2)}${Number(p.monto_devuelta) > 0 ? ` (Devuelta: RD$ ${Number(p.monto_devuelta).toFixed(2)})` : ''}
@@ -1618,6 +1971,15 @@ async function verDetalleFactura(facturaId) {
       `<div style="background:#edf7ed; border:1px solid #b7dfb9; padding:8px 12px; border-radius:6px; margin-top:8px; font-size:0.84rem; color:#1b5e20;">🎁 Cupón emitido: <strong>${escaparHtml(cg.codigo_cupon)}</strong> por RD$ ${Number(cg.monto_credito).toFixed(2)} (Vence: ${escaparHtml(cg.fecha_vencimiento)} • ${escaparHtml(cg.estado)})</div>`
     ).join('');
 
+    const descManualCabHtml = Number(c.monto_descuento_manual || 0) > 0
+      ? `<div style="background:#fff9ec; border:1px solid #e6c280; border-left:4px solid #a66e2e; padding:8px 12px; border-radius:6px; margin-bottom:12px; font-size:0.84rem; color:#5a3818;">
+           🔐 <strong>Descuento Manual Autorizado:</strong> -RD$ ${Number(c.monto_descuento_manual).toFixed(2)}
+           ${c.descuento_manual_tipo ? `(${escaparHtml(c.descuento_manual_tipo)}${Number(c.descuento_manual_valor || 0) > 0 ? ': ' + Number(c.descuento_manual_valor) : ''})` : ''}
+           ${c.supervisor_descuento_nombre ? ` • <strong>Supervisor:</strong> ${escaparHtml(c.supervisor_descuento_nombre)}` : ''}
+           ${c.motivo_descuento ? ` • <strong>Motivo:</strong> ${escaparHtml(c.motivo_descuento)}` : ''}
+         </div>`
+      : '';
+
     body.innerHTML = `
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#faf7f2; border:1px solid #e7dcc8; border-radius:8px; padding:12px; margin-bottom:12px; font-size:0.86rem;">
         <div><strong>Cliente:</strong> ${escaparHtml(c.cliente_nombre)} ${c.cliente_doc ? '(' + escaparHtml(c.cliente_doc) + ')' : ''}</div>
@@ -1627,13 +1989,14 @@ async function verDetalleFactura(facturaId) {
         <div><strong>Cajero:</strong> ${escaparHtml(c.vendedor_nombre || '—')}</div>
         <div><strong>Cupón redimido:</strong> ${escaparHtml(c.cupon_redimido_codigo || 'Ninguno')}</div>
       </div>
+      ${descManualCabHtml}
       <table class="carrito-reglas-table">
         <thead><tr><th>Producto</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">Subtotal</th><th style="text-align:right;">Desc.</th><th style="text-align:right;">Imp.</th><th style="text-align:right;">Total</th></tr></thead>
         <tbody>${detHtml}</tbody>
       </table>
       <div style="margin-top:12px; font-size:0.86rem;">
         <strong>Pagos registrados:</strong>
-        <ul style="margin:6px 0 0 18px;">${pagHtml || '<li>Venta a Crédito (Cuentas por Cobrar)</li>'}</ul>
+        <ul style="margin:6px 0 0 18px;">${pagHtml || '<li>Venta a Crédito (Cuentas por Cobrar) o Total RD$ 0.00</li>'}</ul>
       </div>
       ${cupGenHtml}
     `;
