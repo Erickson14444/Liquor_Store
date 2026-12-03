@@ -430,6 +430,13 @@ try {
                 ORDER BY CASE WHEN ist.lote_id = 0 THEN 1 ELSE 0 END, l.fecha_vencimiento ASC
             ");
 
+            $stmtPresCsg = $pdo->prepare("
+                SELECT descripcion_presentacion, factor_multiplicador, precio_venta_presentacion
+                FROM inventario.producto_codigos_barra
+                WHERE producto_maestro_id = ? AND factor_multiplicador > 0
+                ORDER BY factor_multiplicador ASC, id ASC
+            ");
+
             foreach ($productos as &$p) {
                 $p['id'] = (int) $p['id'];
                 $p['precio_base_unidad'] = round((float) $p['precio_base_unidad'], 2);
@@ -439,6 +446,41 @@ try {
 
                 $stmtLotes->execute([$p['id'], $almacenId]);
                 $p['lotes'] = $stmtLotes->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+                $stmtPresCsg->execute([$p['id']]);
+                $presRows = $stmtPresCsg->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                $listaPres = [];
+                $vistosPres = [];
+                $tieneBase = false;
+                foreach ($presRows as $pr) {
+                    $fac = max(1, (int) $pr['factor_multiplicador']);
+                    if ($fac === 1) $tieneBase = true;
+                    $desc = trim((string) ($pr['descripcion_presentacion'] ?? ''));
+                    if ($desc === '') $desc = $fac === 1 ? 'Unidad' : "Paquete x{$fac}";
+                    $yaTieneFac = (bool) preg_match('/x\s*' . $fac . '\b/i', $desc);
+                    $etiq = ($yaTieneFac || $fac === 1)
+                        ? ($fac === 1 && stripos($desc, 'unidad') === false ? "{$desc} (x1)" : ($fac === 1 ? 'Unidad (x1)' : $desc))
+                        : "{$desc} (x{$fac})";
+                    $dk = $fac . '|' . mb_strtolower($etiq, 'UTF-8');
+                    if (!isset($vistosPres[$dk])) {
+                        $vistosPres[$dk] = true;
+                        $listaPres[] = [
+                            'nombre' => $etiq,
+                            'nombre_corto' => $fac === 1 ? 'Ud' : $desc,
+                            'factor' => $fac,
+                            'precio_venta' => round((float) ($pr['precio_venta_presentacion'] ?? 0), 2),
+                        ];
+                    }
+                }
+                if (!$tieneBase) {
+                    array_unshift($listaPres, [
+                        'nombre' => 'Unidad (x1)',
+                        'nombre_corto' => 'Ud',
+                        'factor' => 1,
+                        'precio_venta' => $p['precio_base_unidad'],
+                    ]);
+                }
+                $p['presentaciones'] = $listaPres;
             }
             unset($p);
 
@@ -494,26 +536,65 @@ try {
             $supervisorIdValido = $supValido['usuario_id'];
 
             // Consolidar ítems por (producto_maestro_id, lote_id) y ordenarlos para evitar deadlocks
-            $itemsConsolidados = [];
+            $itemsAgrupados = [];
             foreach ($items as $it) {
                 $pmId = (int) ($it['producto_maestro_id'] ?? 0);
                 $loteId = (int) ($it['lote_id'] ?? 0);
-                $cant = (int) ($it['cantidad_despachada'] ?? 0);
-                $precio = round((float) ($it['precio_pactado_unitario'] ?? 0), 2);
-                if ($pmId <= 0 || $cant <= 0 || $precio < 0) {
+                $factor = max(1, (int) ($it['factor_multiplicador'] ?? 1));
+                $cantPres = isset($it['cantidad_presentacion']) ? (float) $it['cantidad_presentacion'] : (float) ($it['cantidad_despachada'] ?? 0);
+                $cantBase = isset($it['cantidad_despachada']) ? (int) round((float) $it['cantidad_despachada']) : (int) round($cantPres * $factor);
+                $precioBase = round((float) ($it['precio_pactado_unitario'] ?? 0), 4);
+                $presNombre = trim((string) ($it['presentacion_usada'] ?? 'Unidad (x1)')) ?: 'Unidad (x1)';
+
+                if ($pmId <= 0 || $cantBase <= 0 || $cantPres <= 0 || $precioBase < 0) {
                     throw new Exception('Datos de artículo inválidos en el listado de despacho.');
                 }
+
+                $subLinea = isset($it['subtotal_linea']) && (float) $it['subtotal_linea'] >= 0
+                    ? round((float) $it['subtotal_linea'], 2)
+                    : round($cantBase * $precioBase, 2);
+
                 $key = $pmId . ':' . $loteId;
-                if (!isset($itemsConsolidados[$key])) {
-                    $itemsConsolidados[$key] = [
+                if (!isset($itemsAgrupados[$key])) {
+                    $itemsAgrupados[$key] = [
                         'producto_maestro_id' => $pmId,
                         'lote_id' => $loteId,
-                        'cantidad_despachada' => $cant,
-                        'precio_pactado_unitario' => $precio,
+                        'cantidad_despachada' => 0,
+                        'subtotal_acum' => 0.0,
+                        'presentaciones' => [],
                     ];
-                } else {
-                    $itemsConsolidados[$key]['cantidad_despachada'] += $cant;
                 }
+                $itemsAgrupados[$key]['cantidad_despachada'] += $cantBase;
+                $itemsAgrupados[$key]['subtotal_acum'] += $subLinea;
+                $itemsAgrupados[$key]['presentaciones'][] = [
+                    'nombre' => $presNombre,
+                    'cantidad' => $cantPres,
+                ];
+            }
+
+            $itemsConsolidados = [];
+            foreach ($itemsAgrupados as $ag) {
+                $udsTot = (int) $ag['cantidad_despachada'];
+                $precioPond = round($ag['subtotal_acum'] / max(1, $udsTot), 2);
+                if (count($ag['presentaciones']) === 1) {
+                    $presFinal = mb_substr($ag['presentaciones'][0]['nombre'], 0, 50, 'UTF-8');
+                    $cantPresFinal = round((float) $ag['presentaciones'][0]['cantidad'], 2);
+                } else {
+                    $partes = array_map(static function (array $p): string {
+                        $c = (floor($p['cantidad']) == $p['cantidad']) ? (string) (int) $p['cantidad'] : (string) $p['cantidad'];
+                        return "{$c} {$p['nombre']}";
+                    }, $ag['presentaciones']);
+                    $presFinal = mb_substr(implode(' + ', $partes), 0, 50, 'UTF-8');
+                    $cantPresFinal = (float) $udsTot;
+                }
+                $itemsConsolidados[] = [
+                    'producto_maestro_id' => $ag['producto_maestro_id'],
+                    'lote_id' => $ag['lote_id'],
+                    'cantidad_despachada' => $udsTot,
+                    'precio_pactado_unitario' => $precioPond,
+                    'presentacion_usada' => $presFinal,
+                    'cantidad_presentacion' => $cantPresFinal,
+                ];
             }
             usort($itemsConsolidados, fn($a, $b) => [$a['producto_maestro_id'], $a['lote_id']] <=> [$b['producto_maestro_id'], $b['lote_id']]);
 
@@ -715,8 +796,9 @@ try {
             $stmtInsDet = $pdo->prepare("
                 INSERT INTO ventas.consignaciones_detalle (
                     consignacion_id, producto_maestro_id, lote_id,
-                    cantidad_despachada, cantidad_devuelta, precio_pactado_unitario
-                ) VALUES (?, ?, ?, ?, 0, ?)
+                    cantidad_despachada, cantidad_devuelta, precio_pactado_unitario,
+                    presentacion_usada, cantidad_presentacion
+                ) VALUES (?, ?, ?, ?, 0, ?, ?, ?)
             ");
             $stmtLockStock = $pdo->prepare("
                 SELECT id, stock_fisico_unidades, stock_comprometido
@@ -747,7 +829,9 @@ try {
                     $item['producto_maestro_id'],
                     $item['lote_id'],
                     $item['cantidad_despachada'],
-                    $item['precio_pactado_unitario']
+                    $item['precio_pactado_unitario'],
+                    $item['presentacion_usada'],
+                    $item['cantidad_presentacion']
                 ]);
                 $stmtSumComp->execute([$item['cantidad_despachada'], (int) $stockRow['id']]);
                 $totalArticulosDespachados += $item['cantidad_despachada'];
@@ -816,12 +900,19 @@ try {
                 SELECT cd.producto_maestro_id, cd.lote_id,
                        cd.cantidad_despachada, cd.cantidad_devuelta, cd.cantidad_consumida,
                        cd.precio_pactado_unitario,
+                       COALESCE(cd.presentacion_usada, 'Unidad (x1)') AS presentacion_usada,
+                       COALESCE(cd.cantidad_presentacion, cd.cantidad_despachada) AS cantidad_presentacion,
                        (cd.cantidad_consumida * cd.precio_pactado_unitario) AS subtotal_consumido,
                        (cd.cantidad_despachada * cd.precio_pactado_unitario) AS subtotal_despachado,
                        pm.sku, pm.costo_promedio,
                        COALESCE(NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'), pm.sku) AS producto_nombre,
                        CASE WHEN cd.lote_id = 0 THEN 'SIN LOTE (GENÉRICO)' ELSE COALESCE(l.numero_lote, 'LOTE #' || cd.lote_id) END AS numero_lote,
-                       l.fecha_vencimiento
+                       l.fecha_vencimiento,
+                       (
+                           SELECT MAX(pcb.factor_multiplicador)
+                           FROM inventario.producto_codigos_barra pcb
+                           WHERE pcb.producto_maestro_id = cd.producto_maestro_id AND pcb.factor_multiplicador > 1
+                       ) AS factor_caja_ref
                 FROM ventas.consignaciones_detalle cd
                 JOIN inventario.productos_maestro pm ON pm.id = cd.producto_maestro_id
                 LEFT JOIN inventario.lotes l ON l.id = cd.lote_id

@@ -492,3 +492,78 @@
     overflow-x: auto;
   }
 }
+
+/* Botones rápidos de presentaciones (Consignaciones) */
+.pres-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 6px;
+}
+
+.pres-btn {
+    border: 1px solid #d9c7ad;
+    background: #faf5ec;
+    color: #4a321d;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+}
+
+.pres-btn:hover:not(:disabled) {
+    border-color: #a66e2e;
+    background: #f3e6d0;
+    color: #2c1b0e;
+}
+
+.pres-btn.active {
+    background: #9f6728;
+    border-color: #84531d;
+    color: #ffffff;
+    box-shadow: 0 2px 5px rgba(159, 103, 40, 0.25);
+}
+
+.pres-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+#modalNuevaConsignacion .modal-dialog,
+#modalNuevaConsignacion .modal-dialog.modal-xl {
+    width: 98vw !important;
+    max-width: 1580px !important;
+    max-height: 95vh !important;
+}
+
+.pres-meta-fila {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.pres-badge-fila {
+    display: inline-block;
+    font-size: 0.69rem;
+    font-weight: 700;
+    color: #7c4d19;
+    background: #fbf3e4;
+    border: 1px solid #e7d3b3;
+    padding: 2px 7px;
+    border-radius: 5px;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.uds-base-fila {
+    font-size: 0.70rem;
+    font-weight: 600;
+    color: #6d5e51;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+}

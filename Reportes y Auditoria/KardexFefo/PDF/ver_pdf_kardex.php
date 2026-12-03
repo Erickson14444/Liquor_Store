@@ -45,7 +45,8 @@ try {
 
     $pdf = new MiniPdfLandscape();
 
-    $dibujarEncabezado = function (MiniPdfLandscape $pdf, bool $esPrimera) use ($titulos, $vista, $subtituloFiltro, $kpis): float {
+    $dibujarEncabezado = function (MiniPdfLandscape $pdf, bool $esPrimera) use ($titulos, $vista, $subtituloFiltro): float {
+        // Membrete institucional (sin tarjetas KPI / dashboard en PDF)
         $pdf->rectanguloRelleno(28, 22, 736, 48, 0.13, 0.09, 0.07);
         $pdf->rectanguloRelleno(28, 70, 736, 3, 0.65, 0.43, 0.18);
 
@@ -55,39 +56,7 @@ try {
         $pdf->textoDerecha(746, 41, $titulos[$vista], 'F2', 9.6, 0.96, 0.85, 0.64);
         $pdf->textoDerecha(746, 57, 'Generado: ' . date('d/m/Y'), 'F1', 7.4, 1, 1, 1);
 
-        if (!$esPrimera) {
-            return 84.0;
-        }
-
-        // Tarjetas KPI resumen (solo primera página) con ajuste multilínea sin cortes
-        $yK = 82.0;
-        $cards = [
-            ['VALOR INVENTARIO AL COSTO', 'RD$ ' . number_format($kpis['valor_costo_total'], 2), "{$kpis['skus_con_stock']} SKUs con stock | {$kpis['skus_agotados']} agotados", [0.47, 0.29, 0.08]],
-            ['VALOR POTENCIAL A VENTA (PVP)', 'RD$ ' . number_format($kpis['valor_venta_total'], 2), 'Margen bruto est.: RD$ ' . number_format($kpis['margen_bruto_est'], 2), [0.18, 0.49, 0.20]],
-            ['EXISTENCIAS TOTALES (UDS.)', number_format($kpis['unidades_fisicas']) . ' uds.', number_format($kpis['unidades_disponibles']) . ' disponibles para venta', [0.08, 0.40, 0.75]],
-            ['CAPITAL EN RIESGO FEFO (<=30d)', 'RD$ ' . number_format($kpis['valor_riesgo_30d'], 2), "{$kpis['lotes_riesgo_30d']} lote(s) | {$kpis['unidades_riesgo_30d']} unidades", [0.78, 0.16, 0.16]],
-        ];
-
-        $cw = 178.0;
-        $gap = 8.0;
-        $maxSubLineas = 1;
-        $subsEnvueltos = [];
-        foreach ($cards as $idx => $c) {
-            $subsEnvueltos[$idx] = $pdf->envolverTexto($c[2], $cw - 16.0, 6.4, 'F1');
-            $maxSubLineas = max($maxSubLineas, count($subsEnvueltos[$idx]));
-        }
-        $ch = 38.0 + ($maxSubLineas * 8.0);
-
-        foreach ($cards as $idx => $c) {
-            $cx = 28.0 + $idx * ($cw + $gap);
-            $pdf->rectanguloRelleno($cx, $yK, $cw, $ch, 0.99, 0.98, 0.96);
-            $pdf->rectanguloBorde($cx, $yK, $cw, $ch, 0.85, 0.79, 0.70, 0.7);
-            $pdf->texto($cx + 8, $yK + 13, $c[0], 'F2', 6.8, $c[3][0], $c[3][1], $c[3][2]);
-            $pdf->texto($cx + 8, $yK + 27, $c[1], 'F2', 10.5, $c[3][0], $c[3][1], $c[3][2]);
-            $pdf->textoMultilinea($cx + 8, $yK + 38, $subsEnvueltos[$idx], 8.0, 'F1', 6.4, 0.45, 0.40, 0.34);
-        }
-
-        return $yK + $ch + 10.0;
+        return 84.0;
     };
 
     $dibujarCabeceraTabla = function (MiniPdfLandscape $pdf, float $y) use ($vista): float {

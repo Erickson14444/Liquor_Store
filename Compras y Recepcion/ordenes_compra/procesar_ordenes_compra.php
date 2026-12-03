@@ -187,6 +187,8 @@ try {
                        d.cantidad_recibida_total,
                        d.cantidad_pendiente,
                        d.costo_pactado_unitario,
+                       COALESCE(d.presentacion_usada, 'Unidad (x1)') AS presentacion_usada,
+                       COALESCE(d.cantidad_presentacion, d.cantidad_ordenada) AS cantidad_presentacion,
                        (d.cantidad_ordenada * d.costo_pactado_unitario) AS subtotal_estimado,
                        pm.sku,
                        COALESCE(
@@ -308,43 +310,79 @@ try {
                 throw new Exception("Debe incluir al menos un producto en la orden de compra.");
             }
 
-            $productosVistos = [];
+            $consolidadoPorProd = [];
             $montoTotalEstimado = 0.00;
             $totalUnidadesOrdenadas = 0;
-            $lineasValidadas = [];
 
             foreach ($detalles as $idx => $fila) {
                 $numFila = $idx + 1;
                 $prodId = (int) ($fila['producto_maestro_id'] ?? 0);
-                $cant = (int) ($fila['cantidad_ordenada'] ?? 0);
-                $costo = (float) ($fila['costo_pactado_unitario'] ?? 0);
+                $factor = max(1, (int) ($fila['factor_multiplicador'] ?? 1));
+                $cantPres = isset($fila['cantidad_presentacion']) ? (float) $fila['cantidad_presentacion'] : (float) ($fila['cantidad_ordenada'] ?? 0);
+                $cantBase = isset($fila['cantidad_ordenada']) ? (int) round((float) $fila['cantidad_ordenada']) : (int) round($cantPres * $factor);
+                $costoBase = (float) ($fila['costo_pactado_unitario'] ?? 0);
+                $presNombre = trim((string) ($fila['presentacion_usada'] ?? 'Unidad (x1)')) ?: 'Unidad (x1)';
 
                 if ($prodId <= 0) {
                     throw new Exception("Fila {$numFila}: Debe seleccionar un producto maestro válido.");
                 }
-
-                // REGLA OBLIGATORIA: Impedir producto_maestro_id duplicados en la misma orden
-                if (in_array($prodId, $productosVistos, true)) {
-                    throw new Exception("Fila {$numFila}: El producto seleccionado ya se encuentra agregado en otra línea de esta orden. No se permiten productos duplicados.");
-                }
-                $productosVistos[] = $prodId;
-
-                if ($cant <= 0) {
+                if ($cantBase <= 0 || $cantPres <= 0) {
                     throw new Exception("Fila {$numFila}: La cantidad ordenada debe ser mayor a cero.");
                 }
-
-                if ($costo <= 0) {
+                if ($costoBase <= 0) {
                     throw new Exception("Fila {$numFila}: El costo pactado unitario debe ser mayor a cero.");
                 }
 
-                $subtotal = round($cant * $costo, 2);
-                $montoTotalEstimado += $subtotal;
-                $totalUnidadesOrdenadas += $cant;
+                $subtotal = isset($fila['subtotal_linea']) && (float) $fila['subtotal_linea'] > 0
+                    ? round((float) $fila['subtotal_linea'], 2)
+                    : round($cantBase * $costoBase, 2);
 
+                if (!isset($consolidadoPorProd[$prodId])) {
+                    $consolidadoPorProd[$prodId] = [
+                        'producto_maestro_id' => $prodId,
+                        'cantidad_ordenada' => 0,
+                        'subtotal_acum' => 0.0,
+                        'presentaciones' => [],
+                    ];
+                }
+                $consolidadoPorProd[$prodId]['cantidad_ordenada'] += $cantBase;
+                $consolidadoPorProd[$prodId]['subtotal_acum'] += $subtotal;
+                $consolidadoPorProd[$prodId]['presentaciones'][] = [
+                    'nombre' => $presNombre,
+                    'cantidad' => $cantPres,
+                ];
+
+                $montoTotalEstimado += $subtotal;
+                $totalUnidadesOrdenadas += $cantBase;
+            }
+
+            $lineasValidadas = [];
+            foreach ($consolidadoPorProd as $prodId => $agrup) {
+                $udsTot = (int) $agrup['cantidad_ordenada'];
+                $costoPond = round($agrup['subtotal_acum'] / max(1, $udsTot), 2);
+                if (count($agrup['presentaciones']) === 1) {
+                    $presFinal = mb_substr($agrup['presentaciones'][0]['nombre'], 0, 50, 'UTF-8');
+                    $cantPresFinal = round((float) $agrup['presentaciones'][0]['cantidad'], 2);
+                } else {
+                    $partes = array_map(static function (array $p): string {
+                        $c = (floor($p['cantidad']) == $p['cantidad']) ? (string) (int) $p['cantidad'] : (string) $p['cantidad'];
+                        $nom = trim((string) $p['nombre']);
+                        // Si se combinan varias presentaciones, compactar para que quepa completo en VARCHAR(50)
+                        if (preg_match('/^([^\(\/]+).*(\(x\d+\))/u', $nom, $m)) {
+                            $primeraPal = trim(explode(' ', trim($m[1]))[0]);
+                            $nom = "{$primeraPal} {$m[2]}";
+                        }
+                        return "{$c} {$nom}";
+                    }, $agrup['presentaciones']);
+                    $presFinal = mb_substr(implode(' + ', $partes), 0, 50, 'UTF-8');
+                    $cantPresFinal = (float) $udsTot;
+                }
                 $lineasValidadas[] = [
                     'producto_maestro_id' => $prodId,
-                    'cantidad_ordenada' => $cant,
-                    'costo_pactado_unitario' => round($costo, 2)
+                    'cantidad_ordenada' => $udsTot,
+                    'costo_pactado_unitario' => $costoPond,
+                    'presentacion_usada' => $presFinal,
+                    'cantidad_presentacion' => $cantPresFinal,
                 ];
             }
 
@@ -385,8 +423,10 @@ try {
                     producto_maestro_id,
                     cantidad_ordenada,
                     cantidad_recibida_total,
-                    costo_pactado_unitario
-                ) VALUES (?, ?, ?, 0, ?)
+                    costo_pactado_unitario,
+                    presentacion_usada,
+                    cantidad_presentacion
+                ) VALUES (?, ?, ?, 0, ?, ?, ?)
             ");
 
             foreach ($lineasValidadas as $linea) {
@@ -394,7 +434,9 @@ try {
                     $ordenId,
                     $linea['producto_maestro_id'],
                     $linea['cantidad_ordenada'],
-                    $linea['costo_pactado_unitario']
+                    $linea['costo_pactado_unitario'],
+                    $linea['presentacion_usada'],
+                    $linea['cantidad_presentacion']
                 ]);
             }
 

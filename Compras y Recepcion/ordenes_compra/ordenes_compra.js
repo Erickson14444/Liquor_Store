@@ -360,7 +360,25 @@ function toggleVerCatalogoCompleto() {
 }
 
 /**
- * Renderiza los items de productos en el panel de búsqueda
+ * Obtiene las presentaciones dinámicas de un producto (siempre con fallback Unidad x1)
+ */
+function obtenerPresentacionesProductoOc(prod) {
+    if (prod && Array.isArray(prod.presentaciones) && prod.presentaciones.length > 0) {
+        return prod.presentaciones;
+    }
+    return [{ nombre: 'Unidad (x1)', nombre_corto: 'Ud', factor: 1, precio_venta: parseFloat(prod?.precio_base_unidad || 0) }];
+}
+
+function construirClaveFilaOc(prodId, presIndex) {
+    return `${prodId}__${presIndex}`;
+}
+
+function escAttrOc(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Renderiza los items de productos en el panel de búsqueda con botones rápidos por presentación
  */
 function renderizarPanelResultados(lista) {
     const panel = document.getElementById('panelResultadosCatalogo');
@@ -375,27 +393,38 @@ function renderizarPanelResultados(lista) {
     let html = '';
     lista.forEach(p => {
         const prodId = parseInt(p.id);
-        const yaAgregado = MAPA_ORDEN_PRODUCTOS.has(prodId);
         const costo = parseFloat(p.costo_promedio || 0).toFixed(2);
+        const presentaciones = obtenerPresentacionesProductoOc(p);
+
+        let tieneAlguna = false;
+        const botonesHtml = presentaciones.map((pres, idx) => {
+            const key = construirClaveFilaOc(prodId, idx);
+            const itemEnOrden = MAPA_ORDEN_PRODUCTOS.get(key);
+            const cant = itemEnOrden ? (parseInt(itemEnOrden.cantidad, 10) || 0) : 0;
+            if (cant > 0) tieneAlguna = true;
+
+            const fac = parseInt(pres.factor, 10) || 1;
+            const corto = pres.nombre_corto || (fac === 1 ? 'Ud' : pres.nombre);
+            const yaTieneFactor = new RegExp(`x\\s*${fac}\\b`, 'i').test(corto);
+            const labelBase = fac === 1 ? 'Ud' : (yaTieneFactor ? corto : `${corto} x${fac}`);
+            const textoBtn = cant > 0 ? `${labelBase} (${cant})` : `+ ${labelBase}`;
+
+            return `<button type="button" class="pres-btn ${cant > 0 ? 'active' : ''}" data-pres-key="${key}" onclick="agregarPresentacionAOrden(${prodId}, ${idx})">${escAttrOc(textoBtn)}</button>`;
+        }).join('');
 
         html += `
-            <div class="item-catalogo-busqueda" data-prod-id="${prodId}" style="display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; border-bottom: 1px solid #f2ede4; background: ${yaAgregado ? '#fcf9f2' : '#ffffff'}; border-radius: 4px; margin-bottom: 3px; transition: background 0.15s ease;">
-                <div style="flex: 1; min-width: 0; padding-right: 12px;">
-                    <strong style="color: var(--text-dark); font-size: 0.86rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                        ${p.nombre}
+            <div class="item-catalogo-busqueda" data-prod-id="${prodId}" style="padding: 8px 12px; border-bottom: 1px solid #f2ede4; background: ${tieneAlguna ? '#fcf9f2' : '#ffffff'}; border-radius: 6px; margin-bottom: 4px; transition: background 0.15s ease;">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
+                    <strong style="color: var(--text-dark); font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        ${escAttrOc(p.nombre)}
                     </strong>
-                    <div style="font-size: 0.74rem; color: var(--text-muted); display: flex; gap: 8px;">
-                        <span style="font-family: var(--font-mono); font-weight: 600;">${p.sku}</span>
-                        <span>•</span>
-                        <span>Costo Prom: RD$ ${costo}</span>
-                    </div>
+                    <span style="font-size: 0.72rem; color: var(--text-muted); white-space: nowrap;">Costo base: RD$ ${costo}</span>
                 </div>
-
-                <div class="col-boton-accion">
-                    ${yaAgregado
-                ? `<button type="button" class="btn btn-sm btn-danger" onclick="quitarProductoDeOrden(${prodId})" style="padding: 4px 12px; font-size: 0.78rem; white-space: nowrap;">✕ Desagregar</button>`
-                : `<button type="button" class="btn btn-sm btn-gold" onclick="agregarProductoAOrden(${prodId})" style="padding: 4px 12px; font-size: 0.78rem; white-space: nowrap;">+ Agregar</button>`
-            }
+                <div style="font-size: 0.71rem; color: var(--text-muted); font-family: var(--font-mono); font-weight: 600; margin-top: 1px;">
+                    ${escAttrOc(p.sku)}
+                </div>
+                <div class="pres-btn-row">
+                    ${botonesHtml}
                 </div>
             </div>
         `;
@@ -406,102 +435,111 @@ function renderizarPanelResultados(lista) {
 }
 
 /**
- * Agrega un producto a la orden de compra
+ * Agrega una presentación específica del producto a la orden (o suma +1 si ya existe)
  */
-function agregarProductoAOrden(productoId) {
-    const prodId = parseInt(productoId);
+function agregarPresentacionAOrden(productoId, presIndex) {
+    const prodId = parseInt(productoId, 10);
+    const idx = parseInt(presIndex, 10) || 0;
     if (!prodId) return;
-
-    if (MAPA_ORDEN_PRODUCTOS.has(prodId)) {
-        return;
-    }
 
     const prod = MAPA_CATALOGO_CACHE.get(prodId) || (CATALOGO_PRODUCTOS || []).find(p => parseInt(p.id) === prodId);
     if (!prod) return;
 
-    const costoRef = parseFloat(prod.costo_promedio || 0) > 0
-        ? parseFloat(prod.costo_promedio)
-        : (parseFloat(prod.precio_base_unidad || 0) > 0 ? parseFloat(prod.precio_base_unidad) : 0);
+    const presentaciones = obtenerPresentacionesProductoOc(prod);
+    const pres = presentaciones[idx] || presentaciones[0];
+    const factor = Math.max(1, parseInt(pres.factor, 10) || 1);
+    const key = construirClaveFilaOc(prodId, idx);
 
-    MAPA_ORDEN_PRODUCTOS.set(prodId, {
-        id: prodId,
-        sku: prod.sku,
-        nombre: prod.nombre,
-        cantidad: 1,
-        costo: costoRef
-    });
-
-    renderizarTablaOrden();
-    actualizarBotonEnPanel(prodId, true);
-}
-
-/**
- * Quita (desagrega) un producto de la orden
- */
-function quitarProductoDeOrden(productoId) {
-    const prodId = parseInt(productoId);
-    if (!prodId) return;
-
-    MAPA_ORDEN_PRODUCTOS.delete(prodId);
-
-    renderizarTablaOrden();
-    actualizarBotonEnPanel(prodId, false);
-}
-
-/**
- * Actualiza solo el botón de un item en el panel de resultados sin re-renderizar todo
- */
-function actualizarBotonEnPanel(productoId, estaAgregado) {
-    const item = document.querySelector(`.item-catalogo-busqueda[data-prod-id="${productoId}"]`);
-    if (!item) return;
-
-    const colBtn = item.querySelector('.col-boton-accion');
-    if (!colBtn) return;
-
-    if (estaAgregado) {
-        colBtn.innerHTML = `<button type="button" class="btn btn-sm btn-danger" onclick="quitarProductoDeOrden(${productoId})" style="padding: 3px 10px; font-size: 0.76rem; white-space: nowrap;">✕ Desagregar</button>`;
-        item.style.background = '#fcf9f2';
+    if (MAPA_ORDEN_PRODUCTOS.has(key)) {
+        const existente = MAPA_ORDEN_PRODUCTOS.get(key);
+        existente.cantidad = (parseInt(existente.cantidad, 10) || 0) + 1;
     } else {
-        colBtn.innerHTML = `<button type="button" class="btn btn-sm btn-gold" onclick="agregarProductoAOrden(${productoId})" style="padding: 3px 10px; font-size: 0.76rem; white-space: nowrap;">+ Agregar</button>`;
-        item.style.background = '#ffffff';
+        const costoBase = parseFloat(prod.costo_promedio || 0) > 0
+            ? parseFloat(prod.costo_promedio)
+            : (parseFloat(prod.precio_base_unidad || 0) > 0 ? parseFloat(prod.precio_base_unidad) : 0);
+
+        MAPA_ORDEN_PRODUCTOS.set(key, {
+            key: key,
+            id: prodId,
+            presIndex: idx,
+            sku: prod.sku,
+            nombre: prod.nombre,
+            presentacion: pres.nombre || (factor === 1 ? 'Unidad (x1)' : `Empaque (x${factor})`),
+            factor: factor,
+            cantidad: 1,
+            costo: parseFloat((costoBase * factor).toFixed(2))
+        });
     }
+
+    renderizarTablaOrden();
+    refrescarBotonesCatalogoOc();
+}
+
+function refrescarBotonesCatalogoOc() {
+    const inputBuscar = document.getElementById('inputBuscarCatalogo');
+    buscarProductosCatalogo(inputBuscar ? inputBuscar.value : '');
 }
 
 /**
- * Actualiza la cantidad de un producto en la orden
+ * Quita (desagrega) una fila específica (producto + presentación) de la orden
  */
-function actualizarCantidadItem(productoId, valor) {
-    const prodId = parseInt(productoId);
-    const item = MAPA_ORDEN_PRODUCTOS.get(prodId);
+function quitarProductoDeOrden(rowKey) {
+    MAPA_ORDEN_PRODUCTOS.delete(String(rowKey));
+    renderizarTablaOrden();
+    refrescarBotonesCatalogoOc();
+}
+
+/**
+ * Actualiza la cantidad (en presentaciones) de una fila en la orden
+ */
+function actualizarCantidadItem(rowKey, valor) {
+    const key = String(rowKey);
+    const item = MAPA_ORDEN_PRODUCTOS.get(key);
     if (!item) return;
 
-    const cant = parseInt(valor) || 0;
+    const cant = parseInt(valor, 10) || 0;
     item.cantidad = cant;
 
-    const fila = document.querySelector(`tr[data-orden-prod-id="${prodId}"]`);
+    const fila = document.querySelector(`tr[data-orden-key="${key}"]`);
     if (fila) {
         const subtotal = cant * item.costo;
+        const udsBase = cant * item.factor;
         const spanSubtotal = fila.querySelector('.subtotal-fila');
         if (spanSubtotal) {
             spanSubtotal.textContent = 'RD$ ' + subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
+        const spanBase = fila.querySelector('.uds-base-fila');
+        if (spanBase) {
+            spanBase.textContent = `= ${udsBase.toLocaleString()} uds base`;
+        }
     }
 
     calcularTotalesNuevaOrden();
+    // Actualizar el contador en el botón del catálogo izquierdo
+    const btnCat = document.querySelector(`.pres-btn[data-pres-key="${key}"]`);
+    if (btnCat) {
+        const fac = item.factor;
+        const prod = MAPA_CATALOGO_CACHE.get(item.id);
+        const pres = prod ? (obtenerPresentacionesProductoOc(prod)[item.presIndex] || {}) : {};
+        const corto = pres.nombre_corto || (fac === 1 ? 'Ud' : item.presentacion);
+        const labelBase = fac === 1 ? 'Ud' : (corto.toLowerCase().includes('x' + fac) ? corto : `${corto} x${fac}`);
+        btnCat.textContent = cant > 0 ? `${labelBase} (${cant})` : `+ ${labelBase}`;
+        btnCat.classList.toggle('active', cant > 0);
+    }
 }
 
 /**
- * Actualiza el costo pactado de un producto en la orden
+ * Actualiza el costo pactado (por presentación) de una fila en la orden
  */
-function actualizarCostoItem(productoId, valor) {
-    const prodId = parseInt(productoId);
-    const item = MAPA_ORDEN_PRODUCTOS.get(prodId);
+function actualizarCostoItem(rowKey, valor) {
+    const key = String(rowKey);
+    const item = MAPA_ORDEN_PRODUCTOS.get(key);
     if (!item) return;
 
     const costo = parseFloat(valor) || 0;
     item.costo = costo;
 
-    const fila = document.querySelector(`tr[data-orden-prod-id="${prodId}"]`);
+    const fila = document.querySelector(`tr[data-orden-key="${key}"]`);
     if (fila) {
         const subtotal = item.cantidad * costo;
         const spanSubtotal = fila.querySelector('.subtotal-fila');
@@ -514,7 +552,7 @@ function actualizarCostoItem(productoId, valor) {
 }
 
 /**
- * Renderiza la tabla de productos actualmente agregados a la orden
+ * Renderiza la tabla derecha (mantiene exactamente las 4 columnas + botón quitar)
  */
 function renderizarTablaOrden() {
     const tbody = document.getElementById('tbodyLineasNuevaOrden');
@@ -525,7 +563,7 @@ function renderizarTablaOrden() {
             <tr>
                 <td colspan="5" style="padding: 35px 16px; color: var(--text-muted); font-size: 0.84rem; text-align: center; line-height: 1.5;">
                     🛒 <strong>No has agregado productos a esta orden aún.</strong><br>
-                    <span style="font-size: 0.78rem; color: #8c7864;">Haz clic en el botón <strong>+ Agregar</strong> del producto en la lista de la izquierda.</span>
+                    <span style="font-size: 0.78rem; color: #8c7864;">Haz clic en cualquier botón de presentación en el catálogo izquierdo.</span>
                 </td>
             </tr>
         `;
@@ -536,27 +574,32 @@ function renderizarTablaOrden() {
     let html = '';
     MAPA_ORDEN_PRODUCTOS.forEach(item => {
         const subtotal = item.cantidad * item.costo;
+        const udsBase = item.cantidad * item.factor;
         html += `
-            <tr data-orden-prod-id="${item.id}" style="border-bottom: 1px solid #f0e8db;">
-                <td style="padding: 6px 10px; vertical-align: middle;">
-                    <strong style="color: var(--text-dark); font-size: 0.84rem; display: block; line-height: 1.2;">${item.nombre}</strong>
-                    <small style="font-family: var(--font-mono); color: var(--text-muted); font-size: 0.72rem;">${item.sku}</small>
+            <tr data-orden-key="${escAttrOc(item.key)}" style="border-bottom: 1px solid #f0e8db;">
+                <td style="padding: 8px 10px; vertical-align: middle;">
+                    <strong style="color: var(--text-dark); font-size: 0.86rem; display: block; line-height: 1.25;">${escAttrOc(item.nombre)}</strong>
+                    <small style="font-family: var(--font-mono); color: var(--text-muted); font-size: 0.72rem; display: block; margin-top: 1px;">${escAttrOc(item.sku)}</small>
+                    <div class="pres-meta-fila">
+                        <span class="pres-badge-fila">${escAttrOc(item.presentacion)}</span>
+                        <span class="uds-base-fila">= ${udsBase.toLocaleString()} uds base</span>
+                    </div>
                 </td>
                 <td style="padding: 6px 6px; vertical-align: middle; text-align: center;">
                     <input type="number" class="form-control text-center" min="1" step="1" value="${item.cantidad}" required
-                        oninput="actualizarCantidadItem(${item.id}, this.value)"
+                        oninput="actualizarCantidadItem('${escAttrOc(item.key)}', this.value)"
                         style="width: 100%; height: 32px; font-size: 0.85rem; padding: 2px 4px; font-family: var(--font-mono); font-weight: 600;" />
                 </td>
                 <td style="padding: 6px 6px; vertical-align: middle; text-align: right;">
                     <input type="number" class="form-control text-right" min="0.01" step="0.01" value="${item.costo.toFixed(2)}" required
-                        oninput="actualizarCostoItem(${item.id}, this.value)"
+                        oninput="actualizarCostoItem('${escAttrOc(item.key)}', this.value)"
                         style="width: 100%; height: 32px; font-size: 0.85rem; padding: 2px 6px; font-family: var(--font-mono); font-weight: 600;" />
                 </td>
                 <td style="padding: 6px 10px; vertical-align: middle; text-align: right; font-family: var(--font-mono); font-weight: 700; color: #211813; font-size: 0.88rem;">
                     <span class="subtotal-fila">RD$ ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </td>
                 <td style="padding: 6px 4px; vertical-align: middle; text-align: center;">
-                    <button type="button" class="btn btn-sm btn-danger" title="Quitar de la orden" onclick="quitarProductoDeOrden(${item.id})"
+                    <button type="button" class="btn btn-sm btn-danger" title="Quitar de la orden" onclick="quitarProductoDeOrden('${escAttrOc(item.key)}')"
                         style="padding: 2px 6px; height: 28px; width: 28px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; border-radius: 4px;">✕</button>
                 </td>
             </tr>
@@ -568,15 +611,15 @@ function renderizarTablaOrden() {
 }
 
 /**
- * Calcula y actualiza el resumen general de la orden
+ * Calcula y actualiza el resumen general de la orden (Total Unidades siempre en unidades base reales)
  */
 function calcularTotalesNuevaOrden() {
     let totalLineas = MAPA_ORDEN_PRODUCTOS.size;
-    let totalUnidades = 0;
+    let totalUnidadesBase = 0;
     let montoTotal = 0;
 
     MAPA_ORDEN_PRODUCTOS.forEach(item => {
-        totalUnidades += item.cantidad;
+        totalUnidadesBase += (item.cantidad * item.factor);
         montoTotal += (item.cantidad * item.costo);
     });
 
@@ -585,7 +628,7 @@ function calcularTotalesNuevaOrden() {
     const lblMonto = document.getElementById('lblMontoTotalEstimado');
 
     if (lblLineas) lblLineas.textContent = totalLineas;
-    if (lblUnidades) lblUnidades.textContent = totalUnidades.toLocaleString();
+    if (lblUnidades) lblUnidades.textContent = totalUnidadesBase.toLocaleString();
     if (lblMonto) {
         lblMonto.textContent = 'RD$ ' + montoTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
@@ -631,12 +674,12 @@ async function guardarNuevaOrden(event) {
     }
 
     const detalles = [];
-    for (const [prodId, item] of MAPA_ORDEN_PRODUCTOS.entries()) {
+    for (const [, item] of MAPA_ORDEN_PRODUCTOS.entries()) {
         if (isNaN(item.cantidad) || item.cantidad <= 0) {
             mostrarMensajeModal({
                 tipo: 'advertencia',
                 titulo: 'Cantidad No Válida',
-                mensaje: `El producto '<strong>${item.nombre}</strong>' tiene una cantidad no válida. Debe ser mayor a 0.`
+                mensaje: `El producto '<strong>${item.nombre}</strong>' (${item.presentacion}) tiene una cantidad no válida. Debe ser mayor a 0.`
             });
             return;
         }
@@ -644,15 +687,23 @@ async function guardarNuevaOrden(event) {
             mostrarMensajeModal({
                 tipo: 'advertencia',
                 titulo: 'Costo No Válido',
-                mensaje: `El producto '<strong>${item.nombre}</strong>' tiene un costo unitario no válido. Debe ser mayor a 0.`
+                mensaje: `El producto '<strong>${item.nombre}</strong>' (${item.presentacion}) tiene un costo no válido. Debe ser mayor a 0.`
             });
             return;
         }
 
+        const factor = Math.max(1, parseInt(item.factor, 10) || 1);
+        const udsBase = item.cantidad * factor;
+        const costoBase = item.costo / factor;
+
         detalles.push({
-            producto_maestro_id: prodId,
-            cantidad_ordenada: item.cantidad,
-            costo_pactado_unitario: item.costo
+            producto_maestro_id: item.id,
+            presentacion_usada: item.presentacion,
+            cantidad_presentacion: item.cantidad,
+            factor_multiplicador: factor,
+            cantidad_ordenada: udsBase,
+            costo_pactado_unitario: parseFloat(costoBase.toFixed(4)),
+            subtotal_linea: parseFloat((item.cantidad * item.costo).toFixed(2))
         });
     }
 
@@ -782,6 +833,18 @@ async function abrirModalDetalle(ordenId) {
             const cantPend = parseInt(l.cantidad_pendiente || 0);
             const costo = parseFloat(l.costo_pactado_unitario || 0);
             const subtotal = parseFloat(l.subtotal_estimado || 0);
+            const presUsada = String(l.presentacion_usada || 'Unidad (x1)').trim() || 'Unidad (x1)';
+            const cantPres = parseFloat(l.cantidad_presentacion || cantOrd);
+            const esBase = presUsada.toLowerCase().startsWith('unidad (x1)');
+            let badgePres = '';
+            if (esBase) {
+                badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">Unidad (x1)</span></div>`;
+            } else {
+                const cFmt = Number.isInteger(cantPres) ? String(cantPres) : cantPres.toFixed(2);
+                const presLimpia = presUsada.replace(/(x\s*(\d+)[^+(]*?)\s*\(x\2\)/gi, '$1').replace(/\s+/g, ' ').trim();
+                const txt = presLimpia.includes('+') ? `${presLimpia} → ${cantOrd} uds` : `${cFmt} ${presLimpia} → ${cantOrd} uds`;
+                badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">${escAttrOc(txt)}</span></div>`;
+            }
 
             sumaOrdenada += cantOrd;
             sumaRecibida += cantRec;
@@ -790,10 +853,11 @@ async function abrirModalDetalle(ordenId) {
             lineasHtml += `
                 <tr>
                     <td style="padding: 6px 10px;">
-                        <strong style="color: var(--text-dark);">${l.producto_nombre}</strong><br />
-                        <small style="color: var(--text-muted); font-family: var(--font-mono);">${l.sku}</small>
+                        <strong style="color: var(--text-dark);">${escAttrOc(l.producto_nombre)}</strong><br />
+                        <small style="color: var(--text-muted); font-family: var(--font-mono);">${escAttrOc(l.sku)}</small>
+                        ${badgePres}
                     </td>
-                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 600; padding: 6px;">${cantOrd}</td>
+                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 600; padding: 6px;">${cantOrd} uds</td>
                     <td class="text-center" style="font-family: var(--font-mono); font-weight: 600; color: #2e7d52; padding: 6px;">${cantRec}</td>
                     <td class="text-center" style="font-family: var(--font-mono); font-weight: 700; color: ${cantPend > 0 ? '#b78103' : '#8c8173'}; padding: 6px;">
                         ${cantPend}
@@ -948,7 +1012,7 @@ async function abrirModalDetalle(ordenId) {
         if (footer) {
             footer.innerHTML = `
                 <button type="button" class="btn btn-secondary" onclick="cerrarModalDetalle()">Cerrar</button>
-                <a href="compra/ver_pdf_orden.php?id=${ord.id}" target="_blank" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; border-color: #a66e2e; color: #a66e2e; font-weight: 600;" title="Ver o descargar documento PDF oficial">
+                <a href="PDF/ver_pdf_orden.php?id=${ord.id}" target="_blank" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; border-color: #a66e2e; color: #a66e2e; font-weight: 600;" title="Ver o descargar documento PDF oficial">
                     📄 Ver Documento PDF
                 </a>
                 <button type="button" class="btn btn-gold" onclick="enviarCorreoOrden(${ord.id}, this)" title="Enviar orden por correo al proveedor">

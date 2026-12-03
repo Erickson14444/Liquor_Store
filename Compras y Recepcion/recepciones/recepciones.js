@@ -526,9 +526,15 @@ async function importarOrdenDesdeModal(ordenId) {
             const cantPend = parseInt(l.cantidad_pendiente || 0, 10);
             const costoPact = parseFloat(l.costo_pactado_unitario || l.costo_unitario_pactado || 0);
             const reqLote = productoRequiereLote(l.requiere_lote);
+            const presOrden = String(l.presentacion_usada || 'Unidad (x1)').trim() || 'Unidad (x1)';
+            const key = construirClaveFilaRecep(prodId, 0);
 
-            MAPA_PRODUCTOS_RECEPCION.set(prodId, {
+            MAPA_PRODUCTOS_RECEPCION.set(key, {
+                key: key,
                 id: prodId,
+                presIndex: 0,
+                presentacion: presOrden,
+                factor: 1,
                 nombre: l.producto_nombre,
                 sku: l.sku,
                 requiere_lote: reqLote,
@@ -602,8 +608,23 @@ function generarNumeroLoteSugerido(sku) {
     return `LOT-${yyyy}${mm}`;
 }
 
+function obtenerPresentacionesProductoRecep(prod) {
+    if (prod && Array.isArray(prod.presentaciones) && prod.presentaciones.length > 0) {
+        return prod.presentaciones;
+    }
+    return [{ nombre: 'Unidad (x1)', nombre_corto: 'Ud', factor: 1, precio_venta: parseFloat(prod?.precio_base_unidad || 0) }];
+}
+
+function construirClaveFilaRecep(prodId, presIndex) {
+    return `${prodId}__${presIndex}`;
+}
+
+function escAttrRecep(str) {
+    return String(str ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 /**
- * Busca productos en el catálogo según texto
+ * Busca productos en el catálogo según texto y renderiza botones rápidos por presentación
  */
 function buscarProductosCatalogo(query) {
     const panel = document.getElementById('panelResultadosCatalogo');
@@ -629,27 +650,38 @@ function buscarProductosCatalogo(query) {
     let html = '';
     filtrados.forEach(p => {
         const prodId = parseInt(p.id, 10);
-        const yaAgregado = MAPA_PRODUCTOS_RECEPCION.has(prodId);
         const costo = parseFloat(p.costo_promedio || 0).toFixed(2);
+        const presentaciones = obtenerPresentacionesProductoRecep(p);
+
+        let tieneAlguna = false;
+        const botonesHtml = presentaciones.map((pres, idx) => {
+            const key = construirClaveFilaRecep(prodId, idx);
+            const itemEnRec = MAPA_PRODUCTOS_RECEPCION.get(key);
+            const cantPres = itemEnRec ? itemEnRec.lotes.reduce((acc, l) => acc + (parseInt(l.cant || 0, 10) || 0), 0) : 0;
+            if (cantPres > 0) tieneAlguna = true;
+
+            const fac = parseInt(pres.factor, 10) || 1;
+            const corto = pres.nombre_corto || (fac === 1 ? 'Ud' : pres.nombre);
+            const yaTieneFactor = new RegExp(`x\\s*${fac}\\b`, 'i').test(corto);
+            const labelBase = fac === 1 ? 'Ud' : (yaTieneFactor ? corto : `${corto} x${fac}`);
+            const textoBtn = cantPres > 0 ? `${labelBase} (${cantPres})` : `+ ${labelBase}`;
+
+            return `<button type="button" class="pres-btn ${cantPres > 0 ? 'active' : ''}" data-pres-key="${key}" onclick="agregarPresentacionARecepcion(${prodId}, ${idx})">${escAttrRecep(textoBtn)}</button>`;
+        }).join('');
 
         html += `
-            <div class="item-catalogo-busqueda" data-prod-id="${prodId}" style="display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-bottom: 1px solid #f2ede4; background: ${yaAgregado ? '#fcf9f2' : '#ffffff'}; border-radius: 4px; margin-bottom: 3px; transition: background 0.15s ease;">
-                <div style="flex: 1; min-width: 0; padding-right: 10px;">
-                    <strong style="color: var(--text-dark); font-size: 0.84rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                        ${p.nombre}
+            <div class="item-catalogo-busqueda" data-prod-id="${prodId}" style="padding: 8px 10px; border-bottom: 1px solid #f2ede4; background: ${tieneAlguna ? '#fcf9f2' : '#ffffff'}; border-radius: 6px; margin-bottom: 4px; transition: background 0.15s ease;">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
+                    <strong style="color: var(--text-dark); font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        ${escAttrRecep(p.nombre)}
                     </strong>
-                    <div style="font-size: 0.72rem; color: var(--text-muted); display: flex; gap: 8px;">
-                        <span style="font-family: var(--font-mono); font-weight: 600;">${p.sku}</span>
-                        <span>•</span>
-                        <span>Costo Prom: RD$ ${costo}</span>
-                    </div>
+                    <span style="font-size: 0.71rem; color: var(--text-muted); white-space: nowrap;">Costo base: RD$ ${costo}</span>
                 </div>
-
-                <div class="col-boton-accion">
-                    ${yaAgregado
-                ? `<button type="button" class="btn btn-sm btn-danger" onclick="quitarProductoDeRecepcion(${prodId})" style="padding: 3px 10px; font-size: 0.76rem; white-space: nowrap;">✕ Quitar</button>`
-                : `<button type="button" class="btn btn-sm btn-gold" onclick="agregarProductoARecepcion(${prodId})" style="padding: 3px 10px; font-size: 0.76rem; white-space: nowrap;">+ Agregar</button>`
-            }
+                <div style="font-size: 0.70rem; color: var(--text-muted); font-family: var(--font-mono); font-weight: 600; margin-top: 1px;">
+                    ${escAttrRecep(p.sku)}
+                </div>
+                <div class="pres-btn-row">
+                    ${botonesHtml}
                 </div>
             </div>
         `;
@@ -659,70 +691,68 @@ function buscarProductosCatalogo(query) {
 }
 
 /**
- * Agrega un producto a la recepción
+ * Agrega una presentación específica del producto a la recepción (o suma +1 si ya existe)
  */
-function agregarProductoARecepcion(productoId) {
+function agregarPresentacionARecepcion(productoId, presIndex) {
     const prodId = parseInt(productoId, 10);
-    if (!prodId || MAPA_PRODUCTOS_RECEPCION.has(prodId)) return;
+    const idx = parseInt(presIndex, 10) || 0;
+    if (!prodId) return;
 
     const prod = MAPA_CATALOGO_CACHE.get(prodId) || (typeof CATALOGO_PRODUCTOS !== 'undefined' ? CATALOGO_PRODUCTOS.find(p => parseInt(p.id, 10) === prodId) : null);
     if (!prod) return;
 
-    const reqLote = productoRequiereLote(prod.requiere_lote);
+    const presentaciones = obtenerPresentacionesProductoRecep(prod);
+    const pres = presentaciones[idx] || presentaciones[0];
+    const factor = Math.max(1, parseInt(pres.factor, 10) || 1);
+    const key = construirClaveFilaRecep(prodId, idx);
 
-    const costoRef = parseFloat(prod.costo_promedio || 0) > 0
-        ? parseFloat(prod.costo_promedio)
-        : (parseFloat(prod.precio_base_unidad || 0) > 0 ? parseFloat(prod.precio_base_unidad) : 0);
+    if (MAPA_PRODUCTOS_RECEPCION.has(key)) {
+        const existente = MAPA_PRODUCTOS_RECEPCION.get(key);
+        if (existente.lotes.length > 0) {
+            existente.lotes[0].cant = (parseInt(existente.lotes[0].cant || 0, 10) || 0) + 1;
+        }
+    } else {
+        const reqLote = productoRequiereLote(prod.requiere_lote);
+        const costoBase = parseFloat(prod.costo_promedio || 0) > 0
+            ? parseFloat(prod.costo_promedio)
+            : (parseFloat(prod.precio_base_unidad || 0) > 0 ? parseFloat(prod.precio_base_unidad) : 0);
+        const costoPres = parseFloat((costoBase * factor).toFixed(2));
 
-    MAPA_PRODUCTOS_RECEPCION.set(prodId, {
-        id: prodId,
-        sku: prod.sku,
-        nombre: prod.nombre,
-        requiere_lote: reqLote,
-        costo: costoRef,
-        pendiente: 999999,
-        lotes: [
-            {
-                cant: 1,
-                costo: costoRef,
-                lote: reqLote ? generarNumeroLoteSugerido(prod.sku) : 'GENERICO - SIN LOTE',
-                venc: reqLote ? '' : '2099-12-31'
-            }
-        ]
-    });
-
-    renderizarContenedorProductos();
-    actualizarBotonEnPanelCatalogo(prodId, true);
-    calcularGranTotalRecepcion();
-}
-
-/**
- * Quita un producto de la recepción
- */
-function quitarProductoDeRecepcion(productoId) {
-    const prodId = parseInt(productoId, 10);
-    if (!prodId) return;
-
-    MAPA_PRODUCTOS_RECEPCION.delete(prodId);
-    renderizarContenedorProductos();
-    actualizarBotonEnPanelCatalogo(prodId, false);
-    calcularGranTotalRecepcion();
-}
-
-/**
- * Actualiza el botón Agregar/Quitar de un producto en el panel izquierdo
- */
-function actualizarBotonEnPanelCatalogo(productoId, agregado) {
-    const item = document.querySelector(`.item-catalogo-busqueda[data-prod-id="${productoId}"]`);
-    if (!item) return;
-
-    item.style.background = agregado ? '#fcf9f2' : '#ffffff';
-    const colBtn = item.querySelector('.col-boton-accion');
-    if (colBtn) {
-        colBtn.innerHTML = agregado
-            ? `<button type="button" class="btn btn-sm btn-danger" onclick="quitarProductoDeRecepcion(${productoId})" style="padding: 3px 10px; font-size: 0.76rem; white-space: nowrap;">✕ Quitar</button>`
-            : `<button type="button" class="btn btn-sm btn-gold" onclick="agregarProductoARecepcion(${productoId})" style="padding: 3px 10px; font-size: 0.76rem; white-space: nowrap;">+ Agregar</button>`;
+        MAPA_PRODUCTOS_RECEPCION.set(key, {
+            key: key,
+            id: prodId,
+            presIndex: idx,
+            presentacion: pres.nombre || (factor === 1 ? 'Unidad (x1)' : `Empaque (x${factor})`),
+            factor: factor,
+            sku: prod.sku,
+            nombre: prod.nombre,
+            requiere_lote: reqLote,
+            costo: costoPres,
+            pendiente: 999999,
+            lotes: [
+                {
+                    cant: 1,
+                    costo: costoPres,
+                    lote: reqLote ? generarNumeroLoteSugerido(prod.sku) : 'GENERICO - SIN LOTE',
+                    venc: reqLote ? '' : '2099-12-31'
+                }
+            ]
+        });
     }
+
+    renderizarContenedorProductos();
+    buscarProductosCatalogo(document.getElementById('inputBuscarCatalogo')?.value || '');
+    calcularGranTotalRecepcion();
+}
+
+/**
+ * Quita una fila (producto + presentación) de la recepción
+ */
+function quitarProductoDeRecepcion(rowKey) {
+    MAPA_PRODUCTOS_RECEPCION.delete(String(rowKey));
+    renderizarContenedorProductos();
+    buscarProductosCatalogo(document.getElementById('inputBuscarCatalogo')?.value || '');
+    calcularGranTotalRecepcion();
 }
 
 /**
@@ -738,7 +768,7 @@ function renderizarContenedorProductos() {
                 <div style="font-size: 2rem; margin-bottom: 6px;">🛒</div>
                 <div style="font-weight: 600; color: #5a4b3d; margin-bottom: 4px;">No has agregado productos a esta recepción aún.</div>
                 <p style="font-size: 0.80rem; margin: 0; color: var(--text-muted);">
-                    Haz clic en el botón <strong>+ Agregar</strong> del producto en la lista de la izquierda o importa una orden.
+                    Haz clic en los botones de presentación del catálogo izquierdo o importa una orden.
                 </p>
             </div>
         `;
@@ -749,7 +779,8 @@ function renderizarContenedorProductos() {
     let filasHtml = '';
 
     MAPA_PRODUCTOS_RECEPCION.forEach(item => {
-        const prodId = item.id;
+        const key = item.key;
+        const factor = Math.max(1, parseInt(item.factor || 1, 10));
         const tieneOrden = (ORDEN_ACTUAL && item.pendiente < 999999);
         const badgePendiente = tieneOrden
             ? `<span style="background: #fef9e7; color: #b78103; border: 1px solid #f9e79f; font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-left: 4px;">Pend: ${item.pendiente} u.</span>`
@@ -761,37 +792,42 @@ function renderizarContenedorProductos() {
             const cant = parseInt(lot.cant || 0, 10) || 0;
             const costo = parseFloat(lot.costo || 0) || 0;
             const subtotal = cant * costo;
+            const udsBase = cant * factor;
             const esPrimerLote = (lotIdx === 0);
 
             const accionLoteHtml = reqLote
-                ? `<button type="button" onclick="dividirLote(${prodId})" style="background: none; border: none; color: #a66e2e; font-size: 0.70rem; font-weight: 700; cursor: pointer; padding: 0 4px; text-decoration: underline;" title="Agregar otra partición de lote">+ Lote</button>`
+                ? `<button type="button" onclick="dividirLote('${escAttrRecep(key)}')" style="background: none; border: none; color: #a66e2e; font-size: 0.70rem; font-weight: 700; cursor: pointer; padding: 0 4px; text-decoration: underline;" title="Agregar otra partición de lote">+ Lote</button>`
                 : `<span style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; font-size: 0.66rem; font-weight: 600; padding: 1px 5px; border-radius: 4px; margin-left: 4px;">Sin lote</span>`;
 
             const tdLoteHtml = reqLote
-                ? `<input type="text" class="form-control input-lote-num" maxlength="50" value="${lot.lote || ''}" placeholder="LOT-..." required oninput="alCambiarDatoLote(${prodId})" style="height: 28px; width: 100px; font-size: 0.78rem; font-family: var(--font-mono); text-transform: uppercase; padding: 2px 4px;" />`
+                ? `<input type="text" class="form-control input-lote-num" maxlength="50" value="${escAttrRecep(lot.lote || '')}" placeholder="LOT-..." required oninput="alCambiarDatoLote('${escAttrRecep(key)}')" style="height: 28px; width: 100px; font-size: 0.78rem; font-family: var(--font-mono); text-transform: uppercase; padding: 2px 4px;" />`
                 : `<span style="display: inline-block; background: #f8f5ef; border: 1px dashed #d4c1a7; color: #7a6b5d; font-size: 0.72rem; font-family: var(--font-mono); padding: 3px 6px; border-radius: 4px;">Sin lote (0)</span>`;
 
             const tdVencHtml = reqLote
-                ? `<input type="date" class="form-control input-lote-venc" value="${lot.venc || ''}" required oninput="alCambiarDatoLote(${prodId})" style="height: 28px; width: 120px; font-size: 0.75rem; padding: 2px;" />`
+                ? `<input type="date" class="form-control input-lote-venc" value="${escAttrRecep(lot.venc || '')}" required oninput="alCambiarDatoLote('${escAttrRecep(key)}')" style="height: 28px; width: 120px; font-size: 0.75rem; padding: 2px;" />`
                 : `<span style="font-size: 0.74rem; color: #8c8173; font-style: italic;">No aplica</span>`;
 
             filasHtml += `
-                <tr class="fila-lote" data-producto-id="${prodId}" data-lote-idx="${lotIdx}" style="border-bottom: 1px solid #ebdcc5; background: #ffffff;">
-                    <td style="padding: 6px 10px; vertical-align: middle;">
+                <tr class="fila-lote" data-recep-key="${escAttrRecep(key)}" data-lote-idx="${lotIdx}" style="border-bottom: 1px solid #ebdcc5; background: #ffffff;">
+                    <td style="padding: 8px 10px; vertical-align: middle;">
                         ${esPrimerLote ? `
-                            <div style="font-weight: 700; color: #211813; font-size: 0.82rem; line-height: 1.2;">${item.nombre}</div>
+                            <div style="font-weight: 700; color: #211813; font-size: 0.84rem; line-height: 1.25;">${escAttrRecep(item.nombre)}</div>
                             <div style="font-size: 0.70rem; color: var(--text-muted); font-family: var(--font-mono); margin-top: 1px;">
-                                ${item.sku} ${badgePendiente} ${accionLoteHtml}
+                                ${escAttrRecep(item.sku)} ${badgePendiente} ${accionLoteHtml}
+                            </div>
+                            <div class="pres-meta-fila">
+                                <span class="pres-badge-fila">${escAttrRecep(item.presentacion)}</span>
+                                <span class="uds-base-lote">→ ${udsBase.toLocaleString()} uds</span>
                             </div>
                         ` : `
-                            <div style="font-size: 0.70rem; color: #a66e2e; font-style: italic; padding-left: 12px;">↳ Lote adicional #${lotIdx + 1}</div>
+                            <div style="font-size: 0.70rem; color: #a66e2e; font-style: italic; padding-left: 12px;">↳ Lote adicional #${lotIdx + 1} · <span class="uds-base-lote">→ ${udsBase.toLocaleString()} uds</span></div>
                         `}
                     </td>
                     <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">
-                        <input type="number" class="form-control text-center input-lote-cant" min="1" step="1" value="${lot.cant}" required oninput="alCambiarDatoLote(${prodId})" style="height: 28px; width: 65px; font-size: 0.82rem; font-weight: 700; font-family: var(--font-mono); padding: 2px;" />
+                        <input type="number" class="form-control text-center input-lote-cant" min="1" step="1" value="${lot.cant}" required oninput="alCambiarDatoLote('${escAttrRecep(key)}')" style="height: 28px; width: 65px; font-size: 0.82rem; font-weight: 700; font-family: var(--font-mono); padding: 2px;" />
                     </td>
                     <td style="padding: 6px 4px; text-align: right; vertical-align: middle;">
-                        <input type="number" class="form-control text-right input-lote-costo" min="0.01" step="0.01" value="${lot.costo.toFixed(2)}" required oninput="alCambiarDatoLote(${prodId})" style="height: 28px; width: 80px; font-size: 0.82rem; font-weight: 600; font-family: var(--font-mono); padding: 2px 4px;" />
+                        <input type="number" class="form-control text-right input-lote-costo" min="0.01" step="0.01" value="${lot.costo.toFixed(2)}" required oninput="alCambiarDatoLote('${escAttrRecep(key)}')" style="height: 28px; width: 80px; font-size: 0.82rem; font-weight: 600; font-family: var(--font-mono); padding: 2px 4px;" />
                     </td>
                     <td style="padding: 6px 4px; vertical-align: middle;">${tdLoteHtml}</td>
                     <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">${tdVencHtml}</td>
@@ -800,9 +836,9 @@ function renderizarContenedorProductos() {
                     </td>
                     <td style="padding: 6px 4px; text-align: center; vertical-align: middle;">
                         ${esPrimerLote && item.lotes.length === 1 ? `
-                            <button type="button" class="btn btn-sm btn-outline" onclick="quitarProductoDeRecepcion(${prodId})" title="Quitar de la recepción" style="height: 24px; width: 24px; padding: 0; color: #b71c1c; border-color: #f5c6cb; font-size: 0.75rem; display: inline-flex; align-items: center; justify-content: center;">✕</button>
+                            <button type="button" class="btn btn-sm btn-outline" onclick="quitarProductoDeRecepcion('${escAttrRecep(key)}')" title="Quitar de la recepción" style="height: 24px; width: 24px; padding: 0; color: #b71c1c; border-color: #f5c6cb; font-size: 0.75rem; display: inline-flex; align-items: center; justify-content: center;">✕</button>
                         ` : `
-                            <button type="button" class="btn btn-sm btn-outline" onclick="eliminarSubLote(${prodId}, ${lotIdx})" title="Quitar esta partición" style="height: 24px; width: 24px; padding: 0; color: #b71c1c; border-color: #f5c6cb; font-size: 0.75rem; display: inline-flex; align-items: center; justify-content: center;">✕</button>
+                            <button type="button" class="btn btn-sm btn-outline" onclick="eliminarSubLote('${escAttrRecep(key)}', ${lotIdx})" title="Quitar esta partición" style="height: 24px; width: 24px; padding: 0; color: #b71c1c; border-color: #f5c6cb; font-size: 0.75rem; display: inline-flex; align-items: center; justify-content: center;">✕</button>
                         `}
                     </td>
                 </tr>
@@ -832,8 +868,8 @@ function renderizarContenedorProductos() {
     calcularGranTotalRecepcion();
 }
 
-function dividirLote(productoId) {
-    const item = MAPA_PRODUCTOS_RECEPCION.get(productoId);
+function dividirLote(rowKey) {
+    const item = MAPA_PRODUCTOS_RECEPCION.get(String(rowKey));
     if (!item || item.requiere_lote === false) return;
 
     item.lotes.push({
@@ -846,20 +882,22 @@ function dividirLote(productoId) {
     renderizarContenedorProductos();
 }
 
-function eliminarSubLote(productoId, loteIdx) {
-    const item = MAPA_PRODUCTOS_RECEPCION.get(productoId);
+function eliminarSubLote(rowKey, loteIdx) {
+    const item = MAPA_PRODUCTOS_RECEPCION.get(String(rowKey));
     if (!item || item.lotes.length <= 1) return;
 
     item.lotes.splice(loteIdx, 1);
     renderizarContenedorProductos();
+    buscarProductosCatalogo(document.getElementById('inputBuscarCatalogo')?.value || '');
 }
 
-function alCambiarDatoLote(productoId) {
-    const item = MAPA_PRODUCTOS_RECEPCION.get(productoId);
+function alCambiarDatoLote(rowKey) {
+    const key = String(rowKey);
+    const item = MAPA_PRODUCTOS_RECEPCION.get(key);
     if (!item) return;
 
     const reqLote = item.requiere_lote !== false;
-    const filas = document.querySelectorAll(`.fila-lote[data-producto-id="${productoId}"]`);
+    const filas = document.querySelectorAll(`.fila-lote[data-recep-key="${key}"]`);
     const nuevosLotes = [];
 
     filas.forEach((f) => {
@@ -877,48 +915,69 @@ function alCambiarDatoLote(productoId) {
     });
 
     item.lotes = nuevosLotes;
-    recalcularProducto(productoId);
+    recalcularProducto(key);
     calcularGranTotalRecepcion();
+
+    // Actualizar contador en botón rápido del catálogo izquierdo
+    const totalPres = nuevosLotes.reduce((acc, l) => acc + (parseInt(l.cant || 0, 10) || 0), 0);
+    const btnCat = document.querySelector(`.pres-btn[data-pres-key="${key}"]`);
+    if (btnCat) {
+        const fac = item.factor || 1;
+        const prod = MAPA_CATALOGO_CACHE.get(item.id);
+        const pres = prod ? (obtenerPresentacionesProductoRecep(prod)[item.presIndex] || {}) : {};
+        const corto = pres.nombre_corto || (fac === 1 ? 'Ud' : item.presentacion);
+        const labelBase = fac === 1 ? 'Ud' : (corto.toLowerCase().includes('x' + fac) ? corto : `${corto} x${fac}`);
+        btnCat.textContent = totalPres > 0 ? `${labelBase} (${totalPres})` : `+ ${labelBase}`;
+        btnCat.classList.toggle('active', totalPres > 0);
+    }
 }
 
-function recalcularProducto(productoId) {
-    const item = MAPA_PRODUCTOS_RECEPCION.get(productoId);
+function recalcularProducto(rowKey) {
+    const key = String(rowKey);
+    const item = MAPA_PRODUCTOS_RECEPCION.get(key);
     if (!item) return;
 
-    const filas = document.querySelectorAll(`.fila-lote[data-producto-id="${productoId}"]`);
+    const factor = Math.max(1, parseInt(item.factor || 1, 10));
+    const filas = document.querySelectorAll(`.fila-lote[data-recep-key="${key}"]`);
 
     filas.forEach(f => {
         const cantInp = f.querySelector('.input-lote-cant');
         const costoInp = f.querySelector('.input-lote-costo');
         const subtotalSpan = f.querySelector('.subtotal-lote');
+        const udsBaseSpan = f.querySelector('.uds-base-lote');
 
         const cant = parseInt(cantInp?.value || 0, 10) || 0;
         const costo = parseFloat(costoInp?.value || 0) || 0;
         const subtotal = cant * costo;
+        const udsBase = cant * factor;
 
         if (subtotalSpan) {
             subtotalSpan.textContent = 'RD$ ' + subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+        if (udsBaseSpan) {
+            udsBaseSpan.textContent = `→ ${udsBase.toLocaleString()} uds`;
         }
     });
 }
 
 function calcularGranTotalRecepcion() {
-    let totalUnidades = 0;
+    let totalUnidadesBase = 0;
     let montoTotal = 0;
-    let productosConMercancia = 0;
+    const productosUnicos = new Set();
 
     MAPA_PRODUCTOS_RECEPCION.forEach(item => {
+        const factor = Math.max(1, parseInt(item.factor || 1, 10));
         let unidadesProd = 0;
         item.lotes.forEach(lot => {
             const c = parseInt(lot.cant || 0, 10) || 0;
             const cost = parseFloat(lot.costo || 0) || 0;
             if (c > 0) {
-                totalUnidades += c;
+                totalUnidadesBase += (c * factor);
                 montoTotal += (c * cost);
-                unidadesProd += c;
+                unidadesProd += (c * factor);
             }
         });
-        if (unidadesProd > 0) productosConMercancia++;
+        if (unidadesProd > 0) productosUnicos.add(item.id);
     });
 
     const lblUnidades = document.getElementById('lblTotalUnidadesRecepcion');
@@ -929,14 +988,14 @@ function calcularGranTotalRecepcion() {
     const lblUnidadesRecep = document.getElementById('lblTotalUnidadesRecep');
     const lblMontoRecep = document.getElementById('lblMontoTotalEstimadoRecep');
 
-    if (lblUnidades) lblUnidades.textContent = totalUnidades.toLocaleString();
-    if (lblProds) lblProds.textContent = productosConMercancia;
+    if (lblUnidades) lblUnidades.textContent = totalUnidadesBase.toLocaleString();
+    if (lblProds) lblProds.textContent = productosUnicos.size;
     if (lblMonto) {
         lblMonto.textContent = 'RD$ ' + montoTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     if (lblLineasRecep) lblLineasRecep.textContent = MAPA_PRODUCTOS_RECEPCION.size;
-    if (lblUnidadesRecep) lblUnidadesRecep.textContent = totalUnidades.toLocaleString();
+    if (lblUnidadesRecep) lblUnidadesRecep.textContent = totalUnidadesBase.toLocaleString();
     if (lblMontoRecep) {
         lblMontoRecep.textContent = 'RD$ ' + montoTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
@@ -1095,64 +1154,74 @@ async function guardarRecepcion(event) {
         return;
     }
 
-    // Validar líneas
+    // Validar líneas y convertir a unidades base reales
     const lineasPayload = [];
+    const recibidoBasePorProd = new Map();
+    const pendientePorProd = new Map();
     let errorValidacion = null;
 
     MAPA_PRODUCTOS_RECEPCION.forEach(item => {
         if (errorValidacion) return;
 
         const reqLote = item.requiere_lote !== false;
-        let totalRecibidoItem = 0;
-        const lotesVistos = new Set();
+        const factor = Math.max(1, parseInt(item.factor || 1, 10));
+        if (item.pendiente < 999999) {
+            pendientePorProd.set(item.id, item.pendiente);
+        }
 
         item.lotes.forEach(lot => {
             if (errorValidacion) return;
 
-            const cant = parseInt(lot.cant || 0, 10);
-            const costo = parseFloat(lot.costo || 0);
+            const cantPres = parseInt(lot.cant || 0, 10);
+            const costoPres = parseFloat(lot.costo || 0);
             const numLote = reqLote ? (lot.lote || '').trim().toUpperCase() : 'GENERICO - SIN LOTE';
             const venc = reqLote ? (lot.venc || '').trim() : '2099-12-31';
 
-            if (cant > 0) {
-                totalRecibidoItem += cant;
+            if (cantPres > 0) {
+                const udsBase = cantPres * factor;
+                const costoBase = costoPres / factor;
+
+                recibidoBasePorProd.set(item.id, (recibidoBasePorProd.get(item.id) || 0) + udsBase);
 
                 if (reqLote) {
                     if (!numLote) {
                         errorValidacion = `El producto '${item.nombre}' requiere número de lote.`;
                         return;
                     }
-                    if (lotesVistos.has(numLote)) {
-                        errorValidacion = `El lote '${numLote}' está duplicado para el producto '${item.nombre}'. Cada lote debe ser único.`;
-                        return;
-                    }
-                    lotesVistos.add(numLote);
-
                     if (!venc) {
                         errorValidacion = `Debe ingresar la fecha de vencimiento (FEFO) para el lote '${numLote}' de '${item.nombre}'.`;
                         return;
                     }
                 }
 
-                if (costo <= 0) {
-                    errorValidacion = `El costo unitario para '${item.nombre}' debe ser mayor a RD$ 0.00.`;
+                if (costoPres <= 0) {
+                    errorValidacion = `El costo para '${item.nombre}' (${item.presentacion}) debe ser mayor a RD$ 0.00.`;
                     return;
                 }
 
                 lineasPayload.push({
                     producto_maestro_id: item.id,
-                    cantidad_recibida_buena: cant,
-                    costo_unitario_facturado: costo,
+                    presentacion_usada: item.presentacion || 'Unidad (x1)',
+                    cantidad_presentacion: cantPres,
+                    factor_multiplicador: factor,
+                    cantidad_recibida_buena: udsBase,
+                    costo_unitario_facturado: parseFloat(costoBase.toFixed(4)),
+                    subtotal_linea: parseFloat((cantPres * costoPres).toFixed(2)),
                     numero_lote: numLote,
                     fecha_vencimiento: venc
                 });
             }
         });
-
-        if (ordenId && item.pendiente < 999999 && totalRecibidoItem > item.pendiente) {
-            errorValidacion = `Para el producto '${item.nombre}' ingresó ${totalRecibidoItem} unidades, superando el saldo pendiente de ${item.pendiente} unidades.`;
-        }
     });
+
+    if (!errorValidacion && ordenId) {
+        recibidoBasePorProd.forEach((totalBase, prodId) => {
+            const pend = pendientePorProd.get(prodId);
+            if (pend !== undefined && totalBase > pend) {
+                errorValidacion = `Ingresó ${totalBase} unidades base para un producto, superando el saldo pendiente de ${pend} unidades de la orden.`;
+            }
+        });
+    }
 
     if (errorValidacion) {
         mostrarMensajeModal({
@@ -1292,20 +1361,33 @@ async function verComprobanteRecepcion(recepcionId) {
             const costo = parseFloat(d.costo_unitario_facturado || 0);
             const subtotal = parseFloat(d.subtotal_linea || 0);
             const sinLote = !productoRequiereLote(d.requiere_lote) || d.numero_lote === 'GENERICO - SIN LOTE';
+            const presUsada = String(d.presentacion_usada || 'Unidad (x1)').trim() || 'Unidad (x1)';
+            const cantPres = parseFloat(d.cantidad_presentacion || cant);
+            const esBase = presUsada.toLowerCase().startsWith('unidad (x1)');
+            let badgePres = '';
+            if (esBase) {
+                badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">Unidad (x1)</span></div>`;
+            } else {
+                const cFmt = Number.isInteger(cantPres) ? String(cantPres) : cantPres.toFixed(2);
+                const presLimpia = presUsada.replace(/(x\s*(\d+)[^+(]*?)\s*\(x\2\)/gi, '$1').replace(/\s+/g, ' ').trim();
+                const txt = presLimpia.includes('+') ? `${presLimpia} → ${cant} uds` : `${cFmt} ${presLimpia} → ${cant} uds`;
+                badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">${escAttrRecep(txt)}</span></div>`;
+            }
 
             totalUnidades += cant;
 
             lineasHtml += `
                 <tr>
                     <td>
-                        <strong>${d.producto_nombre}</strong><br />
-                        <small style="color: var(--text-muted); font-family: var(--font-mono);">${d.sku}</small>
+                        <strong>${escAttrRecep(d.producto_nombre)}</strong><br />
+                        <small style="color: var(--text-muted); font-family: var(--font-mono);">${escAttrRecep(d.sku)}</small>
+                        ${badgePres}
                     </td>
                     <td style="font-family: var(--font-mono); font-weight: 700; color: ${sinLote ? '#7a6b5d' : 'var(--accent-gold)'};">
-                        ${sinLote ? 'Sin lote (0)' : d.numero_lote}
+                        ${sinLote ? 'Sin lote (0)' : escAttrRecep(d.numero_lote)}
                     </td>
-                    <td>${sinLote ? '<span style="color: #8c8173; font-style: italic;">No aplica</span>' : d.fecha_vencimiento}</td>
-                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 600;">${cant}</td>
+                    <td>${sinLote ? '<span style="color: #8c8173; font-style: italic;">No aplica</span>' : escAttrRecep(d.fecha_vencimiento)}</td>
+                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 600;">${cant} uds</td>
                     <td class="text-right" style="font-family: var(--font-mono);">RD$ ${costo.toFixed(2)}</td>
                     <td class="text-right" style="font-family: var(--font-mono); font-weight: 700;">RD$ ${subtotal.toFixed(2)}</td>
                 </tr>

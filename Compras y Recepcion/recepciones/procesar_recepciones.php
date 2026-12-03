@@ -80,6 +80,8 @@ try {
                        d.cantidad_recibida_total,
                        d.cantidad_pendiente,
                        d.costo_pactado_unitario,
+                       COALESCE(d.presentacion_usada, 'Unidad (x1)') AS presentacion_usada,
+                       COALESCE(d.cantidad_presentacion, d.cantidad_ordenada) AS cantidad_presentacion,
                        pm.sku,
                        COALESCE(
                            NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'),
@@ -158,6 +160,20 @@ try {
                        rcd.cantidad_recibida_buena,
                        rcd.costo_unitario_facturado,
                        rcd.orden_compra_id,
+                       CASE
+                           WHEN rcd.presentacion_usada IS NOT NULL AND TRIM(rcd.presentacion_usada) <> '' AND LOWER(TRIM(rcd.presentacion_usada)) <> 'unidad (x1)'
+                               THEN rcd.presentacion_usada
+                           WHEN ocd.presentacion_usada IS NOT NULL AND TRIM(ocd.presentacion_usada) <> ''
+                               THEN ocd.presentacion_usada
+                           ELSE 'Unidad (x1)'
+                       END AS presentacion_usada,
+                       CASE
+                           WHEN rcd.presentacion_usada IS NOT NULL AND TRIM(rcd.presentacion_usada) <> '' AND LOWER(TRIM(rcd.presentacion_usada)) <> 'unidad (x1)'
+                               THEN COALESCE(rcd.cantidad_presentacion, rcd.cantidad_recibida_buena)
+                           WHEN ocd.presentacion_usada IS NOT NULL AND TRIM(ocd.presentacion_usada) <> '' AND LOWER(TRIM(ocd.presentacion_usada)) <> 'unidad (x1)' AND ocd.cantidad_ordenada = rcd.cantidad_recibida_buena
+                               THEN COALESCE(ocd.cantidad_presentacion, rcd.cantidad_recibida_buena)
+                           ELSE COALESCE(rcd.cantidad_presentacion, rcd.cantidad_recibida_buena)
+                       END AS cantidad_presentacion,
                        (rcd.cantidad_recibida_buena * rcd.costo_unitario_facturado) AS subtotal_linea,
                        pm.sku,
                        pm.requiere_lote,
@@ -168,6 +184,9 @@ try {
                        ) AS producto_nombre
                 FROM compras.recepcion_compra_detalles rcd
                 JOIN inventario.productos_maestro pm ON pm.id = rcd.producto_maestro_id
+                LEFT JOIN compras.orden_compra_detalles ocd
+                       ON ocd.orden_compra_id = rcd.orden_compra_id
+                      AND ocd.producto_maestro_id = rcd.producto_maestro_id
                 WHERE rcd.recepcion_id = ?
                 ORDER BY pm.nombre ASC, rcd.numero_lote ASC
             ");
@@ -467,18 +486,20 @@ try {
                 }
             }
 
-            $lineasValidas = [];
-            $lotesPorProducto = [];
+            $consolidadoLotes = [];
             $cantidadesPorProducto = [];
 
             foreach ($lineasRecibidas as $linea) {
                 $prodId = (int) ($linea['producto_maestro_id'] ?? 0);
-                $cantRec = (int) ($linea['cantidad_recibida_buena'] ?? 0);
+                $factor = max(1, (int) ($linea['factor_multiplicador'] ?? 1));
+                $cantPres = isset($linea['cantidad_presentacion']) ? (float) $linea['cantidad_presentacion'] : (float) ($linea['cantidad_recibida_buena'] ?? 0);
+                $cantRec = isset($linea['cantidad_recibida_buena']) ? (int) round((float) $linea['cantidad_recibida_buena']) : (int) round($cantPres * $factor);
                 $costoFact = (float) ($linea['costo_unitario_facturado'] ?? 0);
+                $presNombre = trim((string) ($linea['presentacion_usada'] ?? 'Unidad (x1)')) ?: 'Unidad (x1)';
                 $lote = trim((string) ($linea['numero_lote'] ?? ''));
                 $venc = trim((string) ($linea['fecha_vencimiento'] ?? ''));
 
-                if ($cantRec <= 0) {
+                if ($cantRec <= 0 || $cantPres <= 0) {
                     continue;
                 }
 
@@ -532,29 +553,64 @@ try {
                     throw new Exception("El costo unitario facturado para el producto '{$prodNombre}' debe ser mayor a cero.");
                 }
 
-                if (!isset($lotesPorProducto[$prodId])) {
-                    $lotesPorProducto[$prodId] = [];
+                $subtotalLinea = isset($linea['subtotal_linea']) && (float) $linea['subtotal_linea'] > 0
+                    ? round((float) $linea['subtotal_linea'], 2)
+                    : round($cantRec * $costoFact, 2);
+
+                if (!isset($cantidadesPorProducto[$prodId])) {
                     $cantidadesPorProducto[$prodId] = 0;
                 }
-
-                $loteKey = strtoupper($lote);
-                if (in_array($loteKey, $lotesPorProducto[$prodId], true)) {
-                    throw new Exception($requiereLote
-                        ? "El número de lote '{$lote}' está repetido para el producto '{$prodNombre}'. Cada sub-lote de un mismo producto debe tener un número de lote único."
-                        : "El producto '{$prodNombre}' (sin control de lote) está repetido en más de una línea.");
-                }
-                $lotesPorProducto[$prodId][] = $loteKey;
                 $cantidadesPorProducto[$prodId] += $cantRec;
 
+                // Consolidar por (producto_maestro_id, numero_lote) para soportar múltiples presentaciones del mismo producto en un mismo lote
+                $loteKey = $prodId . '|' . strtoupper($lote);
+                if (!isset($consolidadoLotes[$loteKey])) {
+                    $consolidadoLotes[$loteKey] = [
+                        'producto_maestro_id' => $prodId,
+                        'producto_nombre' => $prodNombre,
+                        'requiere_lote' => $requiereLote,
+                        'numero_lote' => $lote,
+                        'fecha_vencimiento' => $venc,
+                        'cantidad_recibida_buena' => 0,
+                        'subtotal_acum' => 0.0,
+                        'presentaciones' => [],
+                        'orden_compra_id' => $ordenId,
+                    ];
+                }
+                $consolidadoLotes[$loteKey]['cantidad_recibida_buena'] += $cantRec;
+                $consolidadoLotes[$loteKey]['subtotal_acum'] += $subtotalLinea;
+                $consolidadoLotes[$loteKey]['presentaciones'][] = [
+                    'nombre' => $presNombre,
+                    'cantidad' => $cantPres,
+                ];
+            }
+
+            $lineasValidas = [];
+            foreach ($consolidadoLotes as $ag) {
+                $udsTot = (int) $ag['cantidad_recibida_buena'];
+                $costoPond = round($ag['subtotal_acum'] / max(1, $udsTot), 2);
+                if (count($ag['presentaciones']) === 1) {
+                    $presFinal = mb_substr($ag['presentaciones'][0]['nombre'], 0, 50, 'UTF-8');
+                    $cantPresFinal = round((float) $ag['presentaciones'][0]['cantidad'], 2);
+                } else {
+                    $partes = array_map(static function (array $p): string {
+                        $c = (floor($p['cantidad']) == $p['cantidad']) ? (string) (int) $p['cantidad'] : (string) $p['cantidad'];
+                        return "{$c} {$p['nombre']}";
+                    }, $ag['presentaciones']);
+                    $presFinal = mb_substr(implode(' + ', $partes), 0, 50, 'UTF-8');
+                    $cantPresFinal = (float) $udsTot;
+                }
                 $lineasValidas[] = [
-                    'producto_maestro_id' => $prodId,
-                    'producto_nombre' => $prodNombre,
-                    'requiere_lote' => $requiereLote,
-                    'numero_lote' => $lote,
-                    'fecha_vencimiento' => $venc,
-                    'cantidad_recibida_buena' => $cantRec,
-                    'costo_unitario_facturado' => round($costoFact, 2),
-                    'orden_compra_id' => $ordenId
+                    'producto_maestro_id' => $ag['producto_maestro_id'],
+                    'producto_nombre' => $ag['producto_nombre'],
+                    'requiere_lote' => $ag['requiere_lote'],
+                    'numero_lote' => $ag['numero_lote'],
+                    'fecha_vencimiento' => $ag['fecha_vencimiento'],
+                    'cantidad_recibida_buena' => $udsTot,
+                    'costo_unitario_facturado' => $costoPond,
+                    'presentacion_usada' => $presFinal,
+                    'cantidad_presentacion' => $cantPresFinal,
+                    'orden_compra_id' => $ag['orden_compra_id'],
                 ];
             }
 
@@ -625,8 +681,10 @@ try {
                     fecha_vencimiento,
                     cantidad_recibida_buena,
                     costo_unitario_facturado,
-                    orden_compra_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    orden_compra_id,
+                    presentacion_usada,
+                    cantidad_presentacion
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
 
             $stmtMov = $pdo->prepare("
@@ -720,7 +778,9 @@ try {
                     $l['fecha_vencimiento'],
                     $l['cantidad_recibida_buena'],
                     $l['costo_unitario_facturado'],
-                    $ordenId
+                    $ordenId,
+                    $l['presentacion_usada'],
+                    $l['cantidad_presentacion']
                 ]);
 
                 if (!$l['requiere_lote']) {

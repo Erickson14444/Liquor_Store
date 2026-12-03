@@ -55,6 +55,8 @@ try {
     $stmtDet = $pdo->prepare("
         SELECT d.cantidad_ordenada,
                d.costo_pactado_unitario,
+               d.presentacion_usada,
+               d.cantidad_presentacion,
                pm.sku,
                COALESCE(
                    NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'),

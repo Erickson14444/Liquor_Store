@@ -66,7 +66,6 @@ function generarPdfOrdenCompra(array $datosOrden, array $lineasDetalle, array $d
 
     // Filas de detalle
     $yFila = $yTabla + $altoCabecera;
-    $altoFila = 22;
     $totalUnidades = 0;
 
     foreach ($lineasDetalle as $idx => $linea) {
@@ -74,8 +73,26 @@ function generarPdfOrdenCompra(array $datosOrden, array $lineasDetalle, array $d
         $nombre = (string)($linea['producto_nombre'] ?? $linea['nombre'] ?? 'Producto');
         $cant = (int)($linea['cantidad_ordenada'] ?? 0);
         $costo = (float)($linea['costo_pactado_unitario'] ?? 0);
+        $presUsada = trim((string)($linea['presentacion_usada'] ?? ''));
+        $cantPres = isset($linea['cantidad_presentacion']) ? (float)$linea['cantidad_presentacion'] : (float)$cant;
         $subtotal = $cant * $costo;
         $totalUnidades += $cant;
+
+        $esUnidadBase = ($presUsada === '' || stripos($presUsada, 'Unidad (x1)') === 0 || ($cantPres == $cant && strpos($presUsada, '+') === false && stripos($presUsada, 'x1') !== false));
+        $sublineaPres = '';
+        if (!$esUnidadBase) {
+            // Limpiar "(xN)" redundante cuando el nombre ya trae "x N" (ej. "Paquete x 6 (x6)" -> "Paquete x 6")
+            $presLimpia = preg_replace('/(x\s*(\d+)[^\+\(]*?)\s*\(x\2\)/iu', '$1', $presUsada);
+            $presLimpia = trim(preg_replace('/\s+/', ' ', (string) $presLimpia));
+            if (strpos($presLimpia, '+') !== false) {
+                $sublineaPres = "{$presLimpia} -> {$cant} uds";
+            } else {
+                $cFmt = (floor($cantPres) == $cantPres) ? (string)(int)$cantPres : number_format($cantPres, 2);
+                $sublineaPres = "{$cFmt} {$presLimpia} -> {$cant} uds";
+            }
+        }
+
+        $altoFila = ($sublineaPres !== '') ? 32 : 22;
 
         // Color alterno
         if ($idx % 2 === 1) {
@@ -83,14 +100,19 @@ function generarPdfOrdenCompra(array $datosOrden, array $lineasDetalle, array $d
         }
         $pdf->rectanguloBorde(36, $yFila, 540, $altoFila, 0.90, 0.85, 0.78, 0.5);
 
-        $pdf->texto(44, $yFila + 15, mb_strimwidth($sku, 0, 14, ""), 'F1', 8.5, 0.40, 0.32, 0.25);
-        $pdf->texto(130, $yFila + 15, mb_strimwidth($nombre, 0, 42, "..."), 'F2', 8.5, 0.15, 0.10, 0.08);
-        $pdf->textoDerecha(385, $yFila + 15, (string)$cant, 'F2', 9, 0.15, 0.10, 0.08);
-        $pdf->textoDerecha(470, $yFila + 15, number_format($costo, 2), 'F1', 8.5, 0.30, 0.25, 0.20);
-        $pdf->textoDerecha(566, $yFila + 15, number_format($subtotal, 2), 'F2', 9, 0.65, 0.43, 0.18);
+        $yTextoCentro = ($sublineaPres !== '') ? ($yFila + 14) : ($yFila + 15);
+
+        $pdf->texto(44, $yTextoCentro, mb_strimwidth($sku, 0, 14, ""), 'F1', 8.3, 0.40, 0.32, 0.25);
+        $pdf->texto(130, $yTextoCentro, mb_strimwidth($nombre, 0, 44, "..."), 'F2', 8.5, 0.15, 0.10, 0.08);
+        if ($sublineaPres !== '') {
+            $pdf->texto(130, $yFila + 25.5, mb_strimwidth($sublineaPres, 0, 76, "..."), 'F1', 7.3, 0.55, 0.36, 0.14);
+        }
+        $pdf->textoDerecha(385, $yTextoCentro, "{$cant} uds", 'F2', 8.5, 0.15, 0.10, 0.08);
+        $pdf->textoDerecha(470, $yTextoCentro, number_format($costo, 2), 'F1', 8.5, 0.30, 0.25, 0.20);
+        $pdf->textoDerecha(566, $yTextoCentro, number_format($subtotal, 2), 'F2', 9, 0.65, 0.43, 0.18);
 
         $yFila += $altoFila;
-        if ($yFila > 640) break;
+        if ($yFila > 630) break;
     }
 
     // 4. Bloque de Totales

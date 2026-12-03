@@ -605,7 +605,7 @@ $badgesEstado = [
                                         <div id="cot_cliente_dropdown" class="cliente-dropdown"></div>
                                     </div>
                                     <button type="button" class="btn btn-beige" onclick="abrirModalClienteRapidoCot()"
-                                        style="white-space: nowrap;">+ Cliente</button>
+                                        style="white-space: nowrap; height: 38px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; line-height: 1;">+ Cliente</button>
                                 </div>
                             </div>
 
@@ -613,6 +613,7 @@ $badgesEstado = [
                                 <label for="cot_fecha_vencimiento" class="form-label">Válida Hasta (Vencimiento)
                                     *</label>
                                 <input type="date" id="cot_fecha_vencimiento" class="form-control" required
+                                    style="height: 38px; box-sizing: border-box;"
                                     min="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d', strtotime('+7 days')) ?>" />
                             </div>
 

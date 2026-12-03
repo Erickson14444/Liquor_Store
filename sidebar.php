@@ -49,6 +49,7 @@ $isSubdir = in_array($currentDir, [
   'MovimientosBancarios',
   'KardexFefo',
   'FiscalDgii',
+  'ReportesOperativos',
   'promociones',
   'cupones'
 ]);
@@ -127,9 +128,25 @@ $pBancos = (function_exists('usuarioPuedeAccederBancos') && usuarioPuedeAccederB
 $verBancos = $pBancos;
 
 // Reportes & Auditoría
+$pRepOperativos = $esAdmin
+  || $tienePermiso('REPORTES_VENTAS_PROPIAS_VER')
+  || $tienePermiso('REPORTES_VENTAS_VER')
+  || $tienePermiso('REPORTES_COMPRAS_VER')
+  || $tienePermiso('REPORTES_FINANZAS_VER')
+  || $tienePermiso('REPORTES_PROMOCIONES_VER')
+  || $tienePermiso('VER_PEDIDOS_ASIGNADOS');
+if (!$pRepOperativos) {
+  $rolUpStr = mb_strtoupper(implode(' ', array_merge($_SESSION['usuario']['roles_upper'] ?? [], [(string) ($_SESSION['usuario']['rol'] ?? '')])), 'UTF-8');
+  foreach (['SUPERVISOR', 'CAJERO', 'ALMACENISTA', 'ALMACÉN', 'ALMACEN', 'COMPRAS', 'REPARTIDOR', 'TESORERIA', 'CREDITO', 'FINANZAS', 'CONTABILIDAD'] as $rPat) {
+    if (mb_strpos($rolUpStr, $rPat, 0, 'UTF-8') !== false) {
+      $pRepOperativos = true;
+      break;
+    }
+  }
+}
 $pRepFiscal = $esAdmin || $tienePermiso('EJECUTAR_CIERRES_FISCALES_PERIODO') || $tienePermiso('VER_REPORTES_FINANCIEROS');
-$pRepKardex = $pMovInv || $pLotes || $tienePermiso('VER_PRODUCTOS');
-$verReportes = $pRepFiscal || $pRepKardex || $pAuditoria;
+$pRepKardex = $esAdmin || $pMovInv || $pLotes;
+$verReportes = $pRepOperativos || $pRepFiscal || $pRepKardex || $pAuditoria;
 
 // Panel de Configuración (Mantenimientos)
 $pCfgProductos = function_exists('usuarioPuedeGestionarProductos') ? usuarioPuedeGestionarProductos() : $esAdmin;
@@ -166,7 +183,7 @@ $isVentasActive = in_array($currentPage, ['delivery.php', 'facturacion.php', 'co
 $isComprasActive = in_array($currentPage, ['ordenes_compra.php', 'recepciones.php', 'cuentas_por_pagar.php']);
 $isPromocionesActive = in_array($currentPage, ['promociones.php', 'cupones.php']);
 $isBancosActive = in_array($currentPage, ['movimientos_bancarios.php']);
-$isReportesActive = in_array($currentPage, ['kardex_fefo.php', 'fiscal_dgii.php', 'auditoria.php']);
+$isReportesActive = in_array($currentPage, ['reportes_operativos.php', 'kardex_fefo.php', 'fiscal_dgii.php', 'auditoria.php']);
 $isConfigOnlyActive = in_array($currentPage, $configPages);
 $isConfigActive = $isConfigOnlyActive;
 ?>
@@ -379,6 +396,11 @@ $isConfigActive = $isConfigOnlyActive;
           <span class="sidebar-chevron">▸</span>
         </div>
         <ul class="sidebar-subnav">
+          <?php if ($pRepOperativos): ?>
+            <li><a href="<?= $reportesPfx ?>ReportesOperativos/reportes_operativos.php"
+                class="sidebar-sublink <?= ($currentPage === 'reportes_operativos.php') ? 'active' : '' ?>"><span>📊</span>
+                Reportes Operativos</a></li>
+          <?php endif; ?>
           <?php if ($pRepFiscal): ?>
             <li><a href="<?= $reportesPfx ?>FiscalDgii/fiscal_dgii.php"
                 class="sidebar-sublink <?= ($currentPage === 'fiscal_dgii.php') ? 'active' : '' ?>"><span>📜</span> Fiscal

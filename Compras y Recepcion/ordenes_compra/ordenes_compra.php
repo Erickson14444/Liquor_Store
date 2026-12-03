@@ -45,7 +45,7 @@ if ($pdo) {
         ");
         $proveedores = $stmtPrv->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // 2. Catálogo de Productos Maestros
+        // 2. Catálogo de Productos Maestros + Presentaciones dinámicas (producto_codigos_barra)
         $stmtProd = $pdo->query("
             SELECT pm.id,
                    pm.sku,
@@ -61,6 +61,60 @@ if ($pdo) {
             ORDER BY pm.nombre ASC, pm.sku ASC
         ");
         $productos = $stmtProd->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $stmtPres = $pdo->query("
+            SELECT producto_maestro_id,
+                   descripcion_presentacion,
+                   factor_multiplicador,
+                   precio_venta_presentacion
+            FROM inventario.producto_codigos_barra
+            WHERE factor_multiplicador > 0
+            ORDER BY producto_maestro_id ASC, factor_multiplicador ASC, id ASC
+        ");
+        $presPorProd = [];
+        foreach ($stmtPres->fetchAll(PDO::FETCH_ASSOC) ?: [] as $prRow) {
+            $pid = (int) $prRow['producto_maestro_id'];
+            $fac = max(1, (int) $prRow['factor_multiplicador']);
+            $desc = trim((string) ($prRow['descripcion_presentacion'] ?? ''));
+            if ($desc === '') {
+                $desc = $fac === 1 ? 'Unidad' : "Paquete x{$fac}";
+            }
+            $yaTieneFac = (bool) preg_match('/x\s*' . $fac . '\b/i', $desc);
+            $etiqueta = ($yaTieneFac || $fac === 1)
+                ? ($fac === 1 && stripos($desc, 'unidad') === false ? "{$desc} (x1)" : ($fac === 1 ? 'Unidad (x1)' : $desc))
+                : "{$desc} (x{$fac})";
+            // Evitar duplicar exactamente mismo factor+etiqueta para un mismo producto
+            $dupKey = $fac . '|' . mb_strtolower($etiqueta, 'UTF-8');
+            if (!isset($presPorProd[$pid][$dupKey])) {
+                $presPorProd[$pid][$dupKey] = [
+                    'nombre' => $etiqueta,
+                    'nombre_corto' => $fac === 1 ? 'Ud' : $desc,
+                    'factor' => $fac,
+                    'precio_venta' => (float) ($prRow['precio_venta_presentacion'] ?? 0)
+                ];
+            }
+        }
+        foreach ($productos as &$pItem) {
+            $pid = (int) $pItem['id'];
+            $listaP = isset($presPorProd[$pid]) ? array_values($presPorProd[$pid]) : [];
+            $tieneBase = false;
+            foreach ($listaP as $lp) {
+                if ((int) $lp['factor'] === 1) {
+                    $tieneBase = true;
+                    break;
+                }
+            }
+            if (!$tieneBase) {
+                array_unshift($listaP, [
+                    'nombre' => 'Unidad (x1)',
+                    'nombre_corto' => 'Ud',
+                    'factor' => 1,
+                    'precio_venta' => (float) ($pItem['precio_base_unidad'] ?? 0)
+                ]);
+            }
+            $pItem['presentaciones'] = $listaP;
+        }
+        unset($pItem);
 
         // 3. Consultar Órdenes de Compra con agregaciones
         $whereSql = [];
@@ -204,8 +258,8 @@ $badgesEstado = [
         }
 
         .modal-xl {
-            width: 96% !important;
-            max-width: 1140px !important;
+            width: 97vw !important;
+            max-width: 1400px !important;
         }
 
         .grid-split-orden {
@@ -246,6 +300,68 @@ $badgesEstado = [
             padding: 4px 6px !important;
             border-bottom: 1px solid #f0e8db !important;
             vertical-align: middle !important;
+        }
+
+        .pres-btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            margin-top: 5px;
+        }
+
+        .pres-btn {
+            border: 1px solid #d9c7ad;
+            background: #faf5ec;
+            color: #4a321d;
+            border-radius: 6px;
+            padding: 3px 8px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.14s ease;
+            white-space: nowrap;
+        }
+
+        .pres-btn:hover {
+            border-color: #a66e2e;
+            background: #f3e6d0;
+            color: #2c1b0e;
+        }
+
+        .pres-btn.active {
+            background: #9f6728;
+            border-color: #84531d;
+            color: #ffffff;
+            box-shadow: 0 2px 5px rgba(159, 103, 40, 0.25);
+        }
+
+        .pres-meta-fila {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            margin-top: 4px;
+        }
+
+        .pres-badge-fila {
+            display: inline-block;
+            font-size: 0.70rem;
+            font-weight: 700;
+            color: #7c4d19;
+            background: #fbf3e4;
+            border: 1px solid #e7d3b3;
+            padding: 2px 7px;
+            border-radius: 5px;
+            line-height: 1.25;
+            white-space: nowrap;
+        }
+
+        .uds-base-fila {
+            font-size: 0.71rem;
+            font-weight: 600;
+            color: #6d5e51;
+            font-family: var(--font-mono);
+            white-space: nowrap;
         }
     </style>
 </head>
@@ -486,7 +602,7 @@ $badgesEstado = [
                                                     onclick="abrirModalDetalle(<?= (int) $oc['id'] ?>)">
                                                     👁️ Detalle
                                                 </button>
-                                                <a href="compra/ver_pdf_orden.php?id=<?= (int) $oc['id'] ?>" target="_blank"
+                                                <a href="PDF/ver_pdf_orden.php?id=<?= (int) $oc['id'] ?>" target="_blank"
                                                     class="btn btn-sm btn-outline" title="Ver / Descargar Documento PDF Oficial"
                                                     style="display: inline-flex; align-items: center; gap: 3px; border-color: #a66e2e; color: #a66e2e; font-weight: 600; text-decoration: none;">
                                                     📄 PDF
@@ -515,7 +631,7 @@ $badgesEstado = [
             </div>
 
             <form id="formNuevaOrden" onsubmit="guardarNuevaOrden(event)">
-                <div class="modal-body" style="padding: 10px 16px; max-height: calc(88vh - 90px); overflow-y: auto;">
+                <div class="modal-body" style="padding: 12px 18px; max-height: calc(92vh - 96px); overflow-y: auto;">
 
                     <!-- 1. Cabecera Compacta -->
                     <div
@@ -588,13 +704,13 @@ $badgesEstado = [
                         </div>
                     </div>
 
-                    <!-- 2. Detalle y Selección de Productos (Layout Split 2 Columnas Simétricas y Elevadas) -->
+                    <!-- 2. Detalle y Selección de Productos (Layout Split Amplio) -->
                     <div class="grid-split-orden"
-                        style="display: grid; grid-template-columns: 1fr 1.18fr; gap: 12px; margin-top: 4px; align-items: stretch;">
+                        style="display: grid; grid-template-columns: 1fr 1.32fr; gap: 14px; margin-top: 6px; align-items: stretch;">
 
                         <!-- Columna Izquierda: Catálogo de Productos y Búsqueda -->
                         <div
-                            style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; height: 290px; box-sizing: border-box; gap: 6px;">
+                            style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; height: clamp(420px, 58vh, 560px); box-sizing: border-box; gap: 8px;">
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; height: 22px; border-bottom: 1px solid #ebdcc5; padding-bottom: 4px;">
                                 <span
@@ -610,18 +726,18 @@ $badgesEstado = [
                             <!-- Buscador en Catálogo -->
                             <input type="text" id="inputBuscarCatalogo" class="form-control"
                                 placeholder="🔍 Buscar nombre o SKU..." oninput="buscarProductosCatalogo(this.value)"
-                                style="height: 30px; padding-left: 8px; font-size: 0.78rem; flex-shrink: 0;" />
+                                style="height: 34px; padding-left: 10px; font-size: 0.82rem; flex-shrink: 0;" />
 
                             <!-- Panel de Productos Scrolleable -->
                             <div id="panelResultadosCatalogo"
-                                style="flex: 1; min-height: 0; overflow-y: auto; background: #ffffff; border: 1px solid #dfcaa4; border-radius: 6px; padding: 3px;">
-                                <!-- Items dinámicos con botones Agregar / Desagregar -->
+                                style="flex: 1; min-height: 0; overflow-y: auto; background: #ffffff; border: 1px solid #dfcaa4; border-radius: 6px; padding: 4px;">
+                                <!-- Items dinámicos con botones rápidos de presentación -->
                             </div>
                         </div>
 
                         <!-- Columna Derecha: Productos Agregados a la Orden (Bandeja) -->
                         <div
-                            style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; height: 290px; box-sizing: border-box; gap: 6px;">
+                            style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; height: clamp(420px, 58vh, 560px); box-sizing: border-box; gap: 8px;">
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; height: 22px; border-bottom: 1px solid #ebdcc5; padding-bottom: 4px;">
                                 <span
@@ -634,24 +750,24 @@ $badgesEstado = [
                             </div>
 
                             <div
-                                style="flex: 1; min-height: 0; overflow-y: auto; background: #ffffff; border: 1px solid #dfcaa4; border-radius: 6px;">
+                                style="flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; background: #ffffff; border: 1px solid #dfcaa4; border-radius: 6px;">
                                 <table class="table-compacta-orden" id="tablaDetalleNuevaOrden"
                                     style="width: 100%; border-collapse: collapse; margin: 0;">
                                     <thead style="position: sticky; top: 0; z-index: 5;">
                                         <tr style="background: #f6efe4; white-space: nowrap;">
                                             <th
-                                                style="width: 38%; padding: 5px 6px; font-size: 0.68rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
+                                                style="width: 44%; padding: 7px 10px; font-size: 0.70rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
                                                 Producto Seleccionado</th>
                                             <th
-                                                style="width: 15%; text-align: center; padding: 5px 4px; font-size: 0.68rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
+                                                style="width: 12%; text-align: center; padding: 7px 4px; font-size: 0.70rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
                                                 Cantidad *</th>
                                             <th
-                                                style="width: 22%; text-align: right; padding: 5px 4px; font-size: 0.68rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
+                                                style="width: 18%; text-align: right; padding: 7px 6px; font-size: 0.70rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
                                                 Costo (RD$) *</th>
                                             <th
-                                                style="width: 19%; text-align: right; padding: 5px 4px; font-size: 0.68rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
+                                                style="width: 20%; text-align: right; padding: 7px 8px; font-size: 0.70rem; font-weight: 700; color: #5a3e24; text-transform: uppercase; white-space: nowrap;">
                                                 Subtotal</th>
-                                            <th style="width: 6%; text-align: center; padding: 5px 4px;"></th>
+                                            <th style="width: 6%; text-align: center; padding: 7px 4px;"></th>
                                         </tr>
                                     </thead>
                                     <tbody id="tbodyLineasNuevaOrden">
@@ -721,7 +837,7 @@ $badgesEstado = [
         const CATALOGO_PRODUCTOS = <?= json_encode($productos, JSON_UNESCAPED_UNICODE) ?>;
         window.PROVEEDORES_LISTA = <?= json_encode($proveedores, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     </script>
-    <script src="ordenes_compra.js?v=49"></script>
+    <script src="ordenes_compra.js?v=52"></script>
 </body>
 
 </html>

@@ -259,6 +259,13 @@ function alFiltrarCatalogoCsg(query) {
     SEARCH_TIMEOUT_CSG = setTimeout(() => cargarCatalogoAlmacenCsg(query), 240);
 }
 
+function obtenerPresentacionesProductoCsg(prod) {
+    if (prod && Array.isArray(prod.presentaciones) && prod.presentaciones.length > 0) {
+        return prod.presentaciones;
+    }
+    return [{ nombre: 'Unidad (x1)', nombre_corto: 'Ud', factor: 1, precio_venta: parseFloat(prod?.precio_base_unidad || 0) }];
+}
+
 function renderizarPanelCatalogoCsg() {
     const panel = document.getElementById('panelResultadosCatalogoCsg');
     if (!panel) return;
@@ -269,35 +276,63 @@ function renderizarPanelCatalogoCsg() {
     }
 
     panel.innerHTML = CATALOGO_CONSIGNACION_CACHE.map(p => {
-        const enCarrito = CARRITO_DESPACHO.some(item => parseInt(item.producto_id, 10) === parseInt(p.id, 10));
+        const prodId = parseInt(p.id, 10);
         const stock = parseInt(p.stock_disponible || 0, 10);
         const precio = parseFloat(p.precio_base_unidad || 0);
+        const presentaciones = obtenerPresentacionesProductoCsg(p);
+
+        let enCarrito = false;
+        const botonesHtml = presentaciones.map((pres, idx) => {
+            const fac = Math.max(1, parseInt(pres.factor, 10) || 1);
+            const cantEnCar = CARRITO_DESPACHO
+                .filter(it => parseInt(it.producto_id, 10) === prodId && parseInt(it.pres_index, 10) === idx)
+                .reduce((acc, it) => acc + (parseInt(it.cantidad, 10) || 0), 0);
+            if (cantEnCar > 0) enCarrito = true;
+
+            const corto = pres.nombre_corto || (fac === 1 ? 'Ud' : pres.nombre);
+            const yaTieneFactor = new RegExp(`x\\s*${fac}\\b`, 'i').test(corto);
+            const labelBase = fac === 1 ? 'Ud' : (yaTieneFactor ? corto : `${corto} x${fac}`);
+            const textoBtn = cantEnCar > 0 ? `${labelBase} (${cantEnCar})` : `+ ${labelBase}`;
+            const sinStockParaPres = stock < fac;
+
+            return `<button type="button" class="pres-btn ${cantEnCar > 0 ? 'active' : ''}" onclick="agregarPresentacionDesdeCatalogoCsg(${prodId}, ${idx})" ${sinStockParaPres ? 'disabled title="Stock insuficiente para esta presentación"' : ''}>${escHtml(textoBtn)}</button>`;
+        }).join('');
 
         return `
-            <div style="padding: 7px 10px; background: ${enCarrito ? '#faf5ec' : '#ffffff'}; border: 1px solid #ebd9c2; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                <div style="flex: 1; min-width: 0;">
+            <div style="padding: 8px 10px; background: ${enCarrito ? '#faf5ec' : '#ffffff'}; border: 1px solid #ebd9c2; border-radius: 6px;">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 6px;">
                     <div style="font-weight: 700; font-size: 0.82rem; color: #211813; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escHtml(p.nombre)}</div>
-                    <div style="font-size: 0.72rem; color: #7a6b5d; margin-top: 1px;">
-                        <span>${escHtml(p.sku)}</span> •
-                        <span style="font-family: var(--font-mono); font-weight: 600;">${fmtMoney(precio)}</span> •
-                        <span style="color: ${stock > 0 ? '#2e7d52' : '#b53d32'}; font-weight: 700;">Disp: ${stock}</span>
-                    </div>
+                    <span style="color: ${stock > 0 ? '#2e7d52' : '#b53d32'}; font-size: 0.72rem; font-weight: 700; white-space: nowrap;">Disp: ${stock} uds</span>
                 </div>
-                <div>
-                    ${enCarrito
-                ? `<button type="button" class="btn btn-sm btn-danger" onclick="quitarProductoDesdeCatalogoCsg(${p.id})" style="padding: 3px 8px; font-size: 0.74rem;">✕ Quitar</button>`
-                : `<button type="button" class="btn btn-sm btn-gold" onclick="agregarProductoDesdeCatalogoCsg(${p.id})" ${stock <= 0 ? 'disabled' : ''} style="padding: 3px 8px; font-size: 0.74rem; font-weight: 700;">+ Agregar</button>`
-            }
+                <div style="font-size: 0.71rem; color: #7a6b5d; margin-top: 1px;">
+                    <span>${escHtml(p.sku)}</span> •
+                    <span style="font-family: var(--font-mono); font-weight: 600;">Base: ${fmtMoney(precio)}</span>
                 </div>
+                <div class="pres-btn-row">${botonesHtml}</div>
             </div>`;
     }).join('');
 }
 
-function agregarProductoDesdeCatalogoCsg(prodId) {
+function agregarPresentacionDesdeCatalogoCsg(prodId, presIndex) {
     const prod = CATALOGO_CONSIGNACION_CACHE.find(p => parseInt(p.id, 10) === parseInt(prodId, 10));
     if (!prod) return;
 
+    const presentaciones = obtenerPresentacionesProductoCsg(prod);
+    const idx = parseInt(presIndex, 10) || 0;
+    const pres = presentaciones[idx] || presentaciones[0];
+    const factor = Math.max(1, parseInt(pres.factor, 10) || 1);
+    const presNombre = pres.nombre || (factor === 1 ? 'Unidad (x1)' : `Empaque (x${factor})`);
+
     const stockTotalProd = parseInt(prod.stock_disponible || 0, 10);
+    const yaReservadoBaseProd = CARRITO_DESPACHO
+        .filter(i => parseInt(i.producto_id, 10) === parseInt(prod.id, 10))
+        .reduce((acc, i) => acc + (parseInt(i.cantidad, 10) * Math.max(1, parseInt(i.factor || 1, 10))), 0);
+
+    if (yaReservadoBaseProd + factor > stockTotalProd) {
+        mostrarToast(`Stock insuficiente: solo quedan ${Math.max(0, stockTotalProd - yaReservadoBaseProd)} uds. disponibles para este producto.`);
+        return;
+    }
+
     let loteId = 0;
     let numLote = 'SIN LOTE (GENÉRICO)';
     let loteDisp = stockTotalProd;
@@ -308,13 +343,22 @@ function agregarProductoDesdeCatalogoCsg(prodId) {
         loteDisp = parseInt(prod.lotes[0].disponible || 0, 10);
     }
 
-    const existe = CARRITO_DESPACHO.find(i => parseInt(i.producto_id, 10) === parseInt(prod.id, 10) && parseInt(i.lote_id, 10) === loteId);
+    const existe = CARRITO_DESPACHO.find(i =>
+        parseInt(i.producto_id, 10) === parseInt(prod.id, 10)
+        && parseInt(i.pres_index, 10) === idx
+        && parseInt(i.lote_id, 10) === loteId
+    );
+
     if (existe) {
         alCambiarCantidadItemDespacho(CARRITO_DESPACHO.indexOf(existe), existe.cantidad + 1);
     } else {
-        const precio = round2(parseFloat(prod.precio_base_unidad || 0));
+        const precioBase = parseFloat(prod.precio_base_unidad || 0);
+        const precioPres = round2(parseFloat(pres.precio_venta || 0) > 0 ? parseFloat(pres.precio_venta) : (precioBase * factor));
         CARRITO_DESPACHO.push({
             producto_id: parseInt(prod.id, 10),
+            pres_index: idx,
+            presentacion: presNombre,
+            factor: factor,
             sku: prod.sku,
             nombre: prod.nombre,
             lote_id: loteId,
@@ -322,8 +366,8 @@ function agregarProductoDesdeCatalogoCsg(prodId) {
             disponible: loteDisp,
             stock_total_producto: stockTotalProd,
             cantidad: 1,
-            precio: precio,
-            subtotal: precio,
+            precio: precioPres,
+            subtotal: precioPres,
             lotes_disponibles: prod.lotes || []
         });
         renderizarCarritoDespacho();
@@ -332,23 +376,19 @@ function agregarProductoDesdeCatalogoCsg(prodId) {
     renderizarPanelCatalogoCsg();
 }
 
-function quitarProductoDesdeCatalogoCsg(prodId) {
-    CARRITO_DESPACHO = CARRITO_DESPACHO.filter(item => parseInt(item.producto_id, 10) !== parseInt(prodId, 10));
-    renderizarCarritoDespacho();
-    renderizarPanelCatalogoCsg();
-}
-
 function renderizarCarritoDespacho() {
     const tbody = document.getElementById('csgTbodyCarrito');
     if (!tbody) return;
 
     if (CARRITO_DESPACHO.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 0.80rem;">Haz clic en <strong>+ Agregar</strong> en el catálogo de la izquierda.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 0.80rem;">Haz clic en los botones de presentación del catálogo izquierdo.</td></tr>';
         actualizarTotalesDespacho();
         return;
     }
 
     tbody.innerHTML = CARRITO_DESPACHO.map((item, idx) => {
+        const factor = Math.max(1, parseInt(item.factor || 1, 10));
+        const udsBase = item.cantidad * factor;
         let lotesOptions = `<option value="0" ${item.lote_id === 0 ? 'selected' : ''}>SIN LOTE (GENÉRICO)</option>`;
         if (Array.isArray(item.lotes_disponibles) && item.lotes_disponibles.length > 0) {
             lotesOptions = item.lotes_disponibles.map(l =>
@@ -357,21 +397,23 @@ function renderizarCarritoDespacho() {
         }
 
         const totalProd = item.stock_total_producto || item.disponible;
-        const infoTotal = (totalProd > item.disponible)
-            ? ` • <span style="color: #1e6091;">Total: ${totalProd}</span>`
-            : '';
+        const maxPres = Math.max(1, Math.floor(totalProd / factor));
 
         return `
             <tr>
-                <td style="padding: 4px 6px;">
-                    <strong style="font-size: 0.80rem; color: #251c16;">${escHtml(item.nombre)}</strong>
-                    <div style="font-size: 0.70rem; color: #8c8173;">${escHtml(item.sku)} • <strong style="color: #2e7d52;">Lote: ${item.disponible}</strong>${infoTotal}</div>
+                <td style="padding: 6px 8px;">
+                    <strong style="font-size: 0.82rem; color: #251c16;">${escHtml(item.nombre)}</strong>
+                    <div style="font-size: 0.70rem; color: #8c8173;">${escHtml(item.sku)} • <strong style="color: #2e7d52;">Disp: ${totalProd} uds</strong></div>
+                    <div class="pres-meta-fila">
+                        <span class="pres-badge-fila">${escHtml(item.presentacion || 'Unidad (x1)')}</span>
+                        <span class="uds-base-fila">→ ${udsBase.toLocaleString()} uds</span>
+                    </div>
                 </td>
                 <td style="padding: 4px;">
                     <select class="form-control" style="font-size: 0.74rem; height: 28px; padding: 1px 4px;" onchange="alCambiarLoteItemDespacho(${idx}, this.value)">${lotesOptions}</select>
                 </td>
                 <td class="text-center" style="padding: 4px;">
-                    <input type="number" min="1" max="${totalProd}" value="${item.cantidad}" class="form-control" style="width: 64px; height: 28px; text-align: center; margin: 0 auto; font-weight: 700; font-size: 0.80rem;" onchange="alCambiarCantidadItemDespacho(${idx}, this.value)" />
+                    <input type="number" min="1" max="${maxPres}" value="${item.cantidad}" class="form-control" style="width: 64px; height: 28px; text-align: center; margin: 0 auto; font-weight: 700; font-size: 0.80rem;" onchange="alCambiarCantidadItemDespacho(${idx}, this.value)" />
                 </td>
                 <td class="text-right" style="padding: 4px;">
                     <input type="number" step="0.01" min="0" value="${item.precio.toFixed(2)}" class="form-control" style="width: 84px; height: 28px; text-align: right; margin-left: auto; font-family: var(--font-mono); font-weight: 700; font-size: 0.80rem;" onchange="alCambiarPrecioItemDespacho(${idx}, this.value)" />
@@ -390,28 +432,11 @@ function alCambiarLoteItemDespacho(idx, nuevoLoteId) {
     const item = CARRITO_DESPACHO[idx];
     if (!item) return;
     const loteNum = parseInt(nuevoLoteId, 10);
-
-    // Si otra fila ya usa ese mismo producto y lote, consolidarlas
-    const otraFila = CARRITO_DESPACHO.find(
-        (x, i) => i !== idx && parseInt(x.producto_id, 10) === parseInt(item.producto_id, 10) && parseInt(x.lote_id, 10) === loteNum
-    );
-    if (otraFila) {
-        otraFila.cantidad = Math.min(otraFila.disponible, otraFila.cantidad + item.cantidad);
-        otraFila.subtotal = round2(otraFila.cantidad * otraFila.precio);
-        CARRITO_DESPACHO.splice(idx, 1);
-        renderizarCarritoDespacho();
-        return;
-    }
-
     item.lote_id = loteNum;
     const loteObj = (item.lotes_disponibles || []).find(l => parseInt(l.lote_id, 10) === loteNum);
     if (loteObj) {
         item.disponible = parseInt(loteObj.disponible, 10);
         item.numero_lote = loteObj.numero_lote;
-        if (item.cantidad > item.disponible) {
-            item.cantidad = item.disponible;
-            item.subtotal = round2(item.cantidad * item.precio);
-        }
     }
     renderizarCarritoDespacho();
 }
@@ -420,66 +445,27 @@ function alCambiarCantidadItemDespacho(idx, val) {
     const item = CARRITO_DESPACHO[idx];
     if (!item) return;
 
+    const factor = Math.max(1, parseInt(item.factor || 1, 10));
     let c = parseInt(val, 10);
     if (isNaN(c) || c <= 0) c = 1;
 
-    // Si alcanza dentro del lote actual, actualizar directo
-    if (c <= item.disponible) {
-        item.cantidad = c;
-        item.subtotal = round2(item.cantidad * item.precio);
-        renderizarCarritoDespacho();
-        return;
+    const stockTotalProd = parseInt(item.stock_total_producto || item.disponible || 0, 10);
+    const usadoPorOtrasFilas = CARRITO_DESPACHO
+        .filter((x, i) => i !== idx && parseInt(x.producto_id, 10) === parseInt(item.producto_id, 10))
+        .reduce((acc, x) => acc + (parseInt(x.cantidad, 10) * Math.max(1, parseInt(x.factor || 1, 10))), 0);
+
+    const maxBasePermitido = Math.max(0, stockTotalProd - usadoPorOtrasFilas);
+    const maxPresPermitido = Math.max(1, Math.floor(maxBasePermitido / factor));
+
+    if (c > maxPresPermitido) {
+        c = maxPresPermitido;
+        mostrarToast(`Solo hay ${maxBasePermitido} uds. base disponibles para esta fila (máx. ${maxPresPermitido} ${item.presentacion}).`);
     }
 
-    // Si supera el lote actual, distribuir automáticamente el resto en orden FEFO
-    let restante = c - item.disponible;
-    item.cantidad = item.disponible;
+    item.cantidad = c;
     item.subtotal = round2(item.cantidad * item.precio);
-
-    let insertOffset = 1;
-    const lotes = Array.isArray(item.lotes_disponibles) ? item.lotes_disponibles : [];
-
-    for (const lote of lotes) {
-        if (restante <= 0) break;
-        const lId = parseInt(lote.lote_id, 10);
-        if (lId === parseInt(item.lote_id, 10)) continue;
-
-        const dispLote = parseInt(lote.disponible || 0, 10);
-        const filaExistente = CARRITO_DESPACHO.find(
-            x => parseInt(x.producto_id, 10) === parseInt(item.producto_id, 10) && parseInt(x.lote_id, 10) === lId
-        );
-        const yaUsado = filaExistente ? parseInt(filaExistente.cantidad, 10) : 0;
-        const libre = Math.max(0, dispLote - yaUsado);
-        if (libre <= 0) continue;
-
-        const tomar = Math.min(restante, libre);
-        if (filaExistente) {
-            filaExistente.cantidad += tomar;
-            filaExistente.subtotal = round2(filaExistente.cantidad * filaExistente.precio);
-        } else {
-            CARRITO_DESPACHO.splice(idx + insertOffset, 0, {
-                producto_id: item.producto_id,
-                sku: item.sku,
-                nombre: item.nombre,
-                lote_id: lId,
-                numero_lote: lote.numero_lote || ('LOTE-' + lId),
-                disponible: dispLote,
-                stock_total_producto: item.stock_total_producto,
-                cantidad: tomar,
-                precio: item.precio,
-                subtotal: round2(tomar * item.precio),
-                lotes_disponibles: item.lotes_disponibles
-            });
-            insertOffset++;
-        }
-        restante -= tomar;
-    }
-
-    if (restante > 0) {
-        mostrarToast(`Solo hay ${c - restante} uds. disponibles. Se asignó el máximo en orden FEFO.`);
-    }
-
     renderizarCarritoDespacho();
+    renderizarPanelCatalogoCsg();
 }
 
 function alCambiarPrecioItemDespacho(idx, val) {
@@ -501,12 +487,17 @@ function quitarItemDespacho(idx) {
 function limpiarCarritoDespacho() {
     CARRITO_DESPACHO = [];
     renderizarCarritoDespacho();
+    renderizarPanelCatalogoCsg();
 }
 
 function actualizarTotalesDespacho() {
-    let bot = 0, val = 0;
-    CARRITO_DESPACHO.forEach(i => { bot += i.cantidad; val = round2(val + i.subtotal); });
-    document.getElementById('csgTxtTotalBotellas').textContent = String(bot);
+    let botBase = 0, val = 0;
+    CARRITO_DESPACHO.forEach(i => {
+        const factor = Math.max(1, parseInt(i.factor || 1, 10));
+        botBase += (i.cantidad * factor);
+        val = round2(val + i.subtotal);
+    });
+    document.getElementById('csgTxtTotalBotellas').textContent = String(botBase);
     document.getElementById('csgTxtTotalValor').textContent = fmtMoney(val);
 }
 
@@ -575,12 +566,21 @@ async function guardarNuevaConsignacion(e) {
                 fianza_datos: fianzaDatos,
                 supervisor_id: supervisorId,
                 pin_autorizacion: pin,
-                items: CARRITO_DESPACHO.map(i => ({
-                    producto_maestro_id: i.producto_id,
-                    lote_id: i.lote_id,
-                    cantidad_despachada: i.cantidad,
-                    precio_pactado_unitario: i.precio
-                }))
+                items: CARRITO_DESPACHO.map(i => {
+                    const factor = Math.max(1, parseInt(i.factor || 1, 10));
+                    const udsBase = i.cantidad * factor;
+                    const precioBase = i.precio / factor;
+                    return {
+                        producto_maestro_id: i.producto_id,
+                        lote_id: i.lote_id,
+                        presentacion_usada: i.presentacion || 'Unidad (x1)',
+                        cantidad_presentacion: i.cantidad,
+                        factor_multiplicador: factor,
+                        cantidad_despachada: udsBase,
+                        precio_pactado_unitario: round2(precioBase),
+                        subtotal_linea: round2(i.subtotal)
+                    };
+                })
             })
         });
         const res = await leerJsonSeguro(resp);
@@ -629,30 +629,75 @@ async function abrirModalRetorno(csgId) {
                 </div>
             </div>`;
 
-        document.getElementById('retTbodyArticulos').innerHTML = det.map(d => `
+        document.getElementById('retTbodyArticulos').innerHTML = det.map(d => {
+            const presUsada = d.presentacion_usada || 'Unidad (x1)';
+            const cantPres = parseFloat(d.cantidad_presentacion || d.cantidad_despachada || 0);
+            const facCaja = parseInt(d.factor_caja_ref || 0, 10);
+            const esPresCompuesta = presUsada && !presUsada.toLowerCase().startsWith('unidad (x1)');
+            const badgePres = esPresCompuesta
+                ? `<div class="pres-badge-fila" style="margin-top: 2px;">${escHtml(presUsada)} (${d.cantidad_despachada} uds)</div>`
+                : '';
+
+            const helperCajasHtml = (facCaja > 1)
+                ? `<div style="display:flex; gap:4px; justify-content:center; align-items:center; margin-top:4px; font-size:0.68rem; color:#6d5e51;">
+                       <input type="number" min="0" value="0" class="form-control input-ret-cajas" data-factor="${facCaja}"
+                              style="width:44px; height:22px; padding:1px 3px; text-align:center; font-size:0.72rem;"
+                              title="Cajas cerradas (x${facCaja})" oninput="calcularDevolucionDesdeCajas(this)" />
+                       <span>x${facCaja} +</span>
+                       <input type="number" min="0" value="${d.cantidad_devuelta}" class="form-control input-ret-sueltas"
+                              style="width:44px; height:22px; padding:1px 3px; text-align:center; font-size:0.72rem;"
+                              title="Unidades sueltas" oninput="calcularDevolucionDesdeCajas(this)" />
+                       <span>ud</span>
+                   </div>`
+                : '';
+
+            return `
             <tr class="fila-retorno-articulo"
                 data-prod-id="${d.producto_maestro_id}"
                 data-lote-id="${d.lote_id}"
                 data-despachada="${d.cantidad_despachada}"
                 data-precio="${d.precio_pactado_unitario}">
-                <td><strong>${escHtml(d.producto_nombre)}</strong><div style="font-size: 0.74rem; color: #8c8173;">${escHtml(d.sku)}</div></td>
+                <td>
+                    <strong>${escHtml(d.producto_nombre)}</strong>
+                    <div style="font-size: 0.74rem; color: #8c8173;">${escHtml(d.sku)}</div>
+                    ${badgePres}
+                </td>
                 <td style="white-space: nowrap;"><span class="code-inline" style="font-size: 0.76rem; white-space: nowrap; display: inline-block;">${escHtml(d.numero_lote)}</span></td>
                 <td class="text-center" style="font-weight: 700; color: #1e6091;">${d.cantidad_despachada}</td>
                 <td class="text-center">
                     <input type="number" min="0" max="${d.cantidad_despachada}" value="${d.cantidad_devuelta}" class="form-control input-cant-devuelta"
                            style="width: 82px; text-align: center; margin: 0 auto; font-weight: 700; border-color: #a66e2e;" oninput="alCambiarInputRetorno()" />
+                    ${helperCajasHtml}
                 </td>
                 <td class="text-center" style="font-weight: 800; color: #b53d32; font-size: 0.95rem;"><span class="txt-cant-consumida">${d.cantidad_consumida}</span></td>
                 <td class="text-right" style="font-family: var(--font-mono);">${fmtMoney(d.precio_pactado_unitario)}</td>
                 <td class="text-right" style="font-family: var(--font-mono); font-weight: 700;"><span class="txt-subtotal-consumo">${fmtMoney(d.subtotal_consumido)}</span></td>
-            </tr>
-        `).join('');
+            </tr>`;
+        }).join('');
 
         alCambiarInputRetorno();
         abrirModal('modalRetornoFisico');
     } catch (err) {
         mostrarToast('No se pudo abrir el registro de retorno: ' + err.message);
     }
+}
+
+function calcularDevolucionDesdeCajas(el) {
+    const fila = el.closest('.fila-retorno-articulo');
+    if (!fila) return;
+    const inpCajas = fila.querySelector('.input-ret-cajas');
+    const inpSueltas = fila.querySelector('.input-ret-sueltas');
+    const inpTotal = fila.querySelector('.input-cant-devuelta');
+    if (!inpTotal) return;
+
+    const factor = Math.max(1, parseInt(inpCajas?.getAttribute('data-factor') || '1', 10));
+    const cajas = Math.max(0, parseInt(inpCajas?.value || '0', 10) || 0);
+    const sueltas = Math.max(0, parseInt(inpSueltas?.value || '0', 10) || 0);
+    const maxDesp = parseInt(fila.getAttribute('data-despachada') || '0', 10);
+
+    const totalUds = Math.min(maxDesp, (cajas * factor) + sueltas);
+    inpTotal.value = String(totalUds);
+    alCambiarInputRetorno();
 }
 
 function alCambiarInputRetorno() {
@@ -1112,16 +1157,30 @@ async function abrirModalDetalle(csgId) {
         const fiscal = res.data.resumen_fiscal || {};
         const fac = res.data.factura;
 
-        const itemsHtml = det.map(d => `
+        const itemsHtml = det.map(d => {
+            const presUsada = String(d.presentacion_usada || 'Unidad (x1)').trim() || 'Unidad (x1)';
+            const cantPres = parseFloat(d.cantidad_presentacion || d.cantidad_despachada || 0);
+            const esBase = presUsada.toLowerCase().startsWith('unidad (x1)');
+            let badgePres = '';
+            if (esBase) {
+                badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">Unidad (x1)</span></div>`;
+            } else {
+                const cFmt = Number.isInteger(cantPres) ? String(cantPres) : cantPres.toFixed(2);
+                const presLimpia = presUsada.replace(/(x\s*(\d+)[^+(]*?)\s*\(x\2\)/gi, '$1').replace(/\s+/g, ' ').trim();
+                const txt = presLimpia.includes('+') ? `${presLimpia} → ${d.cantidad_despachada} uds` : `${cFmt} ${presLimpia} → ${d.cantidad_despachada} uds`;
+                badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">${escHtml(txt)}</span></div>`;
+            }
+            return `
             <tr>
-                <td><strong>${escHtml(d.producto_nombre)}</strong> (${escHtml(d.sku)})</td>
+                <td><strong>${escHtml(d.producto_nombre)}</strong> (${escHtml(d.sku)})${badgePres}</td>
                 <td style="white-space: nowrap;"><span class="code-inline" style="font-size: 0.74rem; white-space: nowrap; display: inline-block;">${escHtml(d.numero_lote)}</span></td>
-                <td class="text-center">${d.cantidad_despachada}</td>
+                <td class="text-center">${d.cantidad_despachada} uds</td>
                 <td class="text-center" style="color: #2e7d52; font-weight: 700;">${d.cantidad_devuelta}</td>
                 <td class="text-center" style="color: #b53d32; font-weight: 800;">${d.cantidad_consumida}</td>
                 <td class="text-right" style="font-family: var(--font-mono);">${fmtMoney(d.precio_pactado_unitario)}</td>
                 <td class="text-right" style="font-family: var(--font-mono); font-weight: 700;">${fmtMoney(d.subtotal_consumido)}</td>
-            </tr>`).join('');
+            </tr>`;
+        }).join('');
 
         const facHtml = fac ? `
             <div style="background: #edf4fb; border: 1px solid #c7ddf2; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px;">

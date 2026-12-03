@@ -10,7 +10,7 @@
 require_once __DIR__ . '/../../../config/conexion.php';
 require_once __DIR__ . '/../../../config/correo_mailer.php';
 require_once __DIR__ . '/plantilla_correo_orden.php';
-require_once __DIR__ . '/../compra/generador_pdf_orden.php';
+require_once __DIR__ . '/../PDF/generador_pdf_orden.php';
 
 /**
  * Envía la Orden de Compra por correo al proveedor correspondiente con documento PDF adjunto
@@ -63,6 +63,8 @@ function enviarCorreoOrdenAlProveedor(PDO $pdo, int $ordenId): array
         $stmtDet = $pdo->prepare("
             SELECT d.cantidad_ordenada,
                    d.costo_pactado_unitario,
+                   d.presentacion_usada,
+                   d.cantidad_presentacion,
                    pm.sku,
                    COALESCE(
                        NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'),

@@ -482,8 +482,8 @@ if ($pdo) {
     <!-- ========================================================================= -->
     <!-- MODAL 1: NUEVA CONSIGNACIÓN (DESPACHO Y FIANZA)                           -->
     <!-- ========================================================================= -->
-    <div class="modal-overlay" id="modalNuevaConsignacion">
-        <div class="modal-dialog modal-xl">
+    <div class="modal-overlay" id="modalNuevaConsignacion" style="padding: 10px;">
+        <div class="modal-dialog modal-xl" style="width: 98vw; max-width: 1580px; max-height: 95vh;">
             <div class="modal-header">
                 <h3><span>🍾</span> Nueva Consignación (Despacho para Eventos y Bodas)</h3>
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalNuevaConsignacion')">&times;</button>
@@ -571,18 +571,18 @@ if ($pdo) {
                         </div>
                     </div>
 
-                    <!-- CATÁLOGO Y CARRITO -->
-                    <div class="grid-split-consignacion" style="display: grid; grid-template-columns: 1fr 1.25fr; gap: 10px; align-items: stretch;">
-                        <div style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; height: 270px; gap: 6px;">
-                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ebdcc5; padding-bottom: 2px;">
+                    <!-- CATÁLOGO Y CARRITO (Layout Split Amplio) -->
+                    <div class="grid-split-consignacion" style="display: grid; grid-template-columns: 0.9fr 1.5fr; gap: 14px; align-items: stretch;">
+                        <div style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; height: clamp(440px, 56vh, 620px); gap: 8px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ebdcc5; padding-bottom: 4px;">
                                 <span style="font-size: 0.74rem; font-weight: 700; color: var(--accent-gold); text-transform: uppercase;">Catálogo de Artículos</span>
                                 <span style="font-size: 0.70rem; color: var(--text-muted); font-weight: 600;">Con stock disponible</span>
                             </div>
-                            <input type="text" id="inputBuscarCatalogoCsg" class="form-control" placeholder="🔍 Buscar licor, whisky, vino o SKU..." oninput="alFiltrarCatalogoCsg(this.value)" style="height: 30px; font-size: 0.80rem; flex-shrink: 0;" />
-                            <div id="panelResultadosCatalogoCsg" style="flex: 1; min-height: 0; overflow-y: auto; background: #ffffff; border: 1px solid #dfcaa4; border-radius: 6px; padding: 4px; display: flex; flex-direction: column; gap: 3px;"></div>
+                            <input type="text" id="inputBuscarCatalogoCsg" class="form-control" placeholder="🔍 Buscar licor, whisky, vino o SKU..." oninput="alFiltrarCatalogoCsg(this.value)" style="height: 34px; font-size: 0.82rem; flex-shrink: 0;" />
+                            <div id="panelResultadosCatalogoCsg" style="flex: 1; min-height: 0; overflow-y: auto; background: #ffffff; border: 1px solid #dfcaa4; border-radius: 6px; padding: 5px; display: flex; flex-direction: column; gap: 5px;"></div>
                         </div>
 
-                        <div style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; height: 270px; gap: 6px;">
+                        <div style="background: #faf8f5; border: 1.5px solid #dfcaa4; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; height: clamp(440px, 56vh, 620px); gap: 8px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ebdcc5; padding-bottom: 2px;">
                                 <span style="font-size: 0.74rem; font-weight: 700; color: var(--accent-gold); text-transform: uppercase;">Mercancía en la Consignación</span>
                                 <small style="color: var(--text-muted); font-size: 0.70rem; font-weight: 600;">Precio base (pre-impuestos)</small>

@@ -1,0 +1,430 @@
+/* ============================================================================
+ * Estilos — Centro de Reportes Operativos Dinámicos
+ * House & Ice • Sistema Administrativo (ERP Licorero)
+ * Ubicación: Reportes y Auditoria/ReportesOperativos/styles.css
+ * ============================================================================ */
+
+/* ---------- Tarjeta de Selectores en Cascada (Módulo -> Proceso) ---------- */
+.ro-selector-card {
+    background: #fff;
+    border: 1.5px solid #e7dcc8;
+    border-radius: 14px;
+    padding: 18px 22px 14px 22px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 16px rgba(33, 24, 19, 0.05);
+}
+
+.ro-selector-grid {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto minmax(260px, 1.35fr);
+    gap: 14px;
+    align-items: end;
+}
+
+.ro-selector-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ro-selector-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.75rem;
+    font-weight: 800;
+    color: #5c432b;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+}
+
+.ro-step-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #b87c32 0%, #8f5b1e 100%);
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 5px rgba(143, 91, 30, 0.25);
+}
+
+.ro-select-control {
+    width: 100%;
+    height: 44px;
+    padding: 0 38px 0 14px;
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: #211813;
+    background-color: #fdfbf7;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238f5b1e' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1.5px solid #dfd0b8;
+    border-radius: 10px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.ro-select-control:hover:not(:disabled) {
+    border-color: #b87c32;
+    background-color: #fff;
+}
+
+.ro-select-control:focus {
+    outline: none;
+    border-color: #9f6728;
+    background-color: #fff;
+    box-shadow: 0 0 0 3px rgba(159, 103, 40, 0.16);
+}
+
+.ro-select-control:disabled {
+    background-color: #f4efe7;
+    color: #9b8c7e;
+    border-color: #e6dccd;
+    cursor: not-allowed;
+}
+
+.ro-selector-arrow {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #b87c32;
+    padding: 0 4px;
+}
+
+.ro-selector-hint {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed #eadcc8;
+    font-size: 0.82rem;
+    color: #6d5e51;
+    line-height: 1.45;
+}
+
+.ro-empty-placeholder {
+    background: #fff;
+    border: 1.5px dashed #dfd0b8;
+    border-radius: 14px;
+    padding: 46px 24px;
+    text-align: center;
+    color: #6d5e51;
+}
+
+.ro-empty-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 12px auto;
+    border-radius: 14px;
+    background: #faf3e8;
+    border: 1px solid #ead8bd;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.65rem;
+}
+
+.ro-empty-title {
+    font-size: 1.04rem;
+    font-weight: 700;
+    color: #2c1e14;
+    margin-bottom: 5px;
+}
+
+.ro-empty-sub {
+    font-size: 0.85rem;
+    color: #7d6d5f;
+    max-width: 520px;
+    margin: 0 auto;
+    line-height: 1.5;
+}
+
+@media (max-width: 820px) {
+    .ro-selector-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .ro-selector-arrow {
+        display: none;
+    }
+}
+
+/* ---------- Panel Activo de Filtros y Resultados ---------- */
+.ro-workspace {
+    display: none;
+    background: #fff;
+    border: 1.5px solid #e0d0b8;
+    border-radius: 12px;
+    box-shadow: 0 6px 22px rgba(33, 24, 19, 0.07);
+    overflow: hidden;
+    margin-top: 6px;
+    margin-bottom: 24px;
+}
+
+.ro-workspace.visible {
+    display: block;
+}
+
+.ro-workspace-header {
+    background: linear-gradient(135deg, #241912 0%, #3a2719 100%);
+    color: #fff;
+    padding: 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    border-bottom: 3px solid #b87c32;
+}
+
+.ro-workspace-title {
+    margin: 0;
+    font-size: 1.12rem;
+    font-weight: 700;
+    color: #fff;
+}
+
+.ro-workspace-sub {
+    margin: 3px 0 0 0;
+    font-size: 0.8rem;
+    color: #e4cfa9;
+}
+
+.ro-workspace-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+/* ---------- Barra de Filtros Dinámicos ---------- */
+.ro-filtros-bar {
+    background: #fbf7f0;
+    border-bottom: 1px solid #eadcc8;
+    padding: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+}
+
+.ro-filtros-bar .form-group {
+    flex: 1 1 160px;
+    min-width: 145px;
+    margin-bottom: 0;
+}
+
+.ro-filtros-bar .ro-filtro-submit {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 8px;
+}
+
+/* ---------- KPIs Flexibles (Minimalistas) ---------- */
+.ro-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+    gap: 14px;
+    padding: 18px 20px 8px 20px;
+}
+
+.ro-kpi-card {
+    background: #ffffff;
+    border: 1px solid #ece3d5;
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(33, 24, 19, 0.035);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ro-kpi-card:hover {
+    border-color: #dfd0b8;
+    box-shadow: 0 3px 10px rgba(33, 24, 19, 0.05);
+}
+
+.ro-kpi-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #8a7b6e;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+}
+
+.ro-kpi-label::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #b5a695;
+    flex-shrink: 0;
+}
+
+.ro-kpi-card.color-gold .ro-kpi-label::before { background: #b87c32; }
+.ro-kpi-card.color-green .ro-kpi-label::before { background: #3b8249; }
+.ro-kpi-card.color-red .ro-kpi-label::before { background: #c24141; }
+.ro-kpi-card.color-blue .ro-kpi-label::before { background: #3b6ea5; }
+.ro-kpi-card.color-neutral .ro-kpi-label::before { background: #8c7a6b; }
+
+.ro-kpi-value {
+    font-size: 1.32rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    color: #211813;
+    margin-top: 6px;
+    line-height: 1.2;
+}
+
+.ro-kpi-card.color-gold .ro-kpi-value { color: #7c4d19; }
+.ro-kpi-card.color-green .ro-kpi-value { color: #1f5c2e; }
+.ro-kpi-card.color-red .ro-kpi-value { color: #9f2929; }
+.ro-kpi-card.color-blue .ro-kpi-value { color: #1d4e89; }
+
+/* ---------- Tabla Dinámica ---------- */
+.ro-table-container {
+    padding: 14px 20px 20px 20px;
+}
+
+.ro-table-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 0.8rem;
+    color: #7a6b5d;
+}
+
+.ro-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+}
+
+.ro-badge-ok { background: #e8f5e9; color: #1b5e20; border: 1px solid #c8e6c9; }
+.ro-badge-warn { background: #fff8e1; color: #8d5b08; border: 1px solid #ffe082; }
+.ro-badge-err { background: #ffebee; color: #b71c1c; border: 1px solid #ffcdd2; }
+.ro-badge-info { background: #e3f2fd; color: #0d47a1; border: 1px solid #bbdefb; }
+.ro-badge-muted { background: #f3ede4; color: #5a4a3c; border: 1px solid #dfd3c2; }
+
+/* ---------- Membrete exclusivo para impresión ---------- */
+.ro-print-header {
+    display: none;
+}
+
+/* ============================================================================
+ * IMPRESIÓN LIMPIA (@media print)
+ * ============================================================================ */
+@media print {
+    @page {
+        size: landscape;
+        margin: 12mm;
+    }
+
+    body {
+        background: #fff !important;
+        color: #111 !important;
+    }
+
+    .topbar,
+    .sidebar,
+    .sidebar-overlay,
+    .page-header,
+    .ro-selector-card,
+    .ro-empty-placeholder,
+    .ro-workspace-header,
+    .ro-filtros-bar,
+    .ro-kpi-grid,
+    .no-print {
+        display: none !important;
+    }
+
+    .app-container,
+    .main-content {
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    .ro-workspace {
+        display: block !important;
+        border: none !important;
+        box-shadow: none !important;
+        margin: 0 !important;
+    }
+
+    .ro-print-header {
+        display: flex !important;
+        justify-content: space-between;
+        align-items: flex-end;
+        border-bottom: 2.5px solid #241912;
+        padding-bottom: 10px;
+        margin-bottom: 14px;
+    }
+
+    .ro-print-brand {
+        font-size: 1.3rem;
+        font-weight: 800;
+        color: #241912;
+        letter-spacing: 1px;
+    }
+
+    .ro-print-title {
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: #794a15;
+        margin-top: 2px;
+    }
+
+    .ro-print-meta {
+        text-align: right;
+        font-size: 0.78rem;
+        color: #444;
+    }
+
+    .ro-kpi-grid {
+        padding: 0 0 12px 0 !important;
+        grid-template-columns: repeat(4, 1fr) !important;
+        gap: 8px !important;
+    }
+
+    .ro-kpi-card {
+        border: 1px solid #ccc !important;
+        border-left-width: 3px !important;
+        padding: 8px 10px !important;
+        break-inside: avoid;
+    }
+
+    .ro-table-container {
+        padding: 0 !important;
+    }
+
+    .data-table {
+        font-size: 0.75rem !important;
+        width: 100% !important;
+    }
+
+    .data-table th,
+    .data-table td {
+        padding: 5px 6px !important;
+        border-bottom: 1px solid #ddd !important;
+    }
+}

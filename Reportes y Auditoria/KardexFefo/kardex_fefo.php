@@ -7,8 +7,7 @@ requerirSesionActiva(false, '../../Login y Menu/login.php');
 $esAdmin = function_exists('usuarioEsAdministrador') && usuarioEsAdministrador();
 $puedeKardex = $esAdmin
     || (function_exists('usuarioPuedeAccederMovimientosInventario') && usuarioPuedeAccederMovimientosInventario())
-    || (function_exists('usuarioPuedeAccederLotes') && usuarioPuedeAccederLotes())
-    || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('VER_PRODUCTOS'));
+    || (function_exists('usuarioPuedeAccederLotes') && usuarioPuedeAccederLotes());
 
 if (!$puedeKardex) {
     header("Location: ../../Login y Menu/menu.php?error=" . urlencode("Acceso restringido: no posees permisos para consultar el Kardex Valorado FEFO."));

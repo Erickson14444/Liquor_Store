@@ -7,8 +7,7 @@ requerirSesionActiva(true);
 $esAdmin = function_exists('usuarioEsAdministrador') && usuarioEsAdministrador();
 $puedeKardex = $esAdmin
     || (function_exists('usuarioPuedeAccederMovimientosInventario') && usuarioPuedeAccederMovimientosInventario())
-    || (function_exists('usuarioPuedeAccederLotes') && usuarioPuedeAccederLotes())
-    || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('VER_PRODUCTOS'));
+    || (function_exists('usuarioPuedeAccederLotes') && usuarioPuedeAccederLotes());
 
 function responderKardex(bool $ok, string $mensaje, array $extra = [], int $httpCode = 200): void
 {
