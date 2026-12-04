@@ -22,6 +22,7 @@ $isSubdir = in_array($currentDir, [
   'metodos-pago',
   'monedas',
   'personal',
+  'horarios',
   'presentaciones',
   'productos',
   'proveedores',
@@ -86,8 +87,9 @@ $tienePermiso = static function (string $clave): bool {
 $pClientes = function_exists('usuarioPuedeAccederClientes') ? usuarioPuedeAccederClientes() : true;
 $pProveedores = function_exists('usuarioPuedeAccederProveedores') ? usuarioPuedeAccederProveedores() : $esAdmin;
 $pPersonal = function_exists('usuarioPuedeAccederPersonal') ? usuarioPuedeAccederPersonal() : $esAdmin;
+$pHorarios = $pPersonal || !empty($sesionEsSupervisor);
 $pUsuarios = function_exists('usuarioPuedeAccederSeguridad') ? usuarioPuedeAccederSeguridad() : $esAdmin;
-$verIdentidad = $pClientes || $pProveedores || $pPersonal || $pUsuarios;
+$verIdentidad = $pClientes || $pProveedores || $pPersonal || $pHorarios || $pUsuarios;
 
 // Módulo 2: Seguridad (Auditoría Forense vive en Reportes & Auditoría)
 $pSeguridad = function_exists('usuarioPuedeAccederSeguridad') ? usuarioPuedeAccederSeguridad() : $esAdmin;
@@ -176,7 +178,7 @@ $configPages = [
 ];
 
 // Detección de módulo activo para abrir el acordeón correspondiente
-$isIdentidadActive = in_array($currentPage, ['clientes.php', 'proveedores.php', 'personal.php', 'usuarios.php']);
+$isIdentidadActive = in_array($currentPage, ['clientes.php', 'proveedores.php', 'personal.php', 'horarios.php', 'usuarios.php']);
 $isSeguridadActive = in_array($currentPage, ['roles.php']);
 $isInventarioActive = in_array($currentPage, ['movimientos.php', 'traslados.php', 'lotes.php']);
 $isVentasActive = in_array($currentPage, ['delivery.php', 'facturacion.php', 'control_caja.php', 'cotizaciones.php', 'devoluciones.php', 'historial_ventas.php', 'cuentas_por_cobrar.php', 'consignaciones.php']);
@@ -224,6 +226,11 @@ $isConfigActive = $isConfigOnlyActive;
             <li><a href="<?= $identidadPfx ?>personal/personal.php"
                 class="sidebar-sublink <?= ($currentPage === 'personal.php') ? 'active' : '' ?>"><span>👔</span> Personal y
                 Repartidores</a></li>
+          <?php endif; ?>
+          <?php if ($pHorarios): ?>
+            <li><a href="<?= $identidadPfx ?>horarios/horarios.php"
+                class="sidebar-sublink <?= ($currentPage === 'horarios.php') ? 'active' : '' ?>"><span>🕒</span> Horarios
+                de Empleados</a></li>
           <?php endif; ?>
         </ul>
       </li>

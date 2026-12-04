@@ -161,9 +161,16 @@ function mostrarErrorEnModal(modalId, mensaje) {
 
 function guardarAperturaTurno(e) {
   e.preventDefault();
+  enviarAperturaTurno(false);
+}
+
+function enviarAperturaTurno(confirmarFueraHorario) {
   const form = document.getElementById('formAperturaTurno');
   const fd = new FormData(form);
   fd.append('accion', 'abrir_turno');
+  if (confirmarFueraHorario) {
+    fd.append('confirmar_fuera_horario', '1');
+  }
 
   const btn = document.getElementById('btnSubmitApertura');
   if (btn) {
@@ -173,10 +180,28 @@ function guardarAperturaTurno(e) {
 
   fetch('procesar_caja.php', { method: 'POST', body: fd })
     .then(res => res.json())
-    .then(data => {
+    .then(async data => {
       if (data.status === 'success' || data.success) {
         cerrarModalApertura();
         window.location.reload();
+      } else if (data.requiere_confirmacion_horario) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = 'Abrir Turno';
+        }
+        const ok = (typeof window.confirmarAccionSistema === 'function')
+          ? await confirmarAccionSistema({
+              titulo: 'Cajero fuera de horario laboral',
+              mensaje: data.message || data.mensaje || 'El cajero está fuera de su horario asignado.',
+              detalle: 'Si continúas, el turno se abrirá por cobertura u horas extras y quedará registrado en la auditoría.',
+              textoConfirmar: 'Sí, Abrir Turno',
+              textoCancelar: 'Cancelar'
+            })
+          : confirm((data.message || data.mensaje || 'El cajero está fuera de su horario.') + '\n¿Abrir de todos modos?');
+
+        if (ok) {
+          enviarAperturaTurno(true);
+        }
       } else {
         mostrarErrorEnModal('modalAperturaTurno', data.message || data.mensaje || 'Error al abrir turno.');
         if (btn) {

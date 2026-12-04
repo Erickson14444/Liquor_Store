@@ -191,6 +191,100 @@ try {
             responderJson('error', 'El fondo inicial (menudo) no puede ser negativo.');
         }
 
+        // Validación flexible de horario laboral del cajero (identidad.empleado_horario)
+        // Si el cajero está fuera de su horario y no es Admin/Supervisor, solicita confirmación
+        // por cobertura u horas extras y deja registro en seguridad.auditoria.
+        $confirmarFueraHorario = filter_var($datos['confirmar_fuera_horario'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $aperturaFueraHorarioMeta = null;
+
+        try {
+            $tablaHorExiste = $pdo->query("SELECT to_regclass('identidad.empleado_horario')")->fetchColumn();
+            if ($tablaHorExiste) {
+                $stmtCajHor = $pdo->prepare("
+                    SELECT u.username,
+                           COALESCE(NULLIF(TRIM(p.nombre_razon_social), ''), u.username) AS nombre_cajero,
+                           e.empleado_id,
+                           e.cargo,
+                           EXISTS (
+                               SELECT 1
+                               FROM seguridad.usuarios_roles ur
+                               JOIN seguridad.roles r ON r.rol_id = ur.rol_id
+                               LEFT JOIN seguridad.roles_permisos rp ON rp.rol_id = r.rol_id
+                               LEFT JOIN seguridad.permisos perm ON perm.permiso_id = rp.permiso_id
+                               WHERE ur.usuario_id = u.usuario_id AND r.es_activo = TRUE
+                                 AND (
+                                     UPPER(TRIM(r.nombre)) = 'ADMINISTRADOR'
+                                     OR UPPER(TRIM(r.nombre)) LIKE '%SUPERVISOR%'
+                                     OR UPPER(TRIM(COALESCE(perm.clave_sistema, ''))) = 'AUTORIZAR_CON_PIN'
+                                 )
+                           ) AS es_exento_horario,
+                           EXISTS (
+                               SELECT 1 FROM identidad.repartidores rep WHERE rep.empleado_id = e.empleado_id
+                           ) AS es_repartidor
+                    FROM seguridad.usuarios u
+                    LEFT JOIN identidad.personas p ON p.persona_id = u.persona_id
+                    LEFT JOIN identidad.empleados e ON e.persona_id = p.persona_id
+                    WHERE u.usuario_id = :uid
+                    LIMIT 1
+                ");
+                $stmtCajHor->execute([':uid' => $cajeroId]);
+                $cajInfo = $stmtCajHor->fetch(PDO::FETCH_ASSOC);
+
+                if ($cajInfo && !empty($cajInfo['empleado_id'])) {
+                    $esExento = (strtolower($cajInfo['username'] ?? '') === 'admin')
+                        || ($cajInfo['es_exento_horario'] === true || $cajInfo['es_exento_horario'] === 't' || $cajInfo['es_exento_horario'] === 1);
+                    $cargoCaj = (string) ($cajInfo['cargo'] ?? '');
+                    $esRepCaj = ($cajInfo['es_repartidor'] === true || $cajInfo['es_repartidor'] === 't' || $cajInfo['es_repartidor'] === 1)
+                        || stripos($cargoCaj, 'repartidor') !== false
+                        || stripos($cargoCaj, 'delivery') !== false;
+
+                    if (!$esExento && !$esRepCaj) {
+                        $stmtEnTurno = $pdo->prepare("
+                            SELECT 1
+                            FROM identidad.empleado_horario
+                            WHERE empleado_id = :eid
+                              AND dia_semana  = EXTRACT(ISODOW FROM CURRENT_TIMESTAMP)::int
+                              AND CURRENT_TIME BETWEEN hora_inicio AND hora_fin
+                            LIMIT 1
+                        ");
+                        $stmtEnTurno->execute([':eid' => $cajInfo['empleado_id']]);
+                        $enHorarioCaj = (bool) $stmtEnTurno->fetchColumn();
+
+                        if (!$enHorarioCaj) {
+                            $stmtHoyCaj = $pdo->prepare("
+                                SELECT TO_CHAR(hora_inicio, 'HH24:MI') || ' - ' || TO_CHAR(hora_fin, 'HH24:MI')
+                                FROM identidad.empleado_horario
+                                WHERE empleado_id = :eid
+                                  AND dia_semana  = EXTRACT(ISODOW FROM CURRENT_TIMESTAMP)::int
+                                ORDER BY hora_inicio ASC
+                            ");
+                            $stmtHoyCaj->execute([':eid' => $cajInfo['empleado_id']]);
+                            $rangosHoyCaj = $stmtHoyCaj->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                            $descHorCaj = !empty($rangosHoyCaj) ? implode(', ', $rangosHoyCaj) : 'Sin turno asignado para hoy';
+
+                            if (!$confirmarFueraHorario) {
+                                $msgAdv = !empty($rangosHoyCaj)
+                                    ? "El cajero {$cajInfo['nombre_cajero']} está fuera de su horario asignado de hoy ({$descHorCaj}). ¿Deseas abrir el turno por cobertura u horas extras?"
+                                    : "El cajero {$cajInfo['nombre_cajero']} no tiene horario asignado para hoy. ¿Deseas abrir el turno por cobertura u horas extras?";
+
+                                responderJson('warning', $msgAdv, [
+                                    'requiere_confirmacion_horario' => true,
+                                    'horarios_hoy' => $descHorCaj,
+                                ]);
+                            }
+
+                            $aperturaFueraHorarioMeta = [
+                                'fuera_de_horario_autorizado' => true,
+                                'horarios_hoy' => $descHorCaj,
+                            ];
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $eHorCaja) {
+            // No bloquear apertura si ocurre un error no crítico consultando horarios
+        }
+
         $pdo->beginTransaction();
 
         // Bloquear la terminal física para evitar aperturas simultáneas
@@ -244,6 +338,18 @@ try {
         $pdo->prepare("UPDATE ventas.cajas_pos SET estado = 'ABIERTA' WHERE id = ?")
             ->execute([$cajaId]);
 
+        $datosAuditoriaApertura = [
+            'sesion_id' => $sesionId,
+            'caja_id' => $cajaId,
+            'caja_nombre' => $cajaRow['nombre_equipo'],
+            'cajero_id' => $cajeroId,
+            'monto_inicial_efectivo' => $montoInicial,
+            'estado' => 'ABIERTA',
+        ];
+        if ($aperturaFueraHorarioMeta !== null) {
+            $datosAuditoriaApertura = array_merge($datosAuditoriaApertura, $aperturaFueraHorarioMeta);
+        }
+
         registrarAuditoria(
             $pdo,
             $usuarioSesionId,
@@ -251,14 +357,7 @@ try {
             'CAJA_ABRIR_TURNO',
             'ventas.sesiones_caja',
             ['caja_estado_anterior' => $cajaRow['estado']],
-            [
-                'sesion_id' => $sesionId,
-                'caja_id' => $cajaId,
-                'caja_nombre' => $cajaRow['nombre_equipo'],
-                'cajero_id' => $cajeroId,
-                'monto_inicial_efectivo' => $montoInicial,
-                'estado' => 'ABIERTA',
-            ]
+            $datosAuditoriaApertura
         );
 
         $pdo->commit();
