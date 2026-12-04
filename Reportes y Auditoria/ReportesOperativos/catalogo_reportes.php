@@ -24,8 +24,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'ventas facturas pos mostrador caja cajero ingresos ticket descuentos ventas del dia turno facturacion',
         'permiso'         => 'REPORTES_VENTAS_VER',
         'permiso_propio'  => 'REPORTES_VENTAS_PROPIAS_VER',
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => ['CAJERO'],
         'columna_usuario' => 'f.vendedor_id',
         'tipo_id_usuario' => 'usuario_id',
         'filtro_usuario'  => 'cajero_id',
@@ -42,8 +40,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'arqueo caja cierre turno cuadre efectivo sobrante faltante descuadre gaveta cajero sesiones',
         'permiso'         => 'REPORTES_VENTAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => [],
         'columna_usuario' => 'sc.cajero_id',
         'tipo_id_usuario' => 'usuario_id',
         'filtro_usuario'  => 'cajero_id',
@@ -60,8 +56,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'cotizaciones presupuestos proforma clientes conversion vencidas pendientes ventas',
         'permiso'         => 'REPORTES_VENTAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => [],
         'columna_usuario' => 'c.vendedor_id',
         'tipo_id_usuario' => 'usuario_id',
         'filtro_usuario'  => null,
@@ -78,8 +72,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'consignaciones eventos bodas fianzas garantia prestamo botellas liquidadas despachadas',
         'permiso'         => 'REPORTES_VENTAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => [],
         'columna_usuario' => 'cg.supervisor_id',
         'tipo_id_usuario' => 'usuario_id',
         'filtro_usuario'  => null,
@@ -97,8 +89,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'delivery domicilio envios repartidores motoristas zonas despacho tarifas entregas ruta',
         'permiso'         => 'REPORTES_VENTAS_VER',
         'permiso_propio'  => 'VER_PEDIDOS_ASIGNADOS',
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => ['REPARTIDOR'],
         'columna_usuario' => 'pd.repartidor_id',
         'tipo_id_usuario' => 'empleado_id',
         'filtro_usuario'  => 'repartidor_id',
@@ -115,8 +105,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'devoluciones b04 nota credito reembolso saldo favor cliente retorno botellas',
         'permiso'         => 'REPORTES_VENTAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => [],
         'columna_usuario' => 'd.supervisor_id',
         'tipo_id_usuario' => 'usuario_id',
         'filtro_usuario'  => null,
@@ -137,8 +125,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'cxc cuentas por cobrar fiado credito deuda clientes morosos vencidas b03 nota debito recibos cobros',
         'permiso'         => 'REPORTES_FINANZAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'TESORERIA', 'CREDITO', 'FINANZAS', 'CONTABILIDAD'],
-        'roles_propios'   => [],
         'columna_usuario' => null,
         'tipo_id_usuario' => null,
         'filtro_usuario'  => null,
@@ -155,8 +141,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'compras ordenes suplidor proveedor recepciones check-in pedidos backorder abastecimiento',
         'permiso'         => 'REPORTES_COMPRAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'ALMACENISTA', 'ALMACÉN', 'ALMACEN', 'COMPRAS'],
-        'roles_propios'   => [],
         'columna_usuario' => 'oc.usuario_id',
         'tipo_id_usuario' => 'usuario_id',
         'filtro_usuario'  => null,
@@ -173,8 +157,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'cxp cuentas por pagar suplidor proveedor deuda egresos pagos desembolsos retenciones isr itbis mora',
         'permiso'         => 'REPORTES_FINANZAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'TESORERIA', 'CREDITO', 'FINANZAS', 'CONTABILIDAD'],
-        'roles_propios'   => [],
         'columna_usuario' => null,
         'tipo_id_usuario' => null,
         'filtro_usuario'  => null,
@@ -191,8 +173,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'bancos movimientos bancarios transferencias cheques tesoreria cuentas flujo efectivo banco',
         'permiso'         => 'REPORTES_FINANZAS_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'TESORERIA', 'CREDITO', 'FINANZAS', 'CONTABILIDAD'],
-        'roles_propios'   => [],
         'columna_usuario' => null,
         'tipo_id_usuario' => null,
         'filtro_usuario'  => null,
@@ -213,8 +193,6 @@ $CATALOGO_REPORTES = [
         'keywords'        => 'promociones cupones descuentos happy hour ofertas combos cashback fidelizacion campanas marketing',
         'permiso'         => 'REPORTES_PROMOCIONES_VER',
         'permiso_propio'  => null,
-        'roles_globales'  => ['ADMINISTRADOR', 'SUPERVISOR'],
-        'roles_propios'   => [],
         'columna_usuario' => null,
         'tipo_id_usuario' => null,
         'filtro_usuario'  => null,
@@ -224,40 +202,7 @@ $CATALOGO_REPORTES = [
 ];
 
 /**
- * Comprueba si alguno de los roles del usuario en sesión coincide con los patrones indicados.
- */
-if (!function_exists('usuarioCoincideRolReporte')) {
-    function usuarioCoincideRolReporte(array $patrones): bool
-    {
-        if (empty($patrones)) {
-            return false;
-        }
-        $roles = [];
-        $rolesUpper = $_SESSION['usuario']['roles_upper'] ?? [];
-        if (is_array($rolesUpper)) {
-            foreach ($rolesUpper as $r) {
-                $roles[] = mb_strtoupper(trim((string) $r), 'UTF-8');
-            }
-        }
-        $rolTxt = mb_strtoupper(trim((string) ($_SESSION['usuario']['rol'] ?? '')), 'UTF-8');
-        if ($rolTxt !== '') {
-            $roles[] = $rolTxt;
-        }
-
-        foreach ($roles as $rolActual) {
-            foreach ($patrones as $pat) {
-                $patUp = mb_strtoupper(trim((string) $pat), 'UTF-8');
-                if ($patUp !== '' && mb_strpos($rolActual, $patUp, 0, 'UTF-8') !== false) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-}
-
-/**
- * Indica si el usuario tiene acceso GLOBAL al reporte indicado (por permiso o matriz de rol).
+ * Indica si el usuario tiene acceso GLOBAL al reporte indicado (100% basado en permisos + Administrador).
  */
 if (!function_exists('usuarioTieneAccesoGlobalReporte')) {
     function usuarioTieneAccesoGlobalReporte(array $cfg): bool
@@ -268,16 +213,13 @@ if (!function_exists('usuarioTieneAccesoGlobalReporte')) {
         if (!empty($cfg['permiso']) && function_exists('usuarioTienePermiso') && usuarioTienePermiso($cfg['permiso'])) {
             return true;
         }
-        if (!empty($cfg['roles_globales']) && usuarioCoincideRolReporte($cfg['roles_globales'])) {
-            return true;
-        }
         return false;
     }
 }
 
 /**
  * Determina si el usuario actual solo tiene acceso restringido a sus propios
- * registros (Cajero en ventas_periodo; Repartidor en delivery).
+ * registros (permiso_propio, sin acceso global).
  */
 if (!function_exists('reporteOperativoSoloPropio')) {
     function reporteOperativoSoloPropio(array $cfg): bool
@@ -286,9 +228,6 @@ if (!function_exists('reporteOperativoSoloPropio')) {
             return false;
         }
         if (!empty($cfg['permiso_propio']) && function_exists('usuarioTienePermiso') && usuarioTienePermiso($cfg['permiso_propio'])) {
-            return true;
-        }
-        if (!empty($cfg['roles_propios']) && usuarioCoincideRolReporte($cfg['roles_propios'])) {
             return true;
         }
         return false;
