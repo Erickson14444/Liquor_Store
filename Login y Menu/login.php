@@ -379,7 +379,17 @@ $errorMsg = $_GET['error'] ?? null;
     }
 
     const formLogin = document.getElementById('formLoginPrincipal');
+    const usernameInput = document.getElementById('usernameInput');
+    const passwordInput = document.getElementById('passwordInput');
     const loginAlert = document.getElementById('loginAlertError');
+
+    // Al presionar Enter en el campo Usuario, pasar el foco a Contraseña en lugar de enviar el formulario
+    usernameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        passwordInput.focus();
+      }
+    });
     const loginAlertText = document.getElementById('loginAlertErrorText');
     const submitBtn = document.getElementById('submitBtn');
     const submitBtnText = document.getElementById('submitBtnText');
