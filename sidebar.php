@@ -31,6 +31,7 @@ $isSubdir = in_array($currentDir, [
   'secuencias-dgii',
   'usuarios',
   'zonas-delivery',
+  'configuracion-ticket',
   'Delivery',
   'Facturacion',
   'ControlCaja',
@@ -159,7 +160,8 @@ $pCfgImpuestos = function_exists('usuarioPuedeAccederImpuestos') ? usuarioPuedeA
 $pCfgRetenciones = function_exists('usuarioPuedeAccederRetenciones') ? usuarioPuedeAccederRetenciones() : $esAdmin;
 $pCfgMetodosPago = function_exists('usuarioPuedeAccederMetodosPago') ? usuarioPuedeAccederMetodosPago() : $esAdmin;
 $pCfgBancos = function_exists('usuarioPuedeAccederBancos') ? usuarioPuedeAccederBancos() : $esAdmin;
-$verConfig = $pCfgProductos || $pCfgInfra || $pCfgSecuencias || $pCfgMonedas || $pCfgImpuestos || $pCfgRetenciones || $pCfgBancos || $pCfgMetodosPago;
+$pCfgTicket = function_exists('usuarioPuedeAccederConfigTicket') ? usuarioPuedeAccederConfigTicket() : $esAdmin;
+$verConfig = $pCfgProductos || $pCfgInfra || $pCfgSecuencias || $pCfgMonedas || $pCfgImpuestos || $pCfgRetenciones || $pCfgBancos || $pCfgMetodosPago || $pCfgTicket;
 
 // Lista de páginas pertenecientes al panel de configuración
 $configPages = [
@@ -174,7 +176,8 @@ $configPages = [
   'monedas.php',
   'impuestos.php',
   'retenciones.php',
-  'zonas-delivery.php'
+  'zonas-delivery.php',
+  'configuracion-ticket.php'
 ];
 
 // Detección de módulo activo para abrir el acordeón correspondiente
@@ -189,6 +192,7 @@ $isReportesActive = in_array($currentPage, ['reportes_operativos.php', 'kardex_f
 $isConfigOnlyActive = in_array($currentPage, $configPages);
 $isConfigActive = $isConfigOnlyActive;
 ?>
+<link rel="stylesheet" href="<?= $rootPfx ?>assets/responsive_mobile.css?v=1" />
 <aside class="sidebar">
   <ul class="sidebar-nav">
 
@@ -492,6 +496,11 @@ $isConfigActive = $isConfigOnlyActive;
             <li><a href="<?= $cfgPfx ?>zonas-delivery/zonas-delivery.php"
                 class="sidebar-sublink <?= ($currentPage === 'zonas-delivery.php') ? 'active' : '' ?>"><span>📍</span> Zonas
                 Delivery</a></li>
+          <?php endif; ?>
+          <?php if ($pCfgTicket): ?>
+            <li><a href="<?= $cfgPfx ?>configuracion-ticket/configuracion-ticket.php"
+                class="sidebar-sublink <?= ($currentPage === 'configuracion-ticket.php') ? 'active' : '' ?>"><span>🧾</span> Configuración
+                de Ticket</a></li>
           <?php endif; ?>
         </ul>
       </li>

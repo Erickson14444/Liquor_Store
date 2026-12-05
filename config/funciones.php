@@ -545,3 +545,11 @@ if (!function_exists('usuarioPuedeAccederConfigInfraestructura')) {
         return usuarioEsAdministrador();
     }
 }
+
+// Configuración y diseño de Ticket Térmico 80mm (Admin o permiso CONFIGURAR_TICKET)
+if (!function_exists('usuarioPuedeAccederConfigTicket')) {
+    function usuarioPuedeAccederConfigTicket(): bool
+    {
+        return usuarioEsAdministrador() || usuarioTienePermiso('CONFIGURAR_TICKET');
+    }
+}

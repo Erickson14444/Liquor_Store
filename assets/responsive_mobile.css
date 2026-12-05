@@ -1,0 +1,365 @@
+/* ============================================================================
+ * House & Ice • Hoja Global Responsive para Teléfonos y Tablets
+ * Ubicación: assets/responsive_mobile.css
+ * Cargada globalmente desde sidebar.php y login.php para cubrir todo el ERP
+ * sin alterar el diseño de escritorio.
+ * ============================================================================ */
+
+@media (max-width: 992px) {
+  html,
+  body {
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  /* ---- BARRA SUPERIOR (TOPBAR) ---- */
+  .topbar {
+    padding: 0 12px !important;
+    gap: 8px;
+  }
+
+  .mobile-toggle-btn {
+    display: inline-flex !important;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    width: 38px;
+    height: 38px;
+    padding: 6px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .mobile-toggle-btn span {
+    display: block;
+    width: 18px;
+    height: 2px;
+    background: #f5e6cc;
+    border-radius: 2px;
+  }
+
+  .topbar-brand .brand-dot,
+  .topbar-brand .brand-subtitle {
+    display: none !important;
+  }
+
+  .topbar-brand .brand-title {
+    font-size: 1rem !important;
+    white-space: nowrap;
+  }
+
+  .topbar-user {
+    gap: 8px !important;
+  }
+
+  .user-info-col .user-name {
+    font-size: 0.82rem !important;
+    max-width: 140px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .user-info-col .user-sub-line {
+    font-size: 0.7rem !important;
+  }
+
+  /* ---- CONTENEDOR PRINCIPAL Y DRAWER LATERAL ---- */
+  .app-container {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    overflow-x: hidden;
+  }
+
+  .sidebar {
+    position: fixed !important;
+    top: var(--topbar-height, 60px) !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 270px !important;
+    max-width: 82vw !important;
+    height: calc(100vh - var(--topbar-height, 60px)) !important;
+    z-index: 950 !important;
+    transform: translateX(-105%) !important;
+    transition: transform 0.24s ease !important;
+    box-shadow: 6px 0 28px rgba(0, 0, 0, 0.35);
+    overflow-y: auto !important;
+  }
+
+  .sidebar.mobile-open {
+    transform: translateX(0) !important;
+  }
+
+  .sidebar-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 940;
+    background: rgba(15, 10, 6, 0.55);
+    backdrop-filter: blur(2px);
+  }
+
+  .sidebar-overlay.active {
+    display: block !important;
+  }
+
+  .main-content {
+    margin-left: 0 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    padding: 14px 12px 28px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* ---- ENCABEZADOS DE PÁGINA ---- */
+  .page-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+    margin-bottom: 14px !important;
+  }
+
+  .page-title {
+    font-size: 1.32rem !important;
+    line-height: 1.25 !important;
+  }
+
+  .page-subtitle {
+    font-size: 0.82rem !important;
+  }
+
+  .page-header > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  /* ---- PESTAÑAS (TABS) CON DESPLAZAMIENTO HORIZONTAL ---- */
+  .tab-nav,
+  .tab-nav-container {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px !important;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+
+  .tab-nav .tab-btn,
+  .tab-nav-container .tab-btn {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    font-size: 0.82rem !important;
+    padding: 8px 12px !important;
+  }
+
+  /* ---- TARJETAS DE TABLA, BUSCADORES Y FILTROS ---- */
+  .table-card {
+    border-radius: 10px !important;
+    overflow: hidden;
+  }
+
+  .table-card-top {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 12px !important;
+  }
+
+  .table-card-top > div {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+  }
+
+  .search-box,
+  .search-box-unified {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .search-box input,
+  .search-box-unified input {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .table-wrapper {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .data-table {
+    min-width: 640px;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 9px 10px !important;
+    font-size: 0.82rem !important;
+  }
+
+  .table-card-footer {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+    padding: 10px 12px !important;
+    font-size: 0.78rem !important;
+  }
+
+  /* ---- GRIDS DE TARJETAS Y KPI ---- */
+  .pos-card-grid,
+  .kpi-grid,
+  .dashboard-grid,
+  .stats-grid,
+  .cards-grid,
+  .reportes-grid,
+  .menu-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  /* ---- FACTURACIÓN (POS) RESPONSIVE ---- */
+  .pos-header-actions,
+  .pos-actions-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .pos-header-actions > *,
+  .pos-actions-bar > * {
+    flex: 1 1 calc(50% - 8px) !important;
+    min-width: 135px !important;
+    justify-content: center !important;
+    text-align: center !important;
+  }
+
+  .pos-top-grid,
+  .pos-main-grid,
+  .pos-layout-grid,
+  .pos-config-row-clean {
+    grid-template-columns: 1fr !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  .pos-config-card,
+  .pos-total-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* ---- MODALES Y FORMULARIOS ---- */
+  .modal-overlay {
+    padding: 10px !important;
+    align-items: center !important;
+  }
+
+  .modal-box,
+  .modal-content,
+  .modal-dialog,
+  .modal-box.modal-lg {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    max-height: 92vh !important;
+    margin: auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .modal-body {
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px !important;
+  }
+
+  .modal-header,
+  .modal-footer {
+    padding: 12px 14px !important;
+  }
+
+  .modal-footer {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .modal-footer .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .form-row,
+  .form-grid,
+  .form-grid-2,
+  .form-grid-3 {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-user .user-role-text,
+  .topbar-user .user-bullet {
+    display: none !important;
+  }
+
+  .user-caja-pill {
+    font-size: 0.68rem !important;
+    padding: 2px 7px !important;
+  }
+
+  .pos-card-actions {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .pos-card-actions > * {
+    flex: 1 1 100% !important;
+  }
+
+  .action-btns {
+    flex-wrap: wrap !important;
+    justify-content: flex-end !important;
+    gap: 5px !important;
+  }
+
+  /* Login responsive en teléfonos pequeños */
+  .login-body {
+    padding: 14px !important;
+  }
+
+  .login-card-compact {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 22px 18px !important;
+  }
+
+  .sup-modal-dialog {
+    max-width: 96vw !important;
+  }
+
+  .sup-modal-body {
+    padding: 14px !important;
+  }
+
+  .sup-modal-footer {
+    padding: 12px 14px !important;
+    flex-direction: column-reverse;
+  }
+
+  .sup-modal-footer button {
+    width: 100%;
+  }
+}

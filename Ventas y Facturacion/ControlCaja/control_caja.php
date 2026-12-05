@@ -814,6 +814,14 @@ if (!function_exists('obtenerInicialesCajero')) {
                           🛒 Facturar
                         </a>
                       <?php endif; ?>
+                      <?php if ($puedeAuditarCaja): ?>
+                        <button type="button" class="btn btn-gold btn-sm"
+                          style="flex: 1; justify-content: center; font-weight: 700; padding: 9px 12px; background: #965318; border-color: #965318; color: #fff;"
+                          onclick="abrirModalArqueo(<?= (int) $cp['sesion_activa_id'] ?>, '<?= htmlspecialchars(addslashes($cp['nombre_equipo']), ENT_QUOTES) ?>', '<?= htmlspecialchars(addslashes($cp['cajero_en_turno'] ?: 'Cajero'), ENT_QUOTES) ?>')"
+                          title="Finalizar turno y ejecutar Arqueo Ciego">
+                          🔒 Finalizar Turno
+                        </button>
+                      <?php endif; ?>
                     <?php else: ?>
                       <div
                         style="width: 100%; text-align: center; font-size: 0.76rem; color: #8a7b70; font-weight: 600; padding: 6px;">
@@ -822,10 +830,19 @@ if (!function_exists('obtenerInicialesCajero')) {
                     <?php endif; ?>
 
                   <?php elseif ($esEnCuadre): ?>
-                    <div
-                      style="width: 100%; text-align: center; font-size: 0.75rem; color: #b25e09; font-weight: 700; padding: 6px;">
-                      🔒 Terminal bloqueada por arqueo
-                    </div>
+                    <?php if ($puedeAuditarCaja && !empty($cp['sesion_activa_id'])): ?>
+                      <button type="button" class="btn btn-gold btn-sm"
+                        style="width: 100%; justify-content: center; font-weight: 700; padding: 9px 12px; background: #965318; border-color: #965318; color: #fff;"
+                        onclick="abrirModalArqueo(<?= (int) $cp['sesion_activa_id'] ?>, '<?= htmlspecialchars(addslashes($cp['nombre_equipo']), ENT_QUOTES) ?>', '<?= htmlspecialchars(addslashes($cp['cajero_en_turno'] ?: 'Cajero'), ENT_QUOTES) ?>')"
+                        title="Finalizar turno y ejecutar Arqueo Ciego">
+                        🔒 Finalizar Turno
+                      </button>
+                    <?php else: ?>
+                      <div
+                        style="width: 100%; text-align: center; font-size: 0.75rem; color: #b25e09; font-weight: 700; padding: 6px;">
+                        🔒 Terminal bloqueada por arqueo
+                      </div>
+                    <?php endif; ?>
                   <?php endif; ?>
                 </div>
               </div>

@@ -30,6 +30,7 @@ $errorMsg = $_GET['error'] ?? null;
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Acceso al Sistema • House &amp; Ice</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="../assets/responsive_mobile.css?v=1">
   <style>
     /* Ventana Modal Aparte: Autorización Supervisor (estilo ERP) */
     .sup-modal-overlay {

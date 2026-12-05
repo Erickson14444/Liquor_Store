@@ -923,7 +923,7 @@ foreach ($secuenciasFiscales as $sec) {
             🛵 Pedido a Domicilio
           </button>
 
-          <!-- 5. FINALIZAR / EMPEZAR TURNO -->
+          <!-- 5. FINALIZAR TURNO (La apertura es exclusiva del Supervisor en Control de Caja) -->
           <?php if (!empty($sesionCajaActiva)): ?>
             <button type="button" class="btn btn-gold pos-btn-turno" onclick="abrirModalArqueoFacturacion()"
               style="background: #965318; border-color: #965318; color: #fff;" title="Finalizar turno y arqueo">
@@ -934,12 +934,6 @@ foreach ($secuenciasFiscales as $sec) {
               style="background: #b25e09; border-color: #b25e09; color: #fff;" title="Concluir conteo físico">
               ⏳ Concluir Arqueo
             </button>
-          <?php else: ?>
-            <a href="../ControlCaja/control_caja.php" class="btn btn-primary pos-btn-turno"
-              style="background: #2e7d52; border-color: #2e7d52; color: #fff; text-decoration: none;"
-              title="Abrir turno de caja">
-              🟢 Iniciar Turno
-            </a>
           <?php endif; ?>
 
           <!-- 6. EMITIR FACTURA -->

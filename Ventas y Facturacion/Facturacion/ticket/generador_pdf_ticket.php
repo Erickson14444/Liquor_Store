@@ -8,20 +8,33 @@
  */
 
 require_once __DIR__ . '/MiniPdfTicket.php';
+require_once __DIR__ . '/../../../config/ticket_config_helper.php';
 
 function generarPdfTicketFactura(array $cab, array $detalles, array $pagos = [], ?array $cuponGenerado = null): string
 {
+    $cfgTicket = obtenerConfiguracionTicket();
+    $mostrarCant = !empty($cfgTicket['mostrar_cantidad']);
+    $mostrarPUnit = !empty($cfgTicket['mostrar_precio_unit']);
+    $mostrarItbis = !empty($cfgTicket['mostrar_itbis_linea']);
+    $mostrarImporte = !empty($cfgTicket['mostrar_importe']);
+    $mostrarDesgloseImp = !empty($cfgTicket['mostrar_desglose_imp']);
+    $mostrarPoliticaB04 = !empty($cfgTicket['mostrar_politica_b04']);
+    $lblCant = (string) ($cfgTicket['etiqueta_cantidad'] ?: 'CANT');
+    $lblPUnit = (string) ($cfgTicket['etiqueta_precio_unit'] ?: 'P.UNIT');
+    $lblItbis = (string) ($cfgTicket['etiqueta_itbis'] ?: 'ITBIS');
+    $lblImporte = (string) ($cfgTicket['etiqueta_importe'] ?: 'IMPORTE');
+    $lblDesgloseImp = (string) ($cfgTicket['etiqueta_desglose_imp'] ?: 'IMPUESTOS (ITBIS/ISC):');
     $ancho = 226.77; // 80mm en puntos PDF (80 * 72 / 25.4)
     $mIzq = 12.0;
     $mDer = $ancho - 12.0;
 
     $numLineas = max(1, count($detalles));
     $numPagos  = max(1, count($pagos));
-    $altoBase  = 290.0;
-    $altoItems = $numLineas * 24.0;
+    $altoBase  = 352.0;
+    $altoItems = $numLineas * 27.0;
     $altoPagos = $numPagos * 13.0;
     $altoCupon = !empty($cuponGenerado) ? 88.0 : 0.0;
-    $altoTotal = max(360.0, $altoBase + $altoItems + $altoPagos + $altoCupon);
+    $altoTotal = max(420.0, $altoBase + $altoItems + $altoPagos + $altoCupon);
 
     $pdf = new MiniPdfTicket($ancho, $altoTotal);
 
@@ -48,13 +61,21 @@ function generarPdfTicketFactura(array $cab, array $detalles, array $pagos = [],
 
     $y = 22.0;
 
-    // 1. Encabezado centrado estilo tirilla térmica
-    $pdf->textoCentrado($y, "HOUSE & ICE", 'F4', 13, 0, 0, 0);
+    // 1. Encabezado centrado estilo tirilla térmica (configurable)
+    $nomNegocio = (string) ($cfgTicket['nombre_negocio'] ?: 'HOUSE & ICE');
+    $rncNegocio = trim((string) ($cfgTicket['rnc_negocio'] ?? ''));
+    $dirTelNeg  = trim((string) ($cfgTicket['direccion_telefono'] ?? ''));
+
+    $pdf->textoCentrado($y, $nomNegocio, 'F4', 12, 0, 0, 0);
     $y += 13;
-    $pdf->textoCentrado($y, "LICORERIA & BEBIDAS EXCLUSIVAS", 'F3', 7.5, 0.15, 0.15, 0.15);
-    $y += 10;
-    $pdf->textoCentrado($y, "RNC: 1-32-45678-9 - Santo Domingo, R.D.", 'F3', 7, 0.25, 0.25, 0.25);
-    $y += 13;
+    if ($rncNegocio !== '') {
+        $pdf->textoCentrado($y, "RNC: {$rncNegocio}", 'F3', 7.2, 0.2, 0.2, 0.2);
+        $y += 10;
+    }
+    if ($dirTelNeg !== '') {
+        $pdf->textoCentrado($y, mb_strimwidth($dirTelNeg, 0, 48, ''), 'F3', 6.8, 0.25, 0.25, 0.25);
+        $y += 11;
+    }
     $pdf->textoCentrado($y, "*** {$tituloNcf} ***", 'F4', 7.5, 0, 0, 0);
     $y += 8;
     $pdf->lineaPunteada($mIzq, $y, $mDer, $y);
@@ -81,12 +102,27 @@ function generarPdfTicketFactura(array $cab, array $detalles, array $pagos = [],
     $pdf->lineaPunteada($mIzq, $y, $mDer, $y);
     $y += 11;
 
-    // 3. Cabecera de productos
-    $pdf->texto($mIzq, $y, "CANT  DESCRIPCION", 'F4', 7.5, 0, 0, 0);
-    $pdf->textoDerecha($mDer, $y, "TOTAL", 'F4', 7.5, 0, 0, 0);
+    // 3. Cabecera de productos (4 columnas alineadas según configuración)
+    $colPUnit = 100.0;
+    $colItbis = 154.0;
+
+    $pdf->texto($mIzq, $y, "DESCRIPCION", 'F4', 7.2, 0, 0, 0);
+    $y += 9;
+    if ($mostrarCant) {
+        $pdf->texto($mIzq, $y, $lblCant, 'F4', 7.0, 0.15, 0.15, 0.15);
+    }
+    if ($mostrarPUnit) {
+        $pdf->textoDerecha($colPUnit, $y, $lblPUnit, 'F4', 7.0, 0.15, 0.15, 0.15);
+    }
+    if ($mostrarItbis) {
+        $pdf->textoDerecha($colItbis, $y, $lblItbis, 'F4', 7.0, 0.15, 0.15, 0.15);
+    }
+    if ($mostrarImporte) {
+        $pdf->textoDerecha($mDer, $y, $lblImporte, 'F4', 7.0, 0, 0, 0);
+    }
     $y += 5;
     $pdf->linea($mIzq, $y, $mDer, $y, 0.25, 0.25, 0.25, 0.6);
-    $y += 11;
+    $y += 10;
 
     // 4. Filas de productos
     foreach ($detalles as $d) {
@@ -94,19 +130,32 @@ function generarPdfTicketFactura(array $cab, array $detalles, array $pagos = [],
         $nombre = (string) ($d['producto_nombre'] ?? 'Producto');
         $precio = (float) ($d['precio_unitario_his'] ?? 0);
         $desc   = (float) ($d['monto_descuento'] ?? 0);
+        $imp    = (float) ($d['monto_impuestos'] ?? 0);
         $tot    = (float) ($d['monto_total'] ?? 0);
 
-        $lineaNom = mb_strimwidth("{$cant}x {$nombre}", 0, 27, "..");
-        $pdf->texto($mIzq, $y, $lineaNom, 'F4', 7.5, 0.05, 0.05, 0.05);
-        $pdf->textoDerecha($mDer, $y, number_format($tot, 2), 'F4', 7.5, 0.05, 0.05, 0.05);
+        $lineaNom = mb_strimwidth($nombre, 0, 42, "..");
+        $pdf->texto($mIzq, $y, $lineaNom, 'F4', 7.2, 0.05, 0.05, 0.05);
         $y += 10;
 
-        $subDetalle = "   @ " . number_format($precio, 2);
-        if ($desc > 0) {
-            $subDetalle .= "  Desc: -" . number_format($desc, 2);
+        if ($mostrarCant) {
+            $pdf->texto($mIzq, $y, "{$cant}x", 'F3', 7.0, 0.2, 0.2, 0.2);
         }
-        $pdf->texto($mIzq, $y, $subDetalle, 'F3', 6.8, 0.35, 0.35, 0.35);
-        $y += 12;
+        if ($mostrarPUnit) {
+            $pdf->textoDerecha($colPUnit, $y, number_format($precio, 2), 'F3', 7.0, 0.2, 0.2, 0.2);
+        }
+        if ($mostrarItbis) {
+            $pdf->textoDerecha($colItbis, $y, number_format($imp, 2), 'F3', 7.0, 0.2, 0.2, 0.2);
+        }
+        if ($mostrarImporte) {
+            $pdf->textoDerecha($mDer, $y, number_format($tot, 2), 'F4', 7.2, 0.05, 0.05, 0.05);
+        }
+        $y += 10;
+
+        if ($desc > 0) {
+            $pdf->texto($mIzq, $y, "  Desc. aplicado: -{$sim} " . number_format($desc, 2), 'F3', 6.5, 0.35, 0.35, 0.35);
+            $y += 9;
+        }
+        $y += 3;
     }
 
     $pdf->lineaPunteada($mIzq, $y - 3, $mDer, $y - 3);
@@ -123,9 +172,13 @@ function generarPdfTicketFactura(array $cab, array $detalles, array $pagos = [],
         $y += 11;
     }
 
-    $pdf->texto($mIzq, $y, "IMPUESTOS (ITBIS/ISC):", 'F3', 8, 0.15, 0.15, 0.15);
-    $pdf->textoDerecha($mDer, $y, "{$sim} " . number_format($montoImp, 2), 'F3', 8, 0.15, 0.15, 0.15);
-    $y += 14;
+    if ($mostrarDesgloseImp) {
+        $pdf->texto($mIzq, $y, $lblDesgloseImp, 'F3', 8, 0.15, 0.15, 0.15);
+        $pdf->textoDerecha($mDer, $y, "{$sim} " . number_format($montoImp, 2), 'F3', 8, 0.15, 0.15, 0.15);
+        $y += 14;
+    } else {
+        $y += 4;
+    }
 
     $pdf->texto($mIzq, $y, "TOTAL A PAGAR:", 'F4', 9.5, 0, 0, 0);
     $pdf->textoDerecha($mDer, $y, "{$sim} " . number_format($montoTotal, 2), 'F4', 9.5, 0, 0, 0);
@@ -166,13 +219,34 @@ function generarPdfTicketFactura(array $cab, array $detalles, array $pagos = [],
         $y += 74;
     }
 
-    // 8. Pie de Ticket
+    // 8. Política de Devoluciones (Nota de Crédito B04) y Pie de Ticket (configurable)
     $y += 6;
     $pdf->lineaPunteada($mIzq, $y, $mDer, $y);
-    $y += 13;
-    $pdf->textoCentrado($y, "Verifique su mercancia al recibir.", 'F3', 7, 0.25, 0.25, 0.25);
-    $y += 11;
-    $pdf->textoCentrado($y, "Gracias por su preferencia!", 'F4', 8, 0, 0, 0);
+    $y += 12;
+    if ($mostrarPoliticaB04) {
+        $titPol = trim((string) ($cfgTicket['titulo_politica'] ?? ''));
+        if ($titPol !== '') {
+            $pdf->textoCentrado($y, $titPol, 'F4', 7, 0.1, 0.1, 0.1);
+            $y += 10;
+        }
+        foreach (['linea_politica_1', 'linea_politica_2', 'linea_politica_3', 'linea_politica_4'] as $kPol) {
+            $txtPol = trim((string) ($cfgTicket[$kPol] ?? ''));
+            if ($txtPol !== '') {
+                $pdf->textoCentrado($y, $txtPol, 'F3', 6.5, 0.25, 0.25, 0.25);
+                $y += 9;
+            }
+        }
+        $y += 2;
+    }
+    $msgVerif = trim((string) ($cfgTicket['mensaje_verificacion'] ?? ''));
+    if ($msgVerif !== '') {
+        $pdf->textoCentrado($y, $msgVerif, 'F3', 7, 0.25, 0.25, 0.25);
+        $y += 11;
+    }
+    $msgDesp = trim((string) ($cfgTicket['mensaje_despedida'] ?? 'Gracias por su preferencia!'));
+    if ($msgDesp !== '') {
+        $pdf->textoCentrado($y, $msgDesp, 'F4', 8, 0, 0, 0);
+    }
 
     return $pdf->compilar();
 }
