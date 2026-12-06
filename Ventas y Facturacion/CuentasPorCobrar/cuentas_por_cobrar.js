@@ -285,7 +285,7 @@ function iniciarCobroUnico(id) {
 }
 
 // ============================================================================
-// MODAL COBRO: SPLIT UNIVERSAL (CONSOLIDACIÓN DE EFECTIVO)
+// MODAL COBRO: SPLIT UNIVERSAL (COBRO TOTAL O ABONO PARCIAL)
 // ============================================================================
 function obtenerBancosCompatiblesCxc() {
     const monId = MONEDA_ACTUAL_SELECCION || 1;
@@ -311,7 +311,7 @@ function obtenerFaltanteCobro() {
 
 async function abrirModalCobro() {
     if (FACTURAS_SELECCIONADAS.size === 0) {
-        mostrarToastSistema('Debe seleccionar al menos una deuda para cobrar.');
+        mostrarToastSistema('Debe seleccionar al menos una deuda para cobrar o abonar.');
         return;
     }
 
@@ -342,6 +342,7 @@ async function abrirModalCobro() {
             <td style="text-align: right;">
                 <input type="number" step="0.01" class="form-control inp-monto-cobrar"
                        value="${item.saldo.toFixed(2)}" max="${item.saldo}" min="0.01"
+                       title="Edita este monto para registrar un abono parcial"
                        style="font-size: 0.88rem; font-weight: 700; text-align: right;"
                        oninput="recalcularTotalesCobro()" />
             </td>
@@ -417,7 +418,7 @@ function agregarLineaSplitCobro(metodoId = null, monto = null) {
         ultimos_4: '',
         autorizacion: '',
         lote: '',
-        origen_saldo: 'RECIBO_CXC_ANTERIOR',
+        origen_saldo: 'EXCEDENTE_CXC',
         codigo_credito: ''
     });
 
@@ -511,7 +512,7 @@ function renderizarSplitCobros() {
             camposExtras = `
                 <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0;">
                     <select class="form-control" style="font-size: 0.78rem; flex: 1; min-width: 150px;" onchange="alCambiarOrigenSaldoSplit(${p.id_temp}, this.value)">
-                        <option value="RECIBO_CXC_ANTERIOR" ${p.origen_saldo === 'RECIBO_CXC_ANTERIOR' ? 'selected' : ''}>Excedente CxC (Disp: ${fmtMoney(SALDO_FAVOR_CXC_DISPONIBLE, sim)})</option>
+                        <option value="EXCEDENTE_CXC" ${p.origen_saldo === 'EXCEDENTE_CXC' ? 'selected' : ''}>Excedente CxC (Disp: ${fmtMoney(SALDO_FAVOR_CXC_DISPONIBLE, sim)})</option>
                         <option value="DEVOLUCION_B04" ${p.origen_saldo === 'DEVOLUCION_B04' ? 'selected' : ''}>Nota de Crédito B04 (Devolución)</option>
                     </select>
                     ${p.origen_saldo === 'DEVOLUCION_B04'
@@ -551,7 +552,7 @@ function alCambiarOrigenSaldoSplit(idTemp, val) {
     const item = PAGOS_SPLIT_COBROS.find(p => p.id_temp === idTemp);
     if (!item) return;
     item.origen_saldo = val;
-    if (val === 'RECIBO_CXC_ANTERIOR') item.codigo_credito = '';
+    if (val === 'EXCEDENTE_CXC') item.codigo_credito = '';
     renderizarSplitCobros();
 }
 
@@ -628,6 +629,10 @@ function recalcularTotalesCobro() {
         const inpMonto = f.querySelector('.inp-monto-cobrar');
         let monto = parseFloat(inpMonto.value) || 0.00;
 
+        if (monto < 0) {
+            monto = 0;
+            inpMonto.value = '0.00';
+        }
         if (monto > saldoAnt) {
             monto = saldoAnt;
             inpMonto.value = saldoAnt.toFixed(2);
@@ -665,7 +670,10 @@ function recalcularTotalesCobro() {
     const lblCuadre = document.getElementById('lblEstadoCuadreCobro');
     const btnConfirmar = document.getElementById('btnConfirmarCobro');
 
-    if (totalCobrarFacturas > 0 && (totalRecibidoNeto + 0.01) >= totalCobrarFacturas) {
+    if (totalCobrarFacturas <= 0) {
+        lblCuadre.innerHTML = `<span style="color: #b53d32;">⚠️ Ingresa un monto a cobrar o abonar mayor a 0</span>`;
+        if (btnConfirmar) btnConfirmar.disabled = true;
+    } else if ((totalRecibidoNeto + 0.01) >= totalCobrarFacturas) {
         if (excedente > 0) {
             lblCuadre.innerHTML = `<span style="color: #b78103;">✨ Excedente de ${fmtMoney(excedente, sim)} (Se acreditará como Saldo a Favor)</span>`;
         } else {
@@ -1065,7 +1073,10 @@ async function verDetalleRecibo(reciboId) {
             } else if (p.metodo_codigo === 'CHEQUE') {
                 detalle = `Chq #${escHtml(p.numero_cheque)} (${escHtml(p.banco_emisor)})`;
             } else if (p.metodo_codigo === 'SALDO_FAVOR') {
-                detalle = `${escHtml(p.origen_saldo || 'Saldo a Favor')} #${escHtml(p.documento_origen_id || '')}`;
+                const origTxt = p.origen_saldo === 'DEVOLUCION_B04'
+                    ? 'Nota Crédito B04'
+                    : (p.origen_saldo === 'EXCEDENTE_CXC' ? 'Excedente CxC' : (p.origen_saldo || 'Saldo a Favor'));
+                detalle = `${escHtml(origTxt)} #${escHtml(p.documento_origen_id || '')}`;
             } else {
                 detalle = p.sesion_caja_id ? 'Gaveta de Caja POS' : 'Cobro Efectivo';
             }
@@ -1097,7 +1108,7 @@ async function verDetalleRecibo(reciboId) {
                 <div>Canal: <strong>${r.caja_nombre ? 'Caja: ' + escHtml(r.caja_nombre) : 'Canal Bancario / Externo'}</strong></div>
             </div>
 
-            <h4 style="font-size: 0.9rem; font-weight: 700; margin-bottom: 8px;">Facturas y Deudas Saldadas</h4>
+            <h4 style="font-size: 0.9rem; font-weight: 700; margin-bottom: 8px;">Facturas y Deudas Saldadas / Abonadas</h4>
             <div class="table-wrapper" style="margin-bottom: 16px; border: 1px solid #eae3d5; border-radius: 6px;">
                 <table class="data-table" style="font-size: 0.82rem;">
                     <thead>

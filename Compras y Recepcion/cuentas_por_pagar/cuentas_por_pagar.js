@@ -380,7 +380,7 @@ async function guardarGastoManual(e) {
 }
 
 // ============================================================================
-// MODAL DESEMBOLSO CONSOLIDADO (SPLIT Y RETENCIONES)
+// MODAL DESEMBOLSO CONSOLIDADO (ABONOS PARCIALES, SPLIT Y RETENCIONES)
 // ============================================================================
 
 function obtenerBancosCompatiblesMoneda() {
@@ -390,7 +390,8 @@ function obtenerBancosCompatiblesMoneda() {
 }
 
 function calcularBaseSugeridaRetencion(baseCalculo, totalBruto) {
-    if (String(baseCalculo || 'SUBTOTAL').toUpperCase() === 'ITBIS') {
+    const base = String(baseCalculo || 'SUBTOTAL').toUpperCase();
+    if (base === 'IMPUESTO' || base === 'ITBIS') {
         return round2((totalBruto / 1.18) * 0.18);
     }
     return round2(totalBruto);
@@ -398,7 +399,7 @@ function calcularBaseSugeridaRetencion(baseCalculo, totalBruto) {
 
 async function abrirModalDesembolso() {
     if (FACTURAS_SELECCIONADAS.size === 0) {
-        mostrarToastSistema('Debe seleccionar al menos una factura para liquidar.');
+        mostrarToastSistema('Debe seleccionar al menos una factura para pagar o abonar.');
         return;
     }
 
@@ -427,6 +428,7 @@ async function abrirModalDesembolso() {
             <td style="text-align: right;">
                 <input type="number" step="0.01" class="form-control inp-monto-aplicado"
                        value="${item.saldo.toFixed(2)}" max="${item.saldo}" min="0.01"
+                       title="Edita este monto para registrar un abono parcial"
                        style="font-size: 0.85rem; font-weight: 700; text-align: right;"
                        oninput="recalcularTotalesDesembolso()" />
             </td>
@@ -527,6 +529,8 @@ function renderizarContenedorRetenciones() {
             optionsRet += `<option value="${cat.id}" data-base="${escHtml(cat.base_calculo)}" data-porc="${cat.porcentaje}" ${sel}>${escHtml(cat.siglas)} - ${escHtml(cat.nombre)} (${cat.porcentaje}%)</option>`;
         });
 
+        const etiquetaBase = (r.base_calculo === 'IMPUESTO' || r.base_calculo === 'ITBIS') ? 'ITBIS' : r.base_calculo;
+
         div.innerHTML = `
             <div style="display: flex; gap: 8px; align-items: center; flex: 1; min-width: 240px;">
                 <select class="form-control" style="font-size: 0.82rem;" onchange="alCambiarSelectRetencion(${r.id_temp}, this)">
@@ -534,7 +538,7 @@ function renderizarContenedorRetenciones() {
                 </select>
             </div>
             <div style="display: flex; gap: 8px; align-items: center;">
-                <span style="font-size: 0.74rem; color: var(--text-muted); white-space: nowrap;">Base (${escHtml(r.base_calculo)}):</span>
+                <span style="font-size: 0.74rem; color: var(--text-muted); white-space: nowrap;">Base (${escHtml(etiquetaBase)}):</span>
                 <input type="number" step="0.01" min="0" class="form-control" id="inpBaseRet_${r.id_temp}"
                        value="${r.monto_base.toFixed(2)}"
                        style="width: 112px; font-family: var(--font-mono); font-size: 0.82rem; text-align: right; padding: 5px 8px;"
@@ -726,6 +730,10 @@ function recalcularTotalesDesembolso() {
         const saldoAnt = parseFloat(f.getAttribute('data-saldo-anterior')) || 0;
         const inpMonto = f.querySelector('.inp-monto-aplicado');
         let monto = parseFloat(inpMonto.value) || 0.00;
+        if (monto < 0) {
+            monto = 0;
+            inpMonto.value = '0.00';
+        }
         if (monto > saldoAnt) {
             monto = saldoAnt;
             inpMonto.value = saldoAnt.toFixed(2);
@@ -802,10 +810,13 @@ function recalcularTotalesDesembolso() {
     const lblCuadre = document.getElementById('lblEstadoCuadreSplit');
     const btnConfirmar = document.getElementById('btnConfirmarDesembolso');
 
-    if (totalRetenido > totalBrutoAplicado) {
-        lblCuadre.innerHTML = `<span style="color: #b53d32;">⚠️ Las retenciones superan el total a cancelar</span>`;
+    if (totalBrutoAplicado <= 0) {
+        lblCuadre.innerHTML = `<span style="color: #b53d32;">⚠️ Ingresa un monto a pagar o abonar mayor a 0</span>`;
         if (btnConfirmar) btnConfirmar.disabled = true;
-    } else if (totalBrutoAplicado > 0 && dif <= 0.02) {
+    } else if (totalRetenido >= totalBrutoAplicado) {
+        lblCuadre.innerHTML = `<span style="color: #b53d32;">⚠️ Las retenciones no pueden igualar ni superar el monto a cancelar</span>`;
+        if (btnConfirmar) btnConfirmar.disabled = true;
+    } else if (dif <= 0.02) {
         lblCuadre.innerHTML = `<span style="color: #2e7d52;">● Cuadre Exacto (${fmtMoney(totalSplit, sim)})</span>`;
         if (btnConfirmar) btnConfirmar.disabled = false;
     } else if (totalSplit < netoDesembolsar) {

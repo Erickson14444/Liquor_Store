@@ -266,8 +266,6 @@ if ($pdo) {
         $listaNotasDebito = $stmtNd ? $stmtNd->fetchAll(PDO::FETCH_ASSOC) : [];
     } catch (Throwable $e) {
     }
-
-
 }
 ?>
 <!DOCTYPE html>
@@ -319,7 +317,8 @@ if ($pdo) {
             <div class="page-header" style="align-items: center;">
                 <div>
                     <h1 class="page-title">💳 Cuentas por Cobrar (CxC)</h1>
-                    <p class="page-subtitle">Administración de crédito corporativo y VIP, Split Universal de cobros
+                    <p class="page-subtitle">Administración de crédito corporativo y VIP, abonos parciales, Split
+                        Universal de cobros
                         auditados y ajustes contables.</p>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
@@ -330,7 +329,7 @@ if ($pdo) {
                     </button>
                     <button type="button" class="btn btn-primary" id="btnTopCobrarSeleccion" onclick="abrirModalCobro()"
                         style="display: none; background: #2e7d52; color: #ffffff !important; font-weight: 700;">
-                        <span>💳</span> Cobrar Selección (<span id="txtTopCantSeleccionadas">0</span>)
+                        <span>💳</span> Cobrar / Abonar Selección (<span id="txtTopCantSeleccionadas">0</span>)
                     </button>
                 </div>
             </div>
@@ -436,7 +435,7 @@ if ($pdo) {
                             <span class="badge-count" id="badgeTotalCxc"><?= count($listaCxc) ?> deudas</span>
                         </div>
                         <div style="font-size: 0.8rem; color: var(--text-muted);">Selecciona una o varias facturas del
-                            mismo cliente (y misma moneda) para cobrar en lote</div>
+                            mismo cliente (y misma moneda) para cobrar o abonar parcialmente</div>
                     </div>
 
                     <div class="table-wrapper cxc-table-wrap">
@@ -452,7 +451,7 @@ if ($pdo) {
                                     <th>Vencimiento / Antigüedad</th>
                                     <th class="text-right">Saldo / Orig.</th>
                                     <th class="text-center">Estado</th>
-                                    <th class="text-center" style="width: 118px;">Acciones</th>
+                                    <th class="text-center" style="width: 162px;">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -541,11 +540,14 @@ if ($pdo) {
                                             </td>
 
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
-                                                <div style="font-weight: 700; font-size: 0.9rem; color: <?= ((float) $cxc['saldo_pendiente'] > 0) ? '#b53d32' : '#2e7d52' ?>;">
-                                                    <?= htmlspecialchars($sim) ?> <?= number_format((float) $cxc['saldo_pendiente'], 2) ?>
+                                                <div
+                                                    style="font-weight: 700; font-size: 0.9rem; color: <?= ((float) $cxc['saldo_pendiente'] > 0) ? '#b53d32' : '#2e7d52' ?>;">
+                                                    <?= htmlspecialchars($sim) ?>
+                                                    <?= number_format((float) $cxc['saldo_pendiente'], 2) ?>
                                                 </div>
                                                 <div class="cell-sub" style="font-size: 0.73rem;">
-                                                    Orig.: <?= htmlspecialchars($sim) ?> <?= number_format((float) $cxc['monto_original'], 2) ?>
+                                                    Orig.: <?= htmlspecialchars($sim) ?>
+                                                    <?= number_format((float) $cxc['monto_original'], 2) ?>
                                                 </div>
                                             </td>
 
@@ -568,7 +570,8 @@ if ($pdo) {
                                                     <?php if ($esPendiente): ?>
                                                         <button type="button" class="btn btn-sm btn-primary"
                                                             onclick="iniciarCobroUnico(<?= (int) $cxc['id'] ?>)"
-                                                            title="Cobrar esta deuda">💳 Cobrar</button>
+                                                            title="Cobrar total o registrar abono parcial">💳 Cobrar /
+                                                            Abonar</button>
                                                         <button type="button" class="btn btn-sm btn-secondary"
                                                             onclick="abrirModalAjusteCxc(<?= (int) $cxc['id'] ?>, '<?= htmlspecialchars(addslashes($cxc['cliente_nombre']), ENT_QUOTES) ?>', <?= (float) $cxc['saldo_pendiente'] ?>, '<?= htmlspecialchars($sim, ENT_QUOTES) ?>')"
                                                             title="Ajuste, Condonación o Incobrable">⚖️</button>
@@ -592,7 +595,7 @@ if ($pdo) {
                             deuda(s) seleccionada(s)</span>
                         <div style="font-size: 0.85rem; color: #c8beb2;">Cliente: <strong id="txtSeleccionadasCliente"
                                 style="color: #fff;">—</strong></div>
-                        <div class="cxc-selection-total">Total a Cobrar: <span id="txtSeleccionadasTotal">RD$
+                        <div class="cxc-selection-total">Saldo Seleccionado: <span id="txtSeleccionadasTotal">RD$
                                 0.00</span></div>
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center;">
@@ -601,7 +604,7 @@ if ($pdo) {
                             Cancelar Selección</button>
                         <button type="button" class="btn btn-primary" onclick="abrirModalCobro()"
                             style="background: #a66e2e; color: #ffffff; font-weight: 700; padding: 8px 18px;">💳
-                            Procesar Recibo de Ingreso</button>
+                            Cobrar / Abonar Selección</button>
                     </div>
                 </div>
             </div>
@@ -644,7 +647,8 @@ if ($pdo) {
                                             <td style="white-space: nowrap;">
                                                 <strong class="code-inline"
                                                     style="font-size: 0.85rem; color: var(--accent-gold);"><?= htmlspecialchars($rec['numero_recibo']) ?></strong>
-                                                <div class="cell-sub"><?= htmlspecialchars(substr((string) $rec['fecha_recibo'], 0, 16)) ?></div>
+                                                <div class="cell-sub">
+                                                    <?= htmlspecialchars(substr((string) $rec['fecha_recibo'], 0, 16)) ?></div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($rec['cliente_nombre']) ?></strong>
@@ -652,15 +656,18 @@ if ($pdo) {
                                                     <?= htmlspecialchars($rec['cliente_rnc'] ?: 'S/D') ?>
                                                 </div>
                                             </td>
-                                            <td class="text-center"><span class="badge-al-dia"><?= (int) $rec['total_facturas_canceladas'] ?>
+                                            <td class="text-center"><span
+                                                    class="badge-al-dia"><?= (int) $rec['total_facturas_canceladas'] ?>
                                                     docs</span></td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
                                                 <div style="font-weight: 700; color: #2e7d52;">
-                                                    <?= htmlspecialchars($simR) ?> <?= number_format((float) $rec['monto_total_recibido'], 2) ?>
+                                                    <?= htmlspecialchars($simR) ?>
+                                                    <?= number_format((float) $rec['monto_total_recibido'], 2) ?>
                                                 </div>
                                                 <?php if ((float) $rec['saldo_a_favor_generado'] > 0): ?>
                                                     <div class="cell-sub" style="color: #b78103;">
-                                                        Favor: <?= htmlspecialchars($simR) ?> <?= number_format((float) $rec['saldo_a_favor_generado'], 2) ?>
+                                                        Favor: <?= htmlspecialchars($simR) ?>
+                                                        <?= number_format((float) $rec['saldo_a_favor_generado'], 2) ?>
                                                     </div>
                                                 <?php endif; ?>
                                             </td>
@@ -750,32 +757,41 @@ if ($pdo) {
                                             <td style="white-space: nowrap;">
                                                 <strong class="code-inline"
                                                     style="color: var(--accent-gold); font-size: 0.84rem;"><?= htmlspecialchars($nd['ncf_nota_debito']) ?></strong>
-                                                <div class="cell-sub"><?= htmlspecialchars(substr((string) $nd['fecha_emision'], 0, 16)) ?> • <?= htmlspecialchars($nd['emisor_username']) ?></div>
+                                                <div class="cell-sub">
+                                                    <?= htmlspecialchars(substr((string) $nd['fecha_emision'], 0, 16)) ?> •
+                                                    <?= htmlspecialchars($nd['emisor_username']) ?></div>
                                             </td>
                                             <td style="white-space: nowrap;">
                                                 <div style="font-weight: 600; font-size: 0.82rem;">
                                                     <?= htmlspecialchars($nd['factura_origen']) ?>
                                                 </div>
-                                                <div class="cell-sub" style="font-family: var(--font-mono); font-size: 0.72rem;">
+                                                <div class="cell-sub"
+                                                    style="font-family: var(--font-mono); font-size: 0.72rem;">
                                                     <?= htmlspecialchars($nd['ncf_factura_modificada']) ?>
                                                 </div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($nd['cliente_nombre']) ?></strong>
-                                                <span class="cell-sub" style="margin-left: 4px;">(<?= htmlspecialchars($nd['cliente_rnc'] ?: 'S/D') ?>)</span>
-                                                <div class="cxc-doc-concept" title="<?= htmlspecialchars($nd['concepto_cargo']) ?>">
+                                                <span class="cell-sub"
+                                                    style="margin-left: 4px;">(<?= htmlspecialchars($nd['cliente_rnc'] ?: 'S/D') ?>)</span>
+                                                <div class="cxc-doc-concept"
+                                                    title="<?= htmlspecialchars($nd['concepto_cargo']) ?>">
                                                     <?= htmlspecialchars($nd['concepto_cargo']) ?>
                                                 </div>
                                             </td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
                                                 <div style="font-weight: 700; color: #211813;">
-                                                    <?= htmlspecialchars($simNd) ?> <?= number_format((float) $nd['monto_total'], 2) ?>
+                                                    <?= htmlspecialchars($simNd) ?>
+                                                    <?= number_format((float) $nd['monto_total'], 2) ?>
                                                 </div>
                                                 <div class="cell-sub" style="font-size: 0.71rem;">
-                                                    Base <?= number_format((float) $nd['monto_subtotal'], 2) ?> + ITBIS <?= number_format((float) $nd['monto_impuestos'], 2) ?>
+                                                    Base <?= number_format((float) $nd['monto_subtotal'], 2) ?> + ITBIS
+                                                    <?= number_format((float) $nd['monto_impuestos'], 2) ?>
                                                 </div>
                                                 <?php if ($esPend): ?>
-                                                    <div class="cell-sub" style="color: #b53d32; font-weight: 600;">Saldo: <?= htmlspecialchars($simNd) ?> <?= number_format((float) $nd['saldo_pendiente'], 2) ?></div>
+                                                    <div class="cell-sub" style="color: #b53d32; font-weight: 600;">Saldo:
+                                                        <?= htmlspecialchars($simNd) ?>
+                                                        <?= number_format((float) $nd['saldo_pendiente'], 2) ?></div>
                                                 <?php endif; ?>
                                             </td>
                                             <td class="text-center">
@@ -794,7 +810,8 @@ if ($pdo) {
                                             <td class="text-center">
                                                 <?php if ($esPend): ?>
                                                     <button type="button" class="btn btn-sm btn-primary"
-                                                        onclick="iniciarCobroUnico(<?= (int) $nd['cxc_id'] ?>)">💳 Cobrar</button>
+                                                        onclick="iniciarCobroUnico(<?= (int) $nd['cxc_id'] ?>)">💳 Cobrar /
+                                                        Abonar</button>
                                                 <?php else: ?>
                                                     <span style="font-size: 0.78rem; color: var(--text-muted);">Cerrada</span>
                                                 <?php endif; ?>
@@ -845,12 +862,14 @@ if ($pdo) {
                                         <tr>
                                             <td style="white-space: nowrap;">
                                                 <strong>#<?= (int) $aj['id'] ?></strong>
-                                                <div class="cell-sub"><?= htmlspecialchars(substr((string) $aj['fecha_ajuste'], 0, 16)) ?></div>
+                                                <div class="cell-sub">
+                                                    <?= htmlspecialchars(substr((string) $aj['fecha_ajuste'], 0, 16)) ?></div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($aj['cliente_nombre']) ?></strong>
                                                 <div class="cell-sub"><span class="code-inline"
-                                                        style="font-size: 0.74rem;"><?= htmlspecialchars($aj['numero_documento']) ?></span></div>
+                                                        style="font-size: 0.74rem;"><?= htmlspecialchars($aj['numero_documento']) ?></span>
+                                                </div>
                                             </td>
                                             <td>
                                                 <?php if ($aj['tipo_ajuste'] === 'INCOBRABLE'): ?>
@@ -865,17 +884,21 @@ if ($pdo) {
                                             </td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
                                                 <div style="font-weight: 700; color: #b53d32;">
-                                                    <?= htmlspecialchars($simA) ?> <?= number_format((float) $aj['monto_ajuste'], 2) ?>
+                                                    <?= htmlspecialchars($simA) ?>
+                                                    <?= number_format((float) $aj['monto_ajuste'], 2) ?>
                                                 </div>
-                                                <div class="cell-sub" style="font-weight: 600; color: <?= ((float) $aj['saldo_restante'] > 0) ? '#b53d32' : '#2e7d52' ?>;">
-                                                    Rest.: <?= htmlspecialchars($simA) ?> <?= number_format((float) $aj['saldo_restante'], 2) ?>
+                                                <div class="cell-sub"
+                                                    style="font-weight: 600; color: <?= ((float) $aj['saldo_restante'] > 0) ? '#b53d32' : '#2e7d52' ?>;">
+                                                    Rest.: <?= htmlspecialchars($simA) ?>
+                                                    <?= number_format((float) $aj['saldo_restante'], 2) ?>
                                                 </div>
                                             </td>
                                             <td style="font-size: 0.81rem; font-weight: 600;">🛡️
                                                 <?= htmlspecialchars($aj['supervisor_username']) ?>
                                             </td>
                                             <td style="font-size: 0.79rem; color: var(--text-muted);">
-                                                <div class="cxc-doc-concept" title="<?= htmlspecialchars($aj['justificacion']) ?>">
+                                                <div class="cxc-doc-concept"
+                                                    title="<?= htmlspecialchars($aj['justificacion']) ?>">
                                                     <?= htmlspecialchars($aj['justificacion']) ?>
                                                 </div>
                                             </td>
@@ -890,11 +913,11 @@ if ($pdo) {
         </main>
     </div>
 
-    <!-- MODAL 1: RECIBO DE INGRESO (SPLIT UNIVERSAL) -->
+    <!-- MODAL 1: RECIBO DE INGRESO (COBRO TOTAL O ABONO PARCIAL + SPLIT UNIVERSAL) -->
     <div class="modal-overlay" id="modalCobro">
         <div class="modal-dialog modal-lg">
             <div class="modal-header">
-                <h3><span>💳</span> Emisión de Recibo de Ingreso (Split Universal)</h3>
+                <h3><span>💳</span> Emisión de Recibo de Ingreso (Cobro Total o Abono Parcial)</h3>
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalCobro')">&times;</button>
             </div>
             <form id="formCobro" onsubmit="procesarLiquidacionCobro(event)">
@@ -913,7 +936,7 @@ if ($pdo) {
                         <div style="display: flex; gap: 20px; flex-wrap: wrap;">
                             <div>
                                 <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">
-                                    Total a Cancelar</div>
+                                    Total a Cobrar / Abonar</div>
                                 <div style="font-size: 1.18rem; font-weight: 700; font-family: var(--font-mono); color: #2e7d52;"
                                     id="modalTotalCobrar">RD$ 0.00</div>
                             </div>
@@ -932,8 +955,15 @@ if ($pdo) {
                         </div>
                     </div>
 
-                    <h4 style="font-size: 0.92rem; font-weight: 700; margin-bottom: 10px; color: var(--text-dark);">1.
-                        Documentos y Facturas a Cancelar</h4>
+                    <div style="margin-bottom: 10px;">
+                        <h4 style="font-size: 0.92rem; font-weight: 700; margin-bottom: 2px; color: var(--text-dark);">
+                            1.
+                            Documentos y Facturas a Cobrar / Abonar</h4>
+                        <div style="font-size: 0.76rem; color: var(--text-muted);">
+                            Edita el campo <strong>Monto a Cobrar / Abonar</strong> para registrar un abono parcial (la
+                            deuda quedará en estado <strong>ABONADA</strong> hasta saldarse).
+                        </div>
+                    </div>
                     <div class="table-wrapper"
                         style="margin-bottom: 20px; border: 1px solid var(--border-light); border-radius: 6px;">
                         <table class="data-table" style="font-size: 0.85rem;" id="tablaFacturasCobro">
@@ -943,7 +973,7 @@ if ($pdo) {
                                     <th>NCF</th>
                                     <th>Concepto</th>
                                     <th class="text-right">Saldo Actual</th>
-                                    <th class="text-right" style="width: 150px;">Monto a Cobrar</th>
+                                    <th class="text-right" style="width: 165px;">Monto a Cobrar / Abonar</th>
                                     <th class="text-right" style="width: 120px;">Saldo Restante</th>
                                 </tr>
                             </thead>
@@ -1104,7 +1134,7 @@ if ($pdo) {
                             <input type="text" id="inputBuscarClienteCxc" class="form-control"
                                 placeholder="🔍 Escriba nombre, RNC/Cédula o categoría..." autocomplete="off"
                                 oninput="filtrarClientesCxc(this.value)" onfocus="abrirDropdownClientesCxc()"
-                                style="height: 36px; font-size: 0.85rem; width: 400px" />
+                                style="height: 36px; font-size: 0.85rem; width: 100%;" />
                             <div id="dropdownClientesCxc"
                                 style="display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 200px; overflow-y: auto; background: #ffffff; border: 1.5px solid #d4c1a7; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); z-index: 1050; margin-top: 2px;">
                             </div>
@@ -1139,7 +1169,7 @@ if ($pdo) {
                             <input type="text" id="inputBuscarFacturaCxc" class="form-control"
                                 placeholder="Primero seleccione un cliente..." autocomplete="off" disabled
                                 oninput="programarBusquedaFacturasCxc()" onfocus="abrirDropdownFacturasCxc()"
-                                style="height: 36px; font-size: 0.85rem;width: 300px" />
+                                style="height: 36px; font-size: 0.85rem; width: 100%;" />
                             <div id="dropdownFacturasCxc"
                                 style="display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 210px; overflow-y: auto; background: #ffffff; border: 1.5px solid #d4c1a7; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); z-index: 1060; margin-top: 2px;">
                             </div>
@@ -1219,7 +1249,7 @@ if ($pdo) {
         const CATALOGO_BANCOS = <?= json_encode($cuentasBancarias, JSON_UNESCAPED_UNICODE) ?>;
         const SESION_CAJA_ACTIVA = <?= json_encode($sesionCajaActiva, JSON_UNESCAPED_UNICODE) ?>;
     </script>
-    <script src="cuentas_por_cobrar.js?v=<?= time() ?>"></script>
+    <script src="cuentas_por_cobrar.js?v=<?= filemtime(__DIR__ . '/cuentas_por_cobrar.js') ?>"></script>
 </body>
 
 </html>

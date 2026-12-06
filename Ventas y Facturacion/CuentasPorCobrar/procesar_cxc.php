@@ -40,13 +40,19 @@ if (!$puedeAcceder && !$puedeNotaDeb) {
     responderCxc(false, 'No cuenta con permisos autorizados para operar Cuentas por Cobrar.', [], 403);
 }
 
+$usuarioId = $_SESSION['usuario']['usuario_id'];
+$personaId = $_SESSION['usuario']['persona_id'] ?? null;
+
+// Liberar bloqueo del archivo de sesión de PHP (este controlador no escribe en $_SESSION)
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+
 $rawInput = file_get_contents('php://input');
 $jsonBody = !empty($rawInput) ? json_decode($rawInput, true) : null;
 $datos = is_array($jsonBody) ? array_merge($_GET, $jsonBody) : array_merge($_GET, $_POST);
 
 $accion = trim((string) ($datos['accion'] ?? $_POST['accion'] ?? $_GET['accion'] ?? ''));
-$usuarioId = $_SESSION['usuario']['usuario_id'];
-$personaId = $_SESSION['usuario']['persona_id'] ?? null;
 
 /**
  * Resuelve automáticamente si una columna FK apunta a seguridad.usuarios o identidad.personas.
@@ -112,7 +118,7 @@ function obtenerSaldoFavorRecibosCliente(PDO $pdo, string $clienteId, int $moned
         FROM tesoreria.pago_saldo_favor psf
         JOIN tesoreria.detalles_pago dp ON dp.id = psf.detalle_pago_id
         WHERE psf.cliente_id = ?
-          AND psf.origen_saldo = 'RECIBO_CXC_ANTERIOR'
+          AND psf.origen_saldo = 'EXCEDENTE_CXC'
           AND dp.moneda_id = ?
     ");
     $stUsado->execute([$clienteId, $monedaId]);
@@ -131,11 +137,6 @@ function obtenerSaldoFavorRecibosCliente(PDO $pdo, string $clienteId, int $moned
  */
 function buscarCreditoB04Cxc(PDO $pdo, string $codigo, int $monedaId, bool $forUpdate = false): array
 {
-    $colsDev = obtenerColumnasTabla($pdo, 'ventas', 'devoluciones');
-    if (!isset($colsDev['saldo_disponible']) || !isset($colsDev['estado_saldo'])) {
-        throw new Exception('La tabla ventas.devoluciones no posee columnas de saldo a favor (saldo_disponible / estado_saldo).');
-    }
-
     $cod = strtoupper(trim($codigo));
     if ($cod === '') {
         throw new Exception('Ingresa o escanea el código de crédito o NCF B04.');
@@ -239,9 +240,6 @@ try {
             break;
 
         // ====================================================================
-        // 1B. FACTURAS DEL CLIENTE (PARA SELECTOR DE NOTA DE DÉBITO B03)
-        // ====================================================================
-        // ====================================================================
         // 1B. BUSCADOR EN VIVO DE FACTURAS DEL CLIENTE (PARA NOTA DE DÉBITO B03)
         // ====================================================================
         case 'obtener_facturas_cliente':
@@ -308,7 +306,7 @@ try {
             break;
 
         // ====================================================================
-        // FASE 2 & 3: REGISTRO DE RECIBO DE INGRESO CON SPLIT UNIVERSAL
+        // FASE 2 & 3: REGISTRO DE RECIBO DE INGRESO (COBRO TOTAL O ABONO PARCIAL)
         // ====================================================================
         case 'registrar_recibo_ingreso':
             if (!$puedeAcceder) {
@@ -323,7 +321,7 @@ try {
                 throw new Exception('Debe seleccionar un cliente.');
             }
             if (!is_array($facturasItems) || empty($facturasItems)) {
-                throw new Exception('Debe seleccionar al menos una deuda para cobrar.');
+                throw new Exception('Debe seleccionar al menos una deuda para cobrar o abonar.');
             }
             if (!is_array($pagosSplit) || empty($pagosSplit)) {
                 throw new Exception('Debe especificar al menos un instrumento de pago en el Split Universal.');
@@ -399,7 +397,7 @@ try {
             }
 
             if (empty($facturasValidadas)) {
-                throw new Exception('No se especificó ningún monto válido para cobrar.');
+                throw new Exception('No se especificó ningún monto válido para cobrar o abonar.');
             }
 
             $monedaId = $monedaIdConsolidada ?? 1;
@@ -475,7 +473,7 @@ try {
                     'ultimos_4' => '',
                     'autorizacion' => '',
                     'lote' => '',
-                    'origen_saldo' => 'RECIBO_CXC_ANTERIOR',
+                    'origen_saldo' => 'EXCEDENTE_CXC',
                     'codigo_credito' => '',
                 ];
 
@@ -571,12 +569,15 @@ try {
                     $itemVal['banco_emisor'] = $bancoEmis;
 
                 } elseif ($codMet === 'SALDO_FAVOR') {
-                    $origSf = strtoupper(trim((string) ($pago['origen_saldo'] ?? 'RECIBO_CXC_ANTERIOR')));
+                    $origSf = strtoupper(trim((string) ($pago['origen_saldo'] ?? 'EXCEDENTE_CXC')));
+                    if ($origSf === 'RECIBO_CXC_ANTERIOR') {
+                        $origSf = 'EXCEDENTE_CXC';
+                    }
                     $codB04 = trim((string) ($pago['codigo_credito'] ?? $pago['referencia'] ?? ''));
                     if ($codB04 !== '') {
                         $origSf = 'DEVOLUCION_B04';
                     }
-                    if ($origSf === 'RECIBO_CXC_ANTERIOR') {
+                    if ($origSf === 'EXCEDENTE_CXC') {
                         $totalSaldoFavorRec = round($totalSaldoFavorRec + $netoInstrumento, 2);
                     }
                     $itemVal['origen_saldo'] = $origSf;
@@ -723,8 +724,6 @@ try {
                 VALUES (?, ?)
             ");
 
-            $colsCheque = obtenerColumnasTabla($pdo, 'tesoreria', 'pago_cheque');
-
             $stmtBuscarMovTrg = $pdo->prepare("
                 SELECT id FROM tesoreria.movimientos_bancarios
                 WHERE detalle_pago_id = ?
@@ -801,23 +800,20 @@ try {
                     $cuentaId = !empty($pg['cuenta']) ? (int) $pg['cuenta']['id'] : null;
                     $numChq = $pg['num_cheque'];
 
-                    $chCols = ['detalle_pago_id', 'numero_cheque', 'banco_emisor', 'cuenta_bancaria_id', 'estado_cheque'];
-                    $chVals = [$dpId, $numChq, $pg['banco_emisor'], $cuentaId, 'RECIBIDO'];
-                    if (isset($colsCheque['titular_cheque'])) {
-                        $chCols[] = 'titular_cheque';
-                        $chVals[] = $pg['titular'];
-                    }
-                    if (isset($colsCheque['fecha_emision'])) {
-                        $chCols[] = 'fecha_emision';
-                        $chVals[] = date('Y-m-d');
-                    }
-                    if (isset($colsCheque['fecha_deposito'])) {
-                        $chCols[] = 'fecha_deposito';
-                        $chVals[] = ($cuentaId !== null) ? date('Y-m-d') : null;
-                    }
-                    $phCh = implode(', ', array_fill(0, count($chCols), '?'));
-                    $pdo->prepare("INSERT INTO tesoreria.pago_cheque (" . implode(', ', $chCols) . ") VALUES ({$phCh})")
-                        ->execute($chVals);
+                    $pdo->prepare("
+                        INSERT INTO tesoreria.pago_cheque (
+                            detalle_pago_id, numero_cheque, banco_emisor, titular_cheque,
+                            fecha_emision, fecha_deposito, cuenta_bancaria_id, estado_cheque
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'RECIBIDO')
+                    ")->execute([
+                                $dpId,
+                                $numChq,
+                                $pg['banco_emisor'],
+                                $pg['titular'],
+                                date('Y-m-d'),
+                                ($cuentaId !== null) ? date('Y-m-d') : null,
+                                $cuentaId
+                            ]);
 
                     if ($cuentaId !== null && $cuentaId > 0) {
                         $conceptoMov = mb_substr("Cheque Cobro CxC ({$clienteNombre}) • {$numRecibo} • Cheque #{$numChq}", 0, 255, 'UTF-8');
@@ -852,7 +848,7 @@ try {
                     } else {
                         $pdo->prepare("
                             INSERT INTO tesoreria.pago_saldo_favor (detalle_pago_id, cliente_id, origen_saldo, documento_origen_id)
-                            VALUES (?, ?, 'RECIBO_CXC_ANTERIOR', ?)
+                            VALUES (?, ?, 'EXCEDENTE_CXC', ?)
                         ")->execute([$dpId, $clienteId, (int) $saldoReciboInfo['recibo_origen_id']]);
                     }
                 }
@@ -1067,7 +1063,7 @@ try {
             $monedaId = (int) $facRow['moneda_id'];
             $tasaCambio = max(0.0001, (float) $facRow['tasa_cambio']);
 
-            // 2. Bloquear secuencia DGII B03 activa (igual que Facturación POS: usa secuencia_actual y luego incrementa)
+            // 2. Bloquear secuencia DGII B03 activa
             $stmtSeqB03 = $pdo->prepare("
                 SELECT id, secuencia_actual, secuencia_hasta, fecha_vencimiento
                 FROM ventas.secuencias_fiscales_dgii
@@ -1124,7 +1120,7 @@ try {
 
             $emisorFkVal = resolverFkUsuarioCxc($pdo, 'ventas', 'notas_debito', 'usuario_emisor_id', $usuarioId, $personaId);
 
-            // 4. Insertar Nota de Débito
+            // 4. Insertar Nota de Débito (cabecera)
             $stmtInsNd = $pdo->prepare("
                 INSERT INTO ventas.notas_debito (
                     factura_id, cliente_id, secuencia_dgii_id, ncf_nota_debito, ncf_factura_modificada,
@@ -1149,23 +1145,37 @@ try {
             ]);
             $ndId = (int) $stmtInsNd->fetchColumn();
 
-            // Registrar desglose de impuesto en nota_debito_detalle_impuestos (para Reporte 607) si existe la tabla
+            // 4B. Insertar detalle en ventas.nota_debito_detalles (requerido por FK de impuestos)
+            $descCargoDet = mb_substr($concepto, 0, 150, 'UTF-8');
+            $pdo->prepare("
+                INSERT INTO ventas.nota_debito_detalles (
+                    nota_debito_id, producto_maestro_id, descripcion_cargo,
+                    cantidad, precio_unitario, monto_impuestos, monto_total
+                ) VALUES (?, NULL, ?, 1, ?, ?, ?)
+            ")->execute([
+                        $ndId,
+                        $descCargoDet,
+                        $subtotal,
+                        $impuestos,
+                        $montoTotal
+                    ]);
+
+            // 4C. Registrar desglose de impuesto en ventas.nota_debito_detalle_impuestos (Formato 607)
             if ($aplicaItbis && $impRow && $impuestos > 0) {
-                $colsNdImp = obtenerColumnasTabla($pdo, 'ventas', 'nota_debito_detalle_impuestos');
-                if (!empty($colsNdImp)) {
-                    $pdo->prepare("
-                        INSERT INTO ventas.nota_debito_detalle_impuestos (
-                            nota_debito_id, impuesto_id, base_imponible, tipo_calculo_aplicado, tasa_aplicada, monto_impuesto
-                        ) VALUES (?, ?, ?, ?, ?, ?)
-                    ")->execute([
-                                $ndId,
-                                (int) $impRow['id'],
-                                $subtotal,
-                                strtoupper((string) ($impRow['tipo_calculo'] ?: 'PORCENTAJE')),
-                                (float) $impRow['tasa_o_monto'],
-                                $impuestos
-                            ]);
-                }
+                $pdo->prepare("
+                    INSERT INTO ventas.nota_debito_detalle_impuestos (
+                        nota_debito_id, descripcion_cargo, impuesto_id, base_imponible,
+                        tipo_calculo_aplicado, tasa_aplicada, monto_impuesto
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ")->execute([
+                            $ndId,
+                            $descCargoDet,
+                            (int) $impRow['id'],
+                            $subtotal,
+                            strtoupper((string) ($impRow['tipo_calculo'] ?: 'PORCENTAJE')),
+                            (float) $impRow['tasa_o_monto'],
+                            $impuestos
+                        ]);
             }
 
             // 5. Insertar en cuentas_por_cobrar (evitando duplicado si ya existe trigger sobre notas_debito)

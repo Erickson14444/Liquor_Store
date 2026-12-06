@@ -318,7 +318,7 @@ if ($pdo) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>House &amp; Ice • Cuentas por Pagar (CxP)</title>
     <link rel="stylesheet" href="../styles.css?v=32" />
-    <link rel="stylesheet" href="styles.css?v=13" />
+    <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 
 <body>
@@ -363,7 +363,8 @@ if ($pdo) {
             <div class="page-header" style="margin-bottom: 20px;">
                 <div>
                     <h1 class="page-title">🏛️ Cuentas por Pagar (CxP) y Retenciones DGII</h1>
-                    <p class="page-subtitle">Administración de obligaciones hacia suplidores, proyección de tesorería,
+                    <p class="page-subtitle">Administración de obligaciones hacia suplidores, abonos parciales,
+                        proyección de tesorería,
                         retenciones fiscales (IT-1 / IR-17) y desembolsos auditados.</p>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
@@ -384,7 +385,7 @@ if ($pdo) {
                     </button>
                     <button type="button" class="btn btn-primary" onclick="abrirModalDesembolso()" id="btnDesembolsoTop"
                         disabled>
-                        <span>💳</span> Liquidar Selección (<span id="countSeleccionadasTop">0</span>)
+                        <span>💳</span> Pagar / Abonar Selección (<span id="countSeleccionadasTop">0</span>)
                     </button>
                 </div>
             </div>
@@ -425,7 +426,8 @@ if ($pdo) {
                     <div class="cxp-kpi-data">
                         <h4>Desembolsos del Mes</h4>
                         <div class="cxp-kpi-value" style="color: #1e6091;">RD$
-                            <?= number_format($kpiEgresosMesMto, 2) ?></div>
+                            <?= number_format($kpiEgresosMesMto, 2) ?>
+                        </div>
                         <div class="cxp-kpi-sub">Ret. pend.: RD$ <?= number_format($kpiRetencionesPendientesMto, 2) ?>
                         </div>
                     </div>
@@ -506,7 +508,8 @@ if ($pdo) {
                             <span class="badge-count" id="badgeTotalCxp"><?= count($listaCxp) ?> obligaciones</span>
                         </div>
                         <div style="font-size: 0.8rem; color: var(--text-muted);">
-                            Selecciona una o varias facturas del mismo suplidor (y misma moneda) para liquidar en lote
+                            Selecciona una o varias facturas del mismo suplidor (y misma moneda) para pagar o abonar
+                            parcialmente
                         </div>
                     </div>
 
@@ -523,7 +526,7 @@ if ($pdo) {
                                     <th>Vencimiento / Antigüedad</th>
                                     <th class="text-right">Saldo / Orig.</th>
                                     <th class="text-center">Estado</th>
-                                    <th class="text-center" style="width: 112px;">Acciones</th>
+                                    <th class="text-center" style="width: 152px;">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -579,10 +582,13 @@ if ($pdo) {
 
                                             <td>
                                                 <div style="font-weight: 700; color: var(--text-dark); font-size: 0.85rem;">
-                                                    <?= htmlspecialchars($cxp['numero_factura']) ?></div>
+                                                    <?= htmlspecialchars($cxp['numero_factura']) ?>
+                                                </div>
                                                 <div class="cell-sub"
                                                     style="font-family: var(--font-mono); font-size: 0.73rem; color: var(--accent-gold); font-weight: 600;">
-                                                    NCF: <?= htmlspecialchars($cxp['ncf']) ?> • <?= $cxp['recepcion_compra_id'] ? '📦 Recep. #' . (int) $cxp['recepcion_compra_id'] : '📑 Servicio' ?></div>
+                                                    NCF: <?= htmlspecialchars($cxp['ncf']) ?> •
+                                                    <?= $cxp['recepcion_compra_id'] ? '📦 Recep. #' . (int) $cxp['recepcion_compra_id'] : '📑 Servicio' ?>
+                                                </div>
                                                 <div class="cxp-doc-concept" title="<?= htmlspecialchars($cxp['concepto']) ?>">
                                                     <?= htmlspecialchars($cxp['concepto']) ?>
                                                 </div>
@@ -603,11 +609,14 @@ if ($pdo) {
                                             </td>
 
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
-                                                <div style="font-weight: 700; font-size: 0.9rem; color: <?= $esPendiente ? '#b53d32' : '#2e7d52' ?>;">
-                                                    <?= htmlspecialchars($sim) ?> <?= number_format((float) $cxp['saldo_pendiente'], 2) ?>
+                                                <div
+                                                    style="font-weight: 700; font-size: 0.9rem; color: <?= $esPendiente ? '#b53d32' : '#2e7d52' ?>;">
+                                                    <?= htmlspecialchars($sim) ?>
+                                                    <?= number_format((float) $cxp['saldo_pendiente'], 2) ?>
                                                 </div>
                                                 <div class="cell-sub" style="font-size: 0.73rem;">
-                                                    Orig.: <?= htmlspecialchars($sim) ?> <?= number_format((float) $cxp['monto_original'], 2) ?>
+                                                    Orig.: <?= htmlspecialchars($sim) ?>
+                                                    <?= number_format((float) $cxp['monto_original'], 2) ?>
                                                 </div>
                                             </td>
 
@@ -633,8 +642,8 @@ if ($pdo) {
                                                     </button>
                                                     <button type="button" class="btn btn-sm btn-primary"
                                                         onclick="liquidarFacturaIndividual(<?= (int) $cxp['id'] ?>)"
-                                                        title="Liquidar de inmediato" style="padding: 4px 8px;">
-                                                        <span>💳</span> Pagar
+                                                        title="Pagar total o registrar abono parcial" style="padding: 4px 8px;">
+                                                        <span>💳</span> Pagar / Abonar
                                                     </button>
                                                 <?php else: ?>
                                                     <span style="font-size: 0.75rem; color: #888;">Cerrada</span>
@@ -655,7 +664,7 @@ if ($pdo) {
                             seleccionada(s)</div>
                         <div style="font-size: 0.85rem; color: #c8beb2;">Proveedor: <strong
                                 id="txtSeleccionadasProveedor" style="color: #fff;">—</strong></div>
-                        <div class="cxp-selection-total">Total a Liquidar: <span id="txtSeleccionadasTotal">RD$
+                        <div class="cxp-selection-total">Saldo Seleccionado: <span id="txtSeleccionadasTotal">RD$
                                 0.00</span></div>
                     </div>
                     <div style="display: flex; gap: 10px; align-items: center;">
@@ -663,8 +672,8 @@ if ($pdo) {
                             style="background: transparent; color: #e2dacb; border: 1px solid rgba(255,255,255,0.3); padding: 8px 14px;">✕
                             Cancelar Selección</button>
                         <button type="button" class="btn btn-primary" onclick="abrirModalDesembolso()"
-                            style="background: #a66e2e; color: #ffffff; font-weight: 700; padding: 8px 18px;">💳 Pagar
-                            Selección</button>
+                            style="background: #a66e2e; color: #ffffff; font-weight: 700; padding: 8px 18px;">💳 Pagar /
+                            Abonar Selección</button>
                     </div>
                 </div>
             </div>
@@ -709,21 +718,26 @@ if ($pdo) {
                                             <td style="white-space: nowrap;">
                                                 <strong class="code-inline"
                                                     style="font-size: 0.85rem; color: var(--accent-gold);"><?= htmlspecialchars($egr['numero_comprobante']) ?></strong>
-                                                <div class="cell-sub"><?= htmlspecialchars(substr((string) $egr['fecha_pago'], 0, 16)) ?></div>
+                                                <div class="cell-sub">
+                                                    <?= htmlspecialchars(substr((string) $egr['fecha_pago'], 0, 16)) ?>
+                                                </div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($egr['proveedor_nombre']) ?></strong>
                                                 <div class="cell-sub">RNC: <?= htmlspecialchars($egr['proveedor_rnc']) ?></div>
                                             </td>
-                                            <td class="text-center"><span class="badge-al-dia"><?= (int) $egr['total_facturas_canceladas'] ?>
+                                            <td class="text-center"><span
+                                                    class="badge-al-dia"><?= (int) $egr['total_facturas_canceladas'] ?>
                                                     docs</span></td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
                                                 <div style="font-weight: 700; color: #2e7d52;">
-                                                    <?= htmlspecialchars($simE) ?> <?= number_format((float) $egr['monto_total_pagado'], 2) ?>
+                                                    <?= htmlspecialchars($simE) ?>
+                                                    <?= number_format((float) $egr['monto_total_pagado'], 2) ?>
                                                 </div>
                                                 <?php if ((float) $egr['total_retenciones'] > 0): ?>
                                                     <div class="cell-sub" style="color: #b78103;">
-                                                        Ret.: <?= htmlspecialchars($simE) ?> <?= number_format((float) $egr['total_retenciones'], 2) ?>
+                                                        Ret.: <?= htmlspecialchars($simE) ?>
+                                                        <?= number_format((float) $egr['total_retenciones'], 2) ?>
                                                     </div>
                                                 <?php endif; ?>
                                             </td>
@@ -751,7 +765,8 @@ if ($pdo) {
                         <div class="cxp-kpi-data">
                             <h4>ITBIS Retenido Pendiente (IT-1)</h4>
                             <div class="cxp-kpi-value" style="color: #1e6091;">RD$
-                                <?= number_format($kpiRetItbisPendMto, 2) ?></div>
+                                <?= number_format($kpiRetItbisPendMto, 2) ?>
+                            </div>
                             <div class="cxp-kpi-sub"><?= $kpiRetItbisPendCnt ?> retención(es) por declarar en IT-1</div>
                         </div>
                     </div>
@@ -759,7 +774,8 @@ if ($pdo) {
                         <div class="cxp-kpi-data">
                             <h4>ISR Retenido Pendiente (IR-17)</h4>
                             <div class="cxp-kpi-value" style="color: #b78103;">RD$
-                                <?= number_format($kpiRetIsrPendMto, 2) ?></div>
+                                <?= number_format($kpiRetIsrPendMto, 2) ?>
+                            </div>
                             <div class="cxp-kpi-sub"><?= $kpiRetIsrPendCnt ?> retención(es) por declarar en IR-17</div>
                         </div>
                     </div>
@@ -767,7 +783,8 @@ if ($pdo) {
                         <div class="cxp-kpi-data">
                             <h4>Total Pasivo Fiscal Pendiente</h4>
                             <div class="cxp-kpi-value" style="color: #2e7d52;">RD$
-                                <?= number_format($kpiRetencionesPendientesMto, 2) ?></div>
+                                <?= number_format($kpiRetencionesPendientesMto, 2) ?>
+                            </div>
                             <div class="cxp-kpi-sub">Vence el día 20 del mes siguiente (OFV DGII)</div>
                         </div>
                     </div>
@@ -820,33 +837,47 @@ if ($pdo) {
                                             <td style="white-space: nowrap;">
                                                 <strong class="code-inline"
                                                     style="color: var(--accent-gold);"><?= htmlspecialchars($rh['periodo_fiscal']) ?></strong>
-                                                <span class="<?= $esIt1 ? 'badge-pagada' : 'badge-hoy' ?>" style="margin-left: 4px; font-size: 0.68rem;"><?= htmlspecialchars($rh['formulario_dgii']) ?></span>
+                                                <span class="<?= $esIt1 ? 'badge-pagada' : 'badge-hoy' ?>"
+                                                    style="margin-left: 4px; font-size: 0.68rem;"><?= htmlspecialchars($rh['formulario_dgii']) ?></span>
                                                 <div class="cell-sub" style="font-family: var(--font-mono);">
-                                                    <?= htmlspecialchars($rh['numero_comprobante']) ?></div>
+                                                    <?= htmlspecialchars($rh['numero_comprobante']) ?>
+                                                </div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($rh['proveedor_nombre']) ?></strong>
                                                 <div class="cell-sub" style="font-family: var(--font-mono);">RNC:
                                                     <?= htmlspecialchars($rh['proveedor_rnc']) ?> • NCF:
-                                                    <?= htmlspecialchars($rh['ncf_factura']) ?></div>
+                                                    <?= htmlspecialchars($rh['ncf_factura']) ?>
+                                                </div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($rh['retencion_siglas']) ?></strong>
-                                                <div class="cell-sub"><?= number_format((float) $rh['porcentaje_aplicado'], 2) ?>% • <?= htmlspecialchars($rh['base_calculo_aplicada']) ?></div>
+                                                <div class="cell-sub">
+                                                    <?= number_format((float) $rh['porcentaje_aplicado'], 2) ?>% •
+                                                    <?= htmlspecialchars($rh['base_calculo_aplicada']) ?>
+                                                </div>
                                             </td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
                                                 <div style="font-weight: 700; color: #b78103;">
-                                                    <?= htmlspecialchars($simR) ?> <?= number_format((float) $rh['monto_retenido'], 2) ?>
+                                                    <?= htmlspecialchars($simR) ?>
+                                                    <?= number_format((float) $rh['monto_retenido'], 2) ?>
                                                 </div>
-                                                <div class="cell-sub">Base: <?= htmlspecialchars($simR) ?> <?= number_format((float) $rh['monto_base'], 2) ?></div>
+                                                <div class="cell-sub">Base: <?= htmlspecialchars($simR) ?>
+                                                    <?= number_format((float) $rh['monto_base'], 2) ?>
+                                                </div>
                                             </td>
                                             <td class="text-center">
                                                 <?= $esLiq ? '<span class="badge-al-dia">LIQUIDADA</span>' : '<span class="badge-hoy">PENDIENTE</span>' ?>
                                             </td>
                                             <td style="font-size: 0.79rem;">
                                                 <?php if ($esLiq): ?>
-                                                    <div><strong><?= htmlspecialchars($rh['banco_liquidacion'] ?: 'Banco') ?></strong></div>
-                                                    <div class="cell-sub" style="font-family: var(--font-mono);">Ref: <?= htmlspecialchars($rh['ref_liquidacion_dgii'] ?: '—') ?> • <?= htmlspecialchars((string) ($rh['fecha_liquidacion'] ?: '')) ?></div>
+                                                    <div>
+                                                        <strong><?= htmlspecialchars($rh['banco_liquidacion'] ?: 'Banco') ?></strong>
+                                                    </div>
+                                                    <div class="cell-sub" style="font-family: var(--font-mono);">Ref:
+                                                        <?= htmlspecialchars($rh['ref_liquidacion_dgii'] ?: '—') ?> •
+                                                        <?= htmlspecialchars((string) ($rh['fecha_liquidacion'] ?: '')) ?>
+                                                    </div>
                                                 <?php else: ?>
                                                     <span style="color: var(--text-muted);">Pendiente de pago</span>
                                                 <?php endif; ?>
@@ -896,10 +927,14 @@ if ($pdo) {
                                     <?php foreach ($listaAjustes as $aj): ?>
                                         <tr>
                                             <td style="white-space: nowrap;">
-                                                <strong style="color: var(--text-dark);"><?= htmlspecialchars($aj['numero_factura']) ?></strong>
-                                                <div class="cell-sub"><?= htmlspecialchars(substr((string) $aj['fecha_ajuste'], 0, 16)) ?></div>
+                                                <strong
+                                                    style="color: var(--text-dark);"><?= htmlspecialchars($aj['numero_factura']) ?></strong>
+                                                <div class="cell-sub">
+                                                    <?= htmlspecialchars(substr((string) $aj['fecha_ajuste'], 0, 16)) ?>
+                                                </div>
                                             </td>
-                                            <td style="font-size: 0.82rem;"><?= htmlspecialchars($aj['proveedor_nombre']) ?></td>
+                                            <td style="font-size: 0.82rem;"><?= htmlspecialchars($aj['proveedor_nombre']) ?>
+                                            </td>
                                             <td>
                                                 <?php if ($aj['tipo_ajuste'] === 'ANULACION'): ?>
                                                     <span class="badge-anulada">ANULACIÓN</span>
@@ -911,19 +946,26 @@ if ($pdo) {
                                                     <span class="badge-pagada"><?= htmlspecialchars($aj['tipo_ajuste']) ?></span>
                                                 <?php endif; ?>
                                                 <?php if (!empty($aj['ncf_nota_credito_proveedor'])): ?>
-                                                    <div class="cell-sub" style="font-family: var(--font-mono);"><?= htmlspecialchars($aj['ncf_nota_credito_proveedor']) ?></div>
+                                                    <div class="cell-sub" style="font-family: var(--font-mono);">
+                                                        <?= htmlspecialchars($aj['ncf_nota_credito_proveedor']) ?>
+                                                    </div>
                                                 <?php endif; ?>
                                             </td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
-                                                <div style="font-weight: 700; color: #b53d32;">RD$ <?= number_format((float) $aj['monto_ajuste'], 2) ?></div>
-                                                <div class="cell-sub">Rest.: RD$ <?= number_format((float) $aj['saldo_restante'], 2) ?></div>
+                                                <div style="font-weight: 700; color: #b53d32;">RD$
+                                                    <?= number_format((float) $aj['monto_ajuste'], 2) ?>
+                                                </div>
+                                                <div class="cell-sub">Rest.: RD$
+                                                    <?= number_format((float) $aj['saldo_restante'], 2) ?>
+                                                </div>
                                             </td>
                                             <td style="font-size: 0.81rem;">
                                                 <strong><?= htmlspecialchars($aj['supervisor_username']) ?></strong>
                                                 <div class="cell-sub"><?= htmlspecialchars($aj['supervisor_nombre']) ?></div>
                                             </td>
                                             <td style="font-size: 0.8rem; color: var(--text-muted);">
-                                                <div class="cxp-doc-concept" title="<?= htmlspecialchars($aj['justificacion']) ?>">
+                                                <div class="cxp-doc-concept"
+                                                    title="<?= htmlspecialchars($aj['justificacion']) ?>">
                                                     <?= htmlspecialchars($aj['justificacion']) ?>
                                                 </div>
                                             </td>
@@ -1050,11 +1092,11 @@ if ($pdo) {
         </div>
     </div>
 
-    <!-- MODAL 2: DESEMBOLSO CONSOLIDADO -->
+    <!-- MODAL 2: DESEMBOLSO CONSOLIDADO (PAGO TOTAL O ABONO PARCIAL) -->
     <div class="modal-overlay" id="modalDesembolso">
         <div class="modal-dialog modal-lg">
             <div class="modal-header">
-                <h3><span>💳</span> Ejecución de Desembolso y Liquidación Consolidada</h3>
+                <h3><span>💳</span> Ejecución de Desembolso (Pago Total o Abono Parcial)</h3>
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalDesembolso')">&times;</button>
             </div>
             <form id="formDesembolso" onsubmit="procesarLiquidacionDesembolso(event)">
@@ -1090,8 +1132,15 @@ if ($pdo) {
                         </div>
                     </div>
 
-                    <h4 style="font-size: 0.92rem; font-weight: 700; margin-bottom: 10px; color: var(--text-dark);">1.
-                        Documentos y Facturas a Cancelar</h4>
+                    <div style="margin-bottom: 10px;">
+                        <h4 style="font-size: 0.92rem; font-weight: 700; margin-bottom: 2px; color: var(--text-dark);">
+                            1.
+                            Documentos y Facturas a Pagar / Abonar</h4>
+                        <div style="font-size: 0.76rem; color: var(--text-muted);">
+                            Edita el campo <strong>Monto a Pagar / Abonar</strong> para registrar un abono parcial (la
+                            cuenta quedará en estado <strong>PARCIAL</strong> hasta saldarse).
+                        </div>
+                    </div>
                     <div class="table-wrapper"
                         style="margin-bottom: 20px; border: 1px solid var(--border-light); border-radius: 6px;">
                         <table class="data-table" style="font-size: 0.85rem;" id="tablaFacturasDesembolso">
@@ -1100,7 +1149,7 @@ if ($pdo) {
                                     <th>Documento</th>
                                     <th>NCF</th>
                                     <th class="text-right">Saldo Actual</th>
-                                    <th class="text-right" style="width: 140px;">Total a Cancelar</th>
+                                    <th class="text-right" style="width: 155px;">Monto a Pagar / Abonar</th>
                                     <th class="text-right" style="width: 120px;">Retención DGII</th>
                                     <th class="text-right" style="width: 130px;">Neto Desembolso</th>
                                     <th class="text-right" style="width: 120px;">Saldo Restante</th>
@@ -1118,7 +1167,7 @@ if ($pdo) {
                                     style="font-size: 0.92rem; font-weight: 700; color: var(--text-dark); margin-bottom: 2px;">
                                     2. Retenciones Fiscales DGII (Formato 606)</h4>
                                 <div style="font-size: 0.75rem; color: var(--text-muted);">
-                                    Las retenciones sobre <strong>ITBIS</strong> estiman la base del 18%
+                                    Las retenciones sobre <strong>IMPUESTO (ITBIS)</strong> estiman la base del 18%
                                     automáticamente; puedes ajustar la base manualmente si aplica.
                                 </div>
                             </div>
@@ -1426,7 +1475,7 @@ if ($pdo) {
         window.PROVEEDORES_LISTA = <?= json_encode($proveedoresList, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
         const PROVEEDORES_LISTA = window.PROVEEDORES_LISTA;
     </script>
-    <script src="cuentas_por_pagar.js?v=<?= time() ?>"></script>
+    <script src="cuentas_por_pagar.js?v=<?= filemtime(__DIR__ . '/cuentas_por_pagar.js') ?>"></script>
 </body>
 
 </html>
