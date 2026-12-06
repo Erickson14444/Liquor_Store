@@ -118,6 +118,16 @@ function validarFormularioUsuario(e) {
   return true;
 }
 
+function sincronizarEstadoModal(esActivo) {
+  const activo = Boolean(esActivo);
+  const hidden = document.getElementById('es_activo');
+  const toggle = document.getElementById('es_activo_toggle');
+  const texto = document.getElementById('es_activo_texto');
+  if (hidden) hidden.value = activo ? 'true' : 'false';
+  if (toggle) toggle.checked = activo;
+  if (texto) texto.textContent = activo ? 'Activo' : 'Inactivo';
+}
+
 function abrirModal() {
   document.getElementById('formAccion').value = 'crear';
   document.getElementById('modalTitulo').textContent = 'Nuevo Usuario';
@@ -131,7 +141,7 @@ function abrirModal() {
   document.getElementById('password').required = true;
   document.getElementById('lblPassword').textContent = 'Contraseña de Seguridad *';
   document.getElementById('hintPassword').style.display = 'none';
-  document.getElementById('es_activo').value = 'true';
+  sincronizarEstadoModal(true);
 
   const inpPin = document.getElementById('pin_autorizacion');
   inpPin.type = 'password';
@@ -156,7 +166,7 @@ function editarUsuario(u) {
   document.getElementById('password').required = false;
   document.getElementById('lblPassword').textContent = 'Cambiar Contraseña (Opcional)';
   document.getElementById('hintPassword').style.display = 'block';
-  document.getElementById('es_activo').value = (u.es_activo === true || u.es_activo === 't') ? 'true' : 'false';
+  sincronizarEstadoModal(u.es_activo === true || u.es_activo === 't' || String(u.estado || '').toUpperCase() === 'ACTIVO');
 
   const inpPin = document.getElementById('pin_autorizacion');
   inpPin.type = 'password';
