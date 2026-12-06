@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Mantenimiento de Usuarios y Accesos
  * House & Ice • Sistema Administrativo
@@ -278,11 +278,15 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 maxlength="50" oninput="this.value = this.value.toLowerCase().replace(/[^a-z0-9._-]/g, '');" />
             </div>
             <div class="form-group">
-              <label for="es_activo" class="form-label">Estado de Acceso *</label>
-              <select id="es_activo" name="es_activo" class="form-control">
-                <option value="true">ACTIVO</option>
-                <option value="false">INACTIVO / BLOQUEADO</option>
-              </select>
+              <label for="es_activo_toggle" class="form-label">Estado de Acceso *</label>
+              <input type="hidden" id="es_activo" name="es_activo" value="true" />
+              <div style="display: flex; align-items: center; min-height: 40px;">
+                <label class="toggle-wrap" title="Cambiar estado de acceso">
+                  <input type="checkbox" id="es_activo_toggle" checked onchange="sincronizarEstadoModal(this.checked)" />
+                  <span class="toggle-slider"></span>
+                  <span class="toggle-text" id="es_activo_texto">Activo</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -374,7 +378,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 
   <div id="toast" class="toast"></div>
 
-  <script src="usuarios.js?v=8"></script>
+  <script src="usuarios.js?v=9"></script>
 </body>
 
 </html>
