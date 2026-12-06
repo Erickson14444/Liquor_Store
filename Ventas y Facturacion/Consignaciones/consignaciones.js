@@ -638,18 +638,61 @@ async function abrirModalRetorno(csgId) {
                 ? `<div class="pres-badge-fila" style="margin-top: 2px;">${escHtml(presUsada)} (${d.cantidad_despachada} uds)</div>`
                 : '';
 
-            const helperCajasHtml = (facCaja > 1)
-                ? `<div style="display:flex; gap:4px; justify-content:center; align-items:center; margin-top:4px; font-size:0.68rem; color:#6d5e51;">
-                       <input type="number" min="0" value="0" class="form-control input-ret-cajas" data-factor="${facCaja}"
-                              style="width:44px; height:22px; padding:1px 3px; text-align:center; font-size:0.72rem;"
-                              title="Cajas cerradas (x${facCaja})" oninput="calcularDevolucionDesdeCajas(this)" />
-                       <span>x${facCaja} +</span>
-                       <input type="number" min="0" value="${d.cantidad_devuelta}" class="form-control input-ret-sueltas"
-                              style="width:44px; height:22px; padding:1px 3px; text-align:center; font-size:0.72rem;"
-                              title="Unidades sueltas" oninput="calcularDevolucionDesdeCajas(this)" />
-                       <span>ud</span>
-                   </div>`
-                : '';
+            let presLista = [];
+            try {
+                const rawPres = typeof d.presentaciones_json === 'string'
+                    ? JSON.parse(d.presentaciones_json)
+                    : (Array.isArray(d.presentaciones_json) ? d.presentaciones_json : []);
+                presLista = (Array.isArray(rawPres) ? rawPres : [])
+                    .map(p => ({ nombre: String(p.nombre || `x${p.factor}`), factor: parseInt(p.factor, 10) || 1 }))
+                    .filter(p => p.factor > 1 && p.factor <= parseInt(d.cantidad_despachada || 0, 10));
+            } catch (_) {
+                presLista = [];
+            }
+
+            if (presLista.length === 0 && facCaja > 1 && facCaja <= parseInt(d.cantidad_despachada || 0, 10)) {
+                presLista = [{ nombre: `Empaque (x${facCaja})`, factor: facCaja }];
+            }
+
+            // Seleccionar por defecto la presentación usada en el despacho si cabe en lo despachado
+            let presActiva = presLista.find(p => presUsada.toLowerCase().includes(p.nombre.toLowerCase()) || presUsada.includes(`x${p.factor}`))
+                || presLista[presLista.length - 1]
+                || null;
+
+            let helperCajasHtml = '';
+            const tienePresCompuesta = (presLista.length > 0 && presActiva);
+            if (tienePresCompuesta) {
+                const cantDevInit = parseInt(d.cantidad_devuelta || 0, 10);
+                const cajasInit = Math.floor(cantDevInit / presActiva.factor);
+                const sueltasInit = cantDevInit % presActiva.factor;
+                const opcionesPres = presLista.map(p => {
+                    const sel = (p.factor === presActiva.factor && p.nombre === presActiva.nombre) ? 'selected' : '';
+                    return `<option value="${p.factor}" ${sel}>${escHtml(p.nombre)} (x${p.factor})</option>`;
+                }).join('');
+
+                helperCajasHtml = `
+                    <div style="display:flex; flex-direction:column; gap:5px; align-items:center; margin-bottom:6px; font-size:0.70rem; color:#6d5e51;">
+                        <select class="form-control select-ret-pres"
+                                style="height:26px; padding:1px 6px; font-size:0.72rem; width:148px;"
+                                title="Elegir presentación" onchange="alCambiarPresentacionRetorno(this)">
+                            ${opcionesPres}
+                        </select>
+                        <div style="display:flex; gap:5px; align-items:center; justify-content:center; white-space:nowrap;">
+                            <input type="number" min="0" value="${cajasInit}" class="form-control input-ret-cajas" data-factor="${presActiva.factor}"
+                                   style="width:52px; height:26px; padding:1px 4px; text-align:center; font-size:0.76rem; font-weight:600;"
+                                   title="Cantidad de empaques" oninput="calcularDevolucionDesdeCajas(this)" />
+                            <span>+</span>
+                            <input type="number" min="0" value="${sueltasInit}" class="form-control input-ret-sueltas"
+                                   style="width:52px; height:26px; padding:1px 4px; text-align:center; font-size:0.76rem; font-weight:600;"
+                                   title="Unidades sueltas" oninput="calcularDevolucionDesdeCajas(this)" />
+                            <span>ud</span>
+                        </div>
+                    </div>`;
+            }
+
+            const totalInputStyle = tienePresCompuesta
+                ? 'width: 82px; height: 28px; text-align: center; margin: 0 auto; font-weight: 700; font-size: 0.85rem; border-color: #d8c7ae; background: #f5efe6; color: #3a2a1d; cursor: default;'
+                : 'width: 82px; text-align: center; margin: 0 auto; font-weight: 700; border-color: #a66e2e;';
 
             return `
             <tr class="fila-retorno-articulo"
@@ -665,9 +708,10 @@ async function abrirModalRetorno(csgId) {
                 <td style="white-space: nowrap;"><span class="code-inline" style="font-size: 0.76rem; white-space: nowrap; display: inline-block;">${escHtml(d.numero_lote)}</span></td>
                 <td class="text-center" style="font-weight: 700; color: #1e6091;">${d.cantidad_despachada}</td>
                 <td class="text-center">
-                    <input type="number" min="0" max="${d.cantidad_despachada}" value="${d.cantidad_devuelta}" class="form-control input-cant-devuelta"
-                           style="width: 82px; text-align: center; margin: 0 auto; font-weight: 700; border-color: #a66e2e;" oninput="alCambiarInputRetorno()" />
                     ${helperCajasHtml}
+                    <input type="number" min="0" max="${d.cantidad_despachada}" value="${d.cantidad_devuelta}" class="form-control input-cant-devuelta"
+                           ${tienePresCompuesta ? 'readonly tabindex="-1" title="Total en unidades base (calculado automáticamente)"' : ''}
+                           style="${totalInputStyle}" oninput="alCambiarInputRetorno()" />
                 </td>
                 <td class="text-center" style="font-weight: 800; color: #b53d32; font-size: 0.95rem;"><span class="txt-cant-consumida">${d.cantidad_consumida}</span></td>
                 <td class="text-right" style="font-family: var(--font-mono);">${fmtMoney(d.precio_pactado_unitario)}</td>
@@ -682,21 +726,41 @@ async function abrirModalRetorno(csgId) {
     }
 }
 
+function alCambiarPresentacionRetorno(sel) {
+    const fila = sel.closest('.fila-retorno-articulo');
+    if (!fila) return;
+    const inpCajas = fila.querySelector('.input-ret-cajas');
+    const inpSueltas = fila.querySelector('.input-ret-sueltas');
+    const inpTotal = fila.querySelector('.input-cant-devuelta');
+    const factor = Math.max(1, parseInt(sel.value || '1', 10));
+    if (inpCajas) inpCajas.setAttribute('data-factor', String(factor));
+    const totalActual = Math.max(0, parseInt(inpTotal?.value || '0', 10) || 0);
+    if (inpCajas) inpCajas.value = String(Math.floor(totalActual / factor));
+    if (inpSueltas) inpSueltas.value = String(totalActual % factor);
+}
+
 function calcularDevolucionDesdeCajas(el) {
     const fila = el.closest('.fila-retorno-articulo');
     if (!fila) return;
     const inpCajas = fila.querySelector('.input-ret-cajas');
     const inpSueltas = fila.querySelector('.input-ret-sueltas');
+    const selPres = fila.querySelector('.select-ret-pres');
     const inpTotal = fila.querySelector('.input-cant-devuelta');
     if (!inpTotal) return;
 
-    const factor = Math.max(1, parseInt(inpCajas?.getAttribute('data-factor') || '1', 10));
+    const factor = Math.max(1, parseInt(selPres?.value || inpCajas?.getAttribute('data-factor') || '1', 10));
     const cajas = Math.max(0, parseInt(inpCajas?.value || '0', 10) || 0);
     const sueltas = Math.max(0, parseInt(inpSueltas?.value || '0', 10) || 0);
     const maxDesp = parseInt(fila.getAttribute('data-despachada') || '0', 10);
 
-    const totalUds = Math.min(maxDesp, (cajas * factor) + sueltas);
+    const bruto = (cajas * factor) + sueltas;
+    const totalUds = Math.min(maxDesp, bruto);
     inpTotal.value = String(totalUds);
+
+    if (bruto > maxDesp) {
+        if (inpCajas) inpCajas.value = String(Math.floor(totalUds / factor));
+        if (inpSueltas) inpSueltas.value = String(totalUds % factor);
+    }
     alCambiarInputRetorno();
 }
 
@@ -963,7 +1027,7 @@ function renderizarSplitLiq() {
             subHtml = `
                 <div style="display: flex; gap: 8px; align-items: center; min-width: 0;">
                     ${aviso}
-                    <input type="number" step="0.01" min="0" class="form-control" placeholder="Devuelta" value="${p.monto_devuelta || ''}"
+                    <input type="number" step="0.01" min="0" id="liqDevuelta_${p.id_temp}" class="form-control" placeholder="Devuelta" value="${p.monto_devuelta > 0 ? Number(p.monto_devuelta).toFixed(2) : ''}"
                            style="width: 120px; font-family: var(--font-mono); font-size: 0.80rem;"
                            oninput="alCambiarDevueltaLiq(${p.id_temp}, this.value)" />
                 </div>`;
@@ -1047,7 +1111,20 @@ function alCambiarMetodoSplitLiq(idTemp, sel) {
 
 function alCambiarMontoLiq(idTemp, val) {
     const p = LIQ_PAGOS_SPLIT.find(x => x.id_temp === idTemp);
-    if (p) { p.monto = parseFloat(val) || 0; recalcularCuadreLiq(); }
+    if (!p) return;
+    p.monto = parseFloat(val) || 0;
+
+    if (p.codigo === 'EFECTIVO') {
+        const otrosNeto = LIQ_PAGOS_SPLIT
+            .filter(x => x.id_temp !== p.id_temp)
+            .reduce((acc, x) => acc + Math.max(0, (Number(x.monto) || 0) - (Number(x.monto_devuelta) || 0)), 0);
+        const faltante = round2(Math.max(0, LIQ_DIFERENCIA_OBJETIVO - otrosNeto));
+        p.monto_devuelta = (p.monto > faltante) ? round2(p.monto - faltante) : 0.00;
+        const inpDev = document.getElementById(`liqDevuelta_${p.id_temp}`);
+        if (inpDev) inpDev.value = p.monto_devuelta > 0 ? p.monto_devuelta.toFixed(2) : '';
+    }
+
+    recalcularCuadreLiq();
 }
 
 function alCambiarDevueltaLiq(idTemp, val) {

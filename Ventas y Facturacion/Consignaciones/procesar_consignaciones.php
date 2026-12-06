@@ -912,7 +912,18 @@ try {
                            SELECT MAX(pcb.factor_multiplicador)
                            FROM inventario.producto_codigos_barra pcb
                            WHERE pcb.producto_maestro_id = cd.producto_maestro_id AND pcb.factor_multiplicador > 1
-                       ) AS factor_caja_ref
+                       ) AS factor_caja_ref,
+                       COALESCE((
+                           SELECT JSON_AGG(
+                               json_build_object(
+                                   'nombre', COALESCE(NULLIF(TRIM(pcb.descripcion_presentacion), ''), 'Empaque x' || pcb.factor_multiplicador),
+                                   'factor', pcb.factor_multiplicador
+                               ) ORDER BY pcb.factor_multiplicador ASC, pcb.id ASC
+                           )
+                           FROM inventario.producto_codigos_barra pcb
+                           WHERE pcb.producto_maestro_id = cd.producto_maestro_id
+                             AND pcb.factor_multiplicador > 1
+                       ), '[]'::json) AS presentaciones_json
                 FROM ventas.consignaciones_detalle cd
                 JOIN inventario.productos_maestro pm ON pm.id = cd.producto_maestro_id
                 LEFT JOIN inventario.lotes l ON l.id = cd.lote_id

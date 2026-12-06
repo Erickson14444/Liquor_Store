@@ -1910,8 +1910,14 @@ foreach ($secuenciasFiscales as $sec) {
               SUPERVISOR</div>
             <div class="form-group" style="margin-bottom: 8px;">
               <label class="form-label" for="pos_mov_usuario_supervisor">USUARIO DEL SUPERVISOR *</label>
-              <input type="text" id="pos_mov_usuario_supervisor" name="usuario_supervisor" class="form-control" required
-                autocomplete="off" placeholder="Ej. admin" />
+              <select id="pos_mov_usuario_supervisor" name="usuario_supervisor" class="form-control" required>
+                <option value="">-- Seleccionar Supervisor --</option>
+                <?php foreach ($supervisoresAutorizados as $sup): ?>
+                  <option value="<?= htmlspecialchars($sup['usuario_id']) ?>">
+                    <?= htmlspecialchars($sup['nombre_completo'] . ' (' . $sup['username'] . ')') ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
             </div>
             <div class="form-group" style="margin: 0;">
               <label class="form-label" for="pos_mov_pin">PIN DE SEGURIDAD *</label>

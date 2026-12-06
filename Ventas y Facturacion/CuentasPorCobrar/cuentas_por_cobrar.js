@@ -468,7 +468,7 @@ function renderizarSplitCobros() {
             camposExtras = `
                 <div style="display: flex; gap: 10px; align-items: center; min-width: 0;">
                     ${avisoCaja}
-                    <input type="number" step="0.01" min="0" class="form-control" placeholder="Devuelta (opcional)" value="${p.monto_devuelta || ''}"
+                    <input type="number" step="0.01" min="0" id="cxcDevuelta_${p.id_temp}" class="form-control" placeholder="Devuelta (opcional)" value="${p.monto_devuelta > 0 ? Number(p.monto_devuelta).toFixed(2) : ''}"
                            style="font-size: 0.8rem; font-family: var(--font-mono); width: 155px; flex-shrink: 0;"
                            oninput="alCambiarDevueltaSplit(${p.id_temp}, this.value)" title="Devuelta o cambio entregado al cliente" />
                 </div>`;
@@ -593,6 +593,21 @@ function alCambiarMontoSplitCobro(idTemp, val) {
     const item = PAGOS_SPLIT_COBROS.find(p => p.id_temp === idTemp);
     if (!item) return;
     item.monto = parseFloat(val) || 0.00;
+
+    if (String(item.codigo || '').toUpperCase() === 'EFECTIVO') {
+        let totalCobrar = 0.00;
+        document.querySelectorAll('.fila-cobro-factura').forEach(f => {
+            totalCobrar = round2(totalCobrar + (parseFloat(f.querySelector('.inp-monto-cobrar')?.value) || 0));
+        });
+        const otrosNeto = PAGOS_SPLIT_COBROS
+            .filter(p => p.id_temp !== item.id_temp)
+            .reduce((acc, p) => acc + Math.max(0, (Number(p.monto) || 0) - (Number(p.monto_devuelta) || 0)), 0);
+        const faltante = round2(Math.max(0, totalCobrar - otrosNeto));
+        item.monto_devuelta = (item.monto > faltante) ? round2(item.monto - faltante) : 0.00;
+        const inpDev = document.getElementById(`cxcDevuelta_${item.id_temp}`);
+        if (inpDev) inpDev.value = item.monto_devuelta > 0 ? item.monto_devuelta.toFixed(2) : '';
+    }
+
     recalcularTotalesCobro();
 }
 

@@ -11,7 +11,7 @@
 require_once __DIR__ . '/../../config/conexion.php';
 require_once __DIR__ . '/../../config/auditoria_helper.php';
 
-requerirSesionActiva(false, '../../Login y Menu/login.php');
+$sesionUsuarioId = requerirSesionActiva(false, '../../Login y Menu/login.php');
 
 $movimientos = [];
 $almacenes = [];
