@@ -163,19 +163,55 @@
   /* ---- TARJETAS DE TABLA, BUSCADORES Y FILTROS ---- */
   .table-card {
     border-radius: 10px !important;
-    overflow: hidden;
+    overflow: hidden !important;
+  }
+
+  .table-card > table.data-table {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .table-card > table.data-table thead,
+  .table-card > table.data-table tbody {
+    min-width: 680px;
+  }
+
+  .table-card > table.data-table th {
+    white-space: nowrap;
   }
 
   .table-card-top {
     flex-direction: column !important;
     align-items: stretch !important;
-    gap: 10px !important;
-    padding: 12px !important;
+    gap: 12px !important;
+    padding: 14px 12px !important;
   }
 
   .table-card-top > div {
     width: 100% !important;
     flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .table-card form {
+    gap: 12px !important;
+  }
+
+  .table-card form > div {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .table-card form .form-control,
+  .table-card form .btn {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    justify-content: center !important;
   }
 
   .search-box,
@@ -199,13 +235,14 @@
   }
 
   .data-table {
-    min-width: 640px;
+    min-width: 680px;
   }
 
   .data-table th,
   .data-table td {
-    padding: 9px 10px !important;
+    padding: 10px 12px !important;
     font-size: 0.82rem !important;
+    vertical-align: middle !important;
   }
 
   .table-card-footer {
@@ -220,12 +257,72 @@
   .pos-card-grid,
   .kpi-grid,
   .dashboard-grid,
+  .dash-bottom-grid,
   .stats-grid,
   .cards-grid,
   .reportes-grid,
   .menu-grid {
     grid-template-columns: 1fr !important;
     gap: 12px !important;
+  }
+
+  /* ---- DASHBOARD (MENU.PHP) RESPONSIVE ---- */
+  .welcome-banner {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+    padding: 16px !important;
+  }
+
+  .dash-white-card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 14px !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+
+  .dash-card-header {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .dash-card-title {
+    font-size: 1rem !important;
+  }
+
+  .dash-cajas-row {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+
+  .dash-mini-table {
+    min-width: 460px;
+    font-size: 0.8rem !important;
+  }
+
+  .dash-mini-table th,
+  .dash-mini-table td {
+    padding: 8px 6px !important;
+    white-space: nowrap;
+  }
+
+  .dash-stat-strip {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  .dash-process-grid {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+
+  .dash-process-item {
+    min-width: 0 !important;
   }
 
   /* ---- FACTURACIÓN (POS) RESPONSIVE ---- */
@@ -281,8 +378,37 @@
 
   .modal-body {
     overflow-y: auto !important;
+    overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch;
     padding: 14px !important;
+  }
+
+  /* Tablas dentro de TODOS los modales de detalle/consulta: scroll horizontal sin letras montadas */
+  .modal-body table {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    table-layout: auto !important;
+  }
+
+  .modal-body table th {
+    white-space: nowrap !important;
+    padding: 9px 12px !important;
+    font-size: 0.74rem !important;
+  }
+
+  .modal-body table td {
+    padding: 9px 12px !important;
+    font-size: 0.82rem !important;
+    white-space: nowrap;
+    vertical-align: middle !important;
+  }
+
+  .modal-body table td:first-child {
+    min-width: 145px;
+    white-space: normal !important;
   }
 
   .modal-header,
@@ -301,9 +427,16 @@
   }
 
   .form-row,
+  .form-row-2,
   .form-grid,
   .form-grid-2,
   .form-grid-3 {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  #contenedorRolesUsuario {
     grid-template-columns: 1fr !important;
     gap: 10px !important;
   }

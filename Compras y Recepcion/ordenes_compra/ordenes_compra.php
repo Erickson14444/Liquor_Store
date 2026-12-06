@@ -472,16 +472,16 @@ $badgesEstado = [
                 <form method="GET" action="ordenes_compra.php" id="formFiltros"
                     style="display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end;">
 
-                    <div style="flex: 1; min-width: 220px;">
+                    <div style="flex: 1 1 260px; min-width: 0;">
                         <label class="form-label">Buscar Orden o Proveedor</label>
                         <input type="text" id="inputBuscarTabla" class="form-control"
                             placeholder="Escriba número de orden, RNC o proveedor..." oninput="filtrarTablaCliente()"
-                            style="width: 350px" />
+                            style="width: 100%; box-sizing: border-box;" />
                     </div>
 
-                    <div style="width: 200px;">
+                    <div style="flex: 0 1 200px; min-width: 170px;">
                         <label class="form-label">Filtrar por Estado</label>
-                        <select name="estado" class="form-control"
+                        <select name="estado" class="form-control" style="width: 100%; box-sizing: border-box;"
                             onchange="document.getElementById('formFiltros').submit();">
                             <option value="">-- Todos los Estados --</option>
                             <option value="PENDIENTE" <?= ($filtroEstado === 'PENDIENTE') ? 'selected' : '' ?>>PENDIENTE
@@ -494,9 +494,9 @@ $badgesEstado = [
                         </select>
                     </div>
 
-                    <div style="width: 260px;">
+                    <div style="flex: 1 1 240px; min-width: 200px;">
                         <label class="form-label">Filtrar por Proveedor</label>
-                        <select name="proveedor_id" class="form-control"
+                        <select name="proveedor_id" class="form-control" style="width: 100%; box-sizing: border-box;"
                             onchange="document.getElementById('formFiltros').submit();">
                             <option value="">-- Todos los Proveedores --</option>
                             <?php foreach ($proveedores as $prv): ?>
@@ -509,8 +509,9 @@ $badgesEstado = [
                         </select>
                     </div>
 
-                    <div>
-                        <a href="ordenes_compra.php" class="btn btn-secondary" style="text-decoration: none;">Limpiar
+                    <div style="flex-shrink: 0;">
+                        <a href="ordenes_compra.php" class="btn btn-secondary"
+                            style="text-decoration: none; display: inline-flex; align-items: center; white-space: nowrap;">Limpiar
                             Filtros</a>
                     </div>
                 </form>

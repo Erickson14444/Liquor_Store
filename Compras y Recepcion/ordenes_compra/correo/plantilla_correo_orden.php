@@ -55,19 +55,50 @@ function generarPlantillaHtmlOrdenCompra(array $datosOrden, array $lineasDetalle
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <meta name="supported-color-schemes" content="light dark">
     <title>Orden de Compra {$numeroOrden}</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            supported-color-schemes: light dark;
+        }
+        @media (prefers-color-scheme: dark) {
+            body, .email-bg {
+                background-color: #16110e !important;
+                color: #f3ece4 !important;
+            }
+            .email-card {
+                background-color: #211813 !important;
+                border-color: #3d2d22 !important;
+            }
+            .email-title {
+                color: #ffffff !important;
+            }
+            .email-text {
+                color: #e6dcd0 !important;
+            }
+            .email-meta {
+                background-color: #2c211a !important;
+                border-color: #463529 !important;
+            }
+            .email-meta td {
+                color: #e6dcd0 !important;
+            }
+        }
+    </style>
 </head>
-<body style="margin: 0; padding: 0; background-color: #f5f0e8; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #33261d;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f5f0e8; padding: 25px 10px;">
+<body class="email-bg" style="margin: 0; padding: 0; background-color: #f5f0e8; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #33261d;">
+    <table class="email-bg" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f5f0e8; padding: 25px 10px;">
         <tr>
             <td align="center">
                 <!-- Tarjeta Principal -->
-                <table role="presentation" width="620" cellspacing="0" cellpadding="0" style="max-width: 620px; width: 100%; background-color: #ffffff; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 18px rgba(45,30,18,0.08); border: 1px solid #e5d8c3;">
+                <table class="email-card" role="presentation" width="620" cellspacing="0" cellpadding="0" style="max-width: 620px; width: 100%; background-color: #ffffff; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 18px rgba(45,30,18,0.08); border: 1px solid #e5d8c3;">
                     
                     <!-- Encabezado Institucional -->
                     <tr>
-                        <td style="background: linear-gradient(135deg, #1f1712 0%, #2f2015 100%); padding: 26px 30px; text-align: left; border-bottom: 3px solid #a66e2e;">
-                            <div style="font-size: 22px; font-weight: bold; letter-spacing: 1.5px; color: #ffffff; font-family: Georgia, serif;">
+                        <td style="background-color: #1f1712; background-image: linear-gradient(135deg, #1f1712 0%, #2f2015 100%); padding: 26px 30px; text-align: left; border-bottom: 3px solid #a66e2e;">
+                            <div style="font-size: 22px; font-weight: bold; letter-spacing: 1.5px; color: #f5dfb8; font-family: Georgia, serif;">
                                 HOUSE &amp; ICE
                             </div>
                             <div style="font-size: 11px; letter-spacing: 1px; color: #d4a96a; text-transform: uppercase; margin-top: 3px;">
@@ -79,15 +110,15 @@ function generarPlantillaHtmlOrdenCompra(array $datosOrden, array $lineasDetalle
                     <!-- Cuerpo -->
                     <tr>
                         <td style="padding: 26px 30px;">
-                            <h2 style="margin: 0 0 10px 0; font-size: 18px; color: #211813; font-family: Georgia, serif;">
-                                Solicitud de Pedido: Orden de Compra <span style="color: #a66e2e;">{$numeroOrden}</span>
+                            <h2 class="email-title" style="margin: 0 0 10px 0; font-size: 18px; color: #211813; font-family: Georgia, serif;">
+                                Solicitud de Pedido: Orden de Compra <span style="color: #d4a96a;">{$numeroOrden}</span>
                             </h2>
-                            <p style="margin: 0 0 18px 0; font-size: 13.5px; line-height: 1.5; color: #5a4b3d;">
+                            <p class="email-text" style="margin: 0 0 18px 0; font-size: 13.5px; line-height: 1.5; color: #5a4b3d;">
                                 Estimados señores de <strong>{$proveedorNom}</strong> (RNC: {$proveedorRnc}), por medio de la presente formalizamos la solicitud de los siguientes productos según las condiciones acordadas.
                             </p>
 
                             <!-- Cuadro de Metadatos -->
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #faf6ee; border: 1px solid #ebdcc5; border-radius: 6px; margin-bottom: 20px;">
+                            <table class="email-meta" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #faf6ee; border: 1px solid #ebdcc5; border-radius: 6px; margin-bottom: 20px;">
                                 <tr>
                                     <td style="padding: 10px 14px; font-size: 12px; color: #6a5745; width: 50%;">
                                         <strong>Fecha de Emisión:</strong> {$fechaEmision}

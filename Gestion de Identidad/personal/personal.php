@@ -218,10 +218,6 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                     <td class="text-right action-btns">
                       <button type="button" class="btn-sm btn-outline"
                         onclick='editarEmpleado(<?= json_encode($emp) ?>)'>Editar</button>
-                      <button type="button" class="btn-sm <?= ($est === 'ACTIVO') ? 'btn-danger' : 'btn-gold' ?>"
-                        onclick="cambiarEstadoEmpleado('<?= $emp['empleado_id'] ?>', '<?= ($est === 'ACTIVO') ? 'INACTIVO' : 'ACTIVO' ?>')">
-                        <?= ($est === 'ACTIVO') ? 'Desactivar' : 'Activar' ?>
-                      </button>
                     </td>
                   </tr>
                 <?php endforeach; ?>
@@ -312,10 +308,6 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                     <td class="text-right action-btns">
                       <button type="button" class="btn-sm btn-outline"
                         onclick='editarRepartidor(<?= json_encode($rep) ?>)'>Editar</button>
-                      <button type="button" class="btn-sm btn-danger"
-                        onclick="eliminarRepartidor('<?= $rep['empleado_id'] ?>', '<?= htmlspecialchars(addslashes($rep['nombre_razon_social'])) ?>')">
-                        Retirar
-                      </button>
                     </td>
                   </tr>
                 <?php endforeach; ?>

@@ -192,7 +192,7 @@ $isReportesActive = in_array($currentPage, ['reportes_operativos.php', 'kardex_f
 $isConfigOnlyActive = in_array($currentPage, $configPages);
 $isConfigActive = $isConfigOnlyActive;
 ?>
-<link rel="stylesheet" href="<?= $rootPfx ?>assets/responsive_mobile.css?v=1" />
+<link rel="stylesheet" href="<?= $rootPfx ?>assets/responsive_mobile.css?v=4" />
 <aside class="sidebar">
   <ul class="sidebar-nav">
 
