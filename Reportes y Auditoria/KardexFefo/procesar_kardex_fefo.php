@@ -444,17 +444,17 @@ function consultarMatrizFefo(PDO $pdo, array $in): array
 }
 
 if (!defined('MODO_LIBRERIA_KARDEX')) {
-try {
-    if ($accion === 'resumen_inventario') {
-        responderKardex(true, 'OK', consultarInventarioConsolidado($pdo, $_GET));
-    }
+    try {
+        if ($accion === 'resumen_inventario') {
+            responderKardex(true, 'OK', consultarInventarioConsolidado($pdo, $_GET));
+        }
 
-    if ($accion === 'detalle_producto_stock') {
-        $pmId = intval($_GET['producto_id'] ?? 0);
-        if ($pmId <= 0)
-            responderKardex(false, 'ID de producto inválido.');
+        if ($accion === 'detalle_producto_stock') {
+            $pmId = intval($_GET['producto_id'] ?? 0);
+            if ($pmId <= 0)
+                responderKardex(false, 'ID de producto inválido.');
 
-        $stP = $pdo->prepare("
+            $stP = $pdo->prepare("
             SELECT pm.id, pm.sku,
                    COALESCE(NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'), pm.sku) AS nombre,
                    pm.costo_promedio, pm.precio_base_unidad,
@@ -465,122 +465,122 @@ try {
             LEFT JOIN inventario.marca m ON m.id = pm.marca_id
             WHERE pm.id = ? LIMIT 1
         ");
-        $stP->execute([$pmId]);
-        $prod = $stP->fetch(PDO::FETCH_ASSOC);
-        if (!$prod)
-            responderKardex(false, 'Producto no encontrado.', [], 404);
+            $stP->execute([$pmId]);
+            $prod = $stP->fetch(PDO::FETCH_ASSOC);
+            if (!$prod)
+                responderKardex(false, 'Producto no encontrado.', [], 404);
 
-        $stS = $pdo->prepare("
+            $stS = $pdo->prepare("
             SELECT a.nombre AS almacen_nombre,
                    CASE WHEN l.id = 0 THEN 'SIN LOTE (GENÉRICO)' ELSE l.numero_lote END AS numero_lote,
                    CASE WHEN l.id = 0 THEN 'No aplica' ELSE TO_CHAR(l.fecha_vencimiento, 'DD/MM/YYYY') END AS vencimiento_fmt,
                    CASE WHEN l.id = 0 THEN NULL ELSE (l.fecha_vencimiento - CURRENT_DATE) END AS dias_restantes,
                    s.stock_fisico_unidades, (s.stock_fisico_unidades - s.stock_comprometido) AS stock_disponible,
-                   ROUND(s.stock_fisico_unidades * ?, 2) AS valor_costo
+                   ROUND(s.stock_fisico_unidades * CAST(? AS NUMERIC), 2) AS valor_costo
             FROM inventario.inventario_stock s
             JOIN inventario.almacenes a ON a.id = s.almacen_id
             JOIN inventario.lotes l ON l.id = s.lote_id
             WHERE s.producto_maestro_id = ? AND s.stock_fisico_unidades > 0
             ORDER BY a.id ASC, CASE WHEN l.id = 0 THEN 1 ELSE 0 END ASC, l.fecha_vencimiento ASC
         ");
-        $stS->execute([floatval($prod['costo_promedio']), $pmId]);
+            $stS->execute([number_format((float) $prod['costo_promedio'], 2, '.', ''), $pmId]);
 
-        $stPr = $pdo->prepare("SELECT codigo_barra, descripcion_presentacion, factor_multiplicador, precio_venta_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = ? ORDER BY factor_multiplicador ASC");
-        $stPr->execute([$pmId]);
+            $stPr = $pdo->prepare("SELECT codigo_barra, descripcion_presentacion, factor_multiplicador, precio_venta_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = ? ORDER BY factor_multiplicador ASC");
+            $stPr->execute([$pmId]);
 
-        responderKardex(true, 'OK', [
-            'producto' => $prod,
-            'desglose' => $stS->fetchAll(PDO::FETCH_ASSOC) ?: [],
-            'presentaciones' => $stPr->fetchAll(PDO::FETCH_ASSOC) ?: [],
-        ]);
-    }
-
-    if ($accion === 'libro_kardex') {
-        responderKardex(true, 'OK', consultarLibroKardex($pdo, $_GET));
-    }
-
-    if ($accion === 'matriz_fefo') {
-        responderKardex(true, 'OK', consultarMatrizFefo($pdo, $_GET));
-    }
-
-    if ($accion === 'exportar_csv') {
-        $vista = strtolower(trim((string) ($_GET['vista'] ?? 'inventario')));
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="Kardex_' . strtoupper($vista) . '_' . date('Ymd_His') . '.csv"');
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
-
-        if ($vista === 'kardex') {
-            $data = consultarLibroKardex($pdo, $_GET);
-            fputcsv($out, ['Fecha', 'Mov #', 'Tipo', 'Documento', 'SKU', 'Producto', 'Lote', 'Vencimiento', 'Entrada', 'Salida', 'Costo Unit.', 'Valor Mov.', 'Saldo Uds', 'Saldo Valor', 'Supervisor', 'Justificación']);
-            foreach ($data['movimientos'] as $m) {
-                fputcsv($out, [
-                    $m['fecha_fmt'],
-                    $m['movimiento_id'],
-                    $m['tipo_movimiento'],
-                    $m['documento_ref_txt'],
-                    $m['sku'],
-                    $m['producto_nombre'],
-                    $m['numero_lote'],
-                    $m['vencimiento_fmt'] ?: 'N/A',
-                    $m['es_entrada'] ? $m['cantidad_unidades'] : 0,
-                    $m['es_entrada'] ? 0 : $m['cantidad_unidades'],
-                    number_format($m['costo_unitario_referencia'], 2, '.', ''),
-                    number_format($m['valor_movimiento'], 2, '.', ''),
-                    $m['saldo_unidades'] ?? '',
-                    $m['saldo_valor'] !== null ? number_format($m['saldo_valor'], 2, '.', '') : '',
-                    $m['supervisor_nombre'],
-                    $m['justificacion'],
-                ]);
-            }
-        } elseif ($vista === 'fefo') {
-            $data = consultarMatrizFefo($pdo, $_GET);
-            fputcsv($out, ['Almacén', 'SKU', 'Producto', 'Lote', 'Vencimiento', 'Días', 'Estado FEFO', 'Físico', 'Comprometido', 'Disponible', 'Costo Prom.', 'Valor Lote']);
-            foreach ($data['lotes'] as $l) {
-                fputcsv($out, [
-                    $l['almacen_nombre'],
-                    $l['sku'],
-                    $l['producto_nombre'],
-                    $l['numero_lote'],
-                    $l['vencimiento_fmt'],
-                    $l['dias_restantes'] ?? 'N/A',
-                    $l['estado_fefo'],
-                    $l['stock_fisico_unidades'],
-                    $l['stock_comprometido'],
-                    $l['stock_disponible'],
-                    number_format($l['costo_promedio'], 2, '.', ''),
-                    number_format($l['valor_lote_costo'], 2, '.', ''),
-                ]);
-            }
-        } else {
-            $data = consultarInventarioConsolidado($pdo, $_GET);
-            fputcsv($out, ['SKU', 'Producto', 'Categoría', 'Marca', 'Físico Total', 'Comprometido', 'Disponible Total', 'Almacenes', 'Próx. Venc.', 'Costo Prom.', 'PVP Base', 'Valor Costo', 'Valor Venta', 'Margen Potencial']);
-            foreach ($data['items'] as $it) {
-                $almTxt = implode(' | ', array_map(fn($a) => "{$a['almacen_nombre']}: {$a['fisico']}", $it['almacenes']));
-                fputcsv($out, [
-                    $it['sku'],
-                    $it['producto_nombre'],
-                    $it['categoria_nombre'],
-                    $it['marca_nombre'],
-                    $it['stock_fisico_total'],
-                    $it['stock_comprometido_total'],
-                    $it['stock_disponible_total'],
-                    $almTxt ?: 'Sin stock',
-                    $it['proximo_vencimiento'] ?: 'N/A',
-                    number_format($it['costo_promedio'], 2, '.', ''),
-                    number_format($it['precio_base_unidad'], 2, '.', ''),
-                    number_format($it['valor_costo_total'], 2, '.', ''),
-                    number_format($it['valor_venta_total'], 2, '.', ''),
-                    number_format($it['margen_potencial'], 2, '.', ''),
-                ]);
-            }
+            responderKardex(true, 'OK', [
+                'producto' => $prod,
+                'desglose' => $stS->fetchAll(PDO::FETCH_ASSOC) ?: [],
+                'presentaciones' => $stPr->fetchAll(PDO::FETCH_ASSOC) ?: [],
+            ]);
         }
-        fclose($out);
-        exit;
-    }
 
-    responderKardex(false, 'Acción no reconocida.');
-} catch (Throwable $e) {
-    responderKardex(false, $e->getMessage(), [], 400);
-}
+        if ($accion === 'libro_kardex') {
+            responderKardex(true, 'OK', consultarLibroKardex($pdo, $_GET));
+        }
+
+        if ($accion === 'matriz_fefo') {
+            responderKardex(true, 'OK', consultarMatrizFefo($pdo, $_GET));
+        }
+
+        if ($accion === 'exportar_csv') {
+            $vista = strtolower(trim((string) ($_GET['vista'] ?? 'inventario')));
+            header('Content-Type: text/csv; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="Kardex_' . strtoupper($vista) . '_' . date('Ymd_His') . '.csv"');
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+
+            if ($vista === 'kardex') {
+                $data = consultarLibroKardex($pdo, $_GET);
+                fputcsv($out, ['Fecha', 'Mov #', 'Tipo', 'Documento', 'SKU', 'Producto', 'Lote', 'Vencimiento', 'Entrada', 'Salida', 'Costo Unit.', 'Valor Mov.', 'Saldo Uds', 'Saldo Valor', 'Supervisor', 'Justificación']);
+                foreach ($data['movimientos'] as $m) {
+                    fputcsv($out, [
+                        $m['fecha_fmt'],
+                        $m['movimiento_id'],
+                        $m['tipo_movimiento'],
+                        $m['documento_ref_txt'],
+                        $m['sku'],
+                        $m['producto_nombre'],
+                        $m['numero_lote'],
+                        $m['vencimiento_fmt'] ?: 'N/A',
+                        $m['es_entrada'] ? $m['cantidad_unidades'] : 0,
+                        $m['es_entrada'] ? 0 : $m['cantidad_unidades'],
+                        number_format($m['costo_unitario_referencia'], 2, '.', ''),
+                        number_format($m['valor_movimiento'], 2, '.', ''),
+                        $m['saldo_unidades'] ?? '',
+                        $m['saldo_valor'] !== null ? number_format($m['saldo_valor'], 2, '.', '') : '',
+                        $m['supervisor_nombre'],
+                        $m['justificacion'],
+                    ]);
+                }
+            } elseif ($vista === 'fefo') {
+                $data = consultarMatrizFefo($pdo, $_GET);
+                fputcsv($out, ['Almacén', 'SKU', 'Producto', 'Lote', 'Vencimiento', 'Días', 'Estado FEFO', 'Físico', 'Comprometido', 'Disponible', 'Costo Prom.', 'Valor Lote']);
+                foreach ($data['lotes'] as $l) {
+                    fputcsv($out, [
+                        $l['almacen_nombre'],
+                        $l['sku'],
+                        $l['producto_nombre'],
+                        $l['numero_lote'],
+                        $l['vencimiento_fmt'],
+                        $l['dias_restantes'] ?? 'N/A',
+                        $l['estado_fefo'],
+                        $l['stock_fisico_unidades'],
+                        $l['stock_comprometido'],
+                        $l['stock_disponible'],
+                        number_format($l['costo_promedio'], 2, '.', ''),
+                        number_format($l['valor_lote_costo'], 2, '.', ''),
+                    ]);
+                }
+            } else {
+                $data = consultarInventarioConsolidado($pdo, $_GET);
+                fputcsv($out, ['SKU', 'Producto', 'Categoría', 'Marca', 'Físico Total', 'Comprometido', 'Disponible Total', 'Almacenes', 'Próx. Venc.', 'Costo Prom.', 'PVP Base', 'Valor Costo', 'Valor Venta', 'Margen Potencial']);
+                foreach ($data['items'] as $it) {
+                    $almTxt = implode(' | ', array_map(fn($a) => "{$a['almacen_nombre']}: {$a['fisico']}", $it['almacenes']));
+                    fputcsv($out, [
+                        $it['sku'],
+                        $it['producto_nombre'],
+                        $it['categoria_nombre'],
+                        $it['marca_nombre'],
+                        $it['stock_fisico_total'],
+                        $it['stock_comprometido_total'],
+                        $it['stock_disponible_total'],
+                        $almTxt ?: 'Sin stock',
+                        $it['proximo_vencimiento'] ?: 'N/A',
+                        number_format($it['costo_promedio'], 2, '.', ''),
+                        number_format($it['precio_base_unidad'], 2, '.', ''),
+                        number_format($it['valor_costo_total'], 2, '.', ''),
+                        number_format($it['valor_venta_total'], 2, '.', ''),
+                        number_format($it['margen_potencial'], 2, '.', ''),
+                    ]);
+                }
+            }
+            fclose($out);
+            exit;
+        }
+
+        responderKardex(false, 'Acción no reconocida.');
+    } catch (Throwable $e) {
+        responderKardex(false, $e->getMessage(), [], 400);
+    }
 }
