@@ -110,16 +110,6 @@ if ($pdo) {
           </div>
         </div>
 
-        <style>
-          .table-card .data-table th:first-child,
-          .table-card .data-table td:first-child {
-            padding-left: 44px;
-          }
-          .table-card .data-table th:last-child,
-          .table-card .data-table td:last-child {
-            padding-right: 32px;
-          }
-        </style>
         <div class="table-wrapper">
           <table class="data-table">
             <thead>
