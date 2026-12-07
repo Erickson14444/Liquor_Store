@@ -64,14 +64,14 @@ if ($pdo) {
                    pd.beneficio_monto_fijo,
                    pm_cond.sku AS producto_sku,
                    COALESCE(
-                       (SELECT descripcion_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = pm_cond.id LIMIT 1),
                        NULLIF(NULLIF(TRIM(pm_cond.nombre), ''), 'Producto sin nombre asignado'),
+                       (SELECT descripcion_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = pm_cond.id LIMIT 1),
                        pm_cond.sku
                    ) AS producto_nombre,
                    pm_bene.sku AS beneficio_producto_sku,
                    COALESCE(
-                       (SELECT descripcion_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = pm_bene.id LIMIT 1),
                        NULLIF(NULLIF(TRIM(pm_bene.nombre), ''), 'Producto sin nombre asignado'),
+                       (SELECT descripcion_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = pm_bene.id LIMIT 1),
                        pm_bene.sku
                    ) AS beneficio_producto_nombre,
                    m.nombre AS marca_nombre,
@@ -102,17 +102,27 @@ if ($pdo) {
             $promociones[] = $c;
         }
 
-        // 3. Catálogo de Productos (excluyendo el comodín id = 0)
+        // 3. Catálogo de Productos con nombre real, SKU, marca, categoría y códigos de barra
         $productos = $pdo->query("
-            SELECT pm.id, pm.sku,
+            SELECT pm.id,
+                   pm.sku,
                    COALESCE(
-                       (SELECT descripcion_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = pm.id LIMIT 1),
                        NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'),
+                       (SELECT descripcion_presentacion FROM inventario.producto_codigos_barra WHERE producto_maestro_id = pm.id LIMIT 1),
                        pm.sku
-                   ) AS nombre
+                   ) AS nombre,
+                   COALESCE(m.nombre, '') AS marca_nombre,
+                   COALESCE(cp.nombre, '') AS categoria_nombre,
+                   COALESCE((
+                       SELECT STRING_AGG(pcb.codigo_barra, ' ')
+                       FROM inventario.producto_codigos_barra pcb
+                       WHERE pcb.producto_maestro_id = pm.id
+                   ), '') AS codigos_barra
             FROM inventario.productos_maestro pm
+            LEFT JOIN inventario.marca m ON pm.marca_id = m.id
+            LEFT JOIN inventario.categoria_producto cp ON pm.categoria_id = cp.id
             WHERE pm.id > 0
-            ORDER BY pm.sku ASC
+            ORDER BY nombre ASC, pm.sku ASC
         ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
         // 4. Catálogo de Marcas (excluyendo el comodín id = 0)
@@ -501,16 +511,23 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 
             <div class="form-row-2" id="filaAlcanceRegla">
               <!-- Producto A (Condición) -->
-              <div class="form-group" id="grupoProductoA">
-                <label for="regla_producto_a" class="form-label" id="labelProductoA">Producto por Volumen</label>
-                <select id="regla_producto_a" class="form-control">
-                  <option value="0">-- Cualquier Producto / No específico --</option>
-                  <?php foreach ($productos as $pr): ?>
-                    <option value="<?= intval($pr['id']) ?>" data-texto="<?= htmlspecialchars($pr['sku'] . ' - ' . $pr['nombre']) ?>">
-                      <?= htmlspecialchars($pr['sku'] . ' - ' . $pr['nombre']) ?>
-                    </option>
-                  <?php endforeach; ?>
-                </select>
+              <div class="form-group" id="grupoProductoA" style="position: relative;">
+                <label for="buscar_producto_a" class="form-label" id="labelProductoA">Producto por Volumen</label>
+                <input type="hidden" id="regla_producto_a" value="0" />
+                <div style="position: relative; display: flex; align-items: center;">
+                  <input type="text" id="buscar_producto_a" class="form-control" autocomplete="off"
+                    placeholder="🔍 Buscar producto por nombre, SKU, marca o código..."
+                    style="padding-right: 32px;"
+                    onfocus="mostrarResultadosProductoPromo('a')"
+                    oninput="filtrarProductosPromo('a')" />
+                  <button type="button" id="btn_clear_producto_a"
+                    onclick="limpiarProductoBuscadorPromo('a')"
+                    title="Quitar producto seleccionado"
+                    style="display: none; position: absolute; right: 6px; border: none; background: transparent; color: #8a7b70; cursor: pointer; font-size: 0.9rem; padding: 2px 6px;">✕</button>
+                </div>
+                <div id="lista_producto_a"
+                  style="display: none; position: absolute; left: 0; right: 0; top: 100%; z-index: 60; background: #fff; border: 1px solid #d9c6a5; border-radius: 8px; box-shadow: 0 8px 20px rgba(33,24,19,0.14); max-height: 230px; overflow-y: auto; margin-top: 4px;">
+                </div>
               </div>
 
               <!-- Marca (Vinculada a inventario.marca para ofertas de temporada o Happy Hours por marca) -->
@@ -548,16 +565,23 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
               </div>
 
               <!-- Producto B (Beneficio / Combo para Cross-Selling) -->
-              <div class="form-group" id="grupoProductoB" style="display: none;">
-                <label for="regla_producto_b" class="form-label">Producto B (Lleva en Combo / Beneficio) *</label>
-                <select id="regla_producto_b" class="form-control">
-                  <option value="">-- Seleccionar Producto B --</option>
-                  <?php foreach ($productos as $pr): ?>
-                    <option value="<?= intval($pr['id']) ?>" data-texto="<?= htmlspecialchars($pr['sku'] . ' - ' . $pr['nombre']) ?>">
-                      <?= htmlspecialchars($pr['sku'] . ' - ' . $pr['nombre']) ?>
-                    </option>
-                  <?php endforeach; ?>
-                </select>
+              <div class="form-group" id="grupoProductoB" style="display: none; position: relative;">
+                <label for="buscar_producto_b" class="form-label">Producto B (Lleva en Combo / Beneficio) *</label>
+                <input type="hidden" id="regla_producto_b" value="" />
+                <div style="position: relative; display: flex; align-items: center;">
+                  <input type="text" id="buscar_producto_b" class="form-control" autocomplete="off"
+                    placeholder="🔍 Buscar producto beneficio por nombre, SKU o marca..."
+                    style="padding-right: 32px;"
+                    onfocus="mostrarResultadosProductoPromo('b')"
+                    oninput="filtrarProductosPromo('b')" />
+                  <button type="button" id="btn_clear_producto_b"
+                    onclick="limpiarProductoBuscadorPromo('b')"
+                    title="Quitar producto seleccionado"
+                    style="display: none; position: absolute; right: 6px; border: none; background: transparent; color: #8a7b70; cursor: pointer; font-size: 0.9rem; padding: 2px 6px;">✕</button>
+                </div>
+                <div id="lista_producto_b"
+                  style="display: none; position: absolute; left: 0; right: 0; top: 100%; z-index: 60; background: #fff; border: 1px solid #d9c6a5; border-radius: 8px; box-shadow: 0 8px 20px rgba(33,24,19,0.14); max-height: 230px; overflow-y: auto; margin-top: 4px;">
+                </div>
               </div>
 
               <!-- % Descuento -->
@@ -647,7 +671,10 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 
   <div id="toast" class="toast"></div>
 
-  <script src="promociones.js?v=9"></script>
+  <script>
+    window.CATALOGO_PRODUCTOS_PROMO = <?= json_encode($productos, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+  </script>
+  <script src="promociones.js?v=10"></script>
 </body>
 </html>
 

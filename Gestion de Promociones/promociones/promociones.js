@@ -82,10 +82,10 @@ function actualizarControlesDinamicos() {
     if (filaAlcance) filaAlcance.style.display = 'none';
     if (grupoCantidad) grupoCantidad.style.display = 'none';
     if (filaBeneficio) filaBeneficio.className = 'form-row-2';
-    document.getElementById('regla_producto_a').value = '0';
+    establecerProductoBuscadorPromo('a', 0);
     document.getElementById('regla_marca_id').value = '';
     document.getElementById('regla_categoria_id').value = '';
-    document.getElementById('regla_producto_b').value = '';
+    establecerProductoBuscadorPromo('b', '');
     document.getElementById('regla_cantidad').value = '1';
     if (labelBeneficioPorc) labelBeneficioPorc.textContent = '🎟️ Beneficio Porcentaje del Cupón (1% - 100%) *';
     if (labelBeneficioMonto) labelBeneficioMonto.textContent = '💵 o Beneficio Monto Fijo del Cupón (RD$) *';
@@ -97,10 +97,10 @@ function actualizarControlesDinamicos() {
 function limpiarControlesRegla() {
   const tipo = document.getElementById('tipo_promocion').value;
   indiceReglaEditando = -1;
-  document.getElementById('regla_producto_a').value = '0';
+  establecerProductoBuscadorPromo('a', 0);
   document.getElementById('regla_marca_id').value = '';
   document.getElementById('regla_categoria_id').value = '';
-  document.getElementById('regla_producto_b').value = '';
+  establecerProductoBuscadorPromo('b', '');
   document.getElementById('regla_cantidad').value = (tipo === 'VOLUMEN') ? '3' : '1';
   document.getElementById('regla_beneficio_porcentaje').value = '';
   document.getElementById('regla_beneficio_monto_fijo').value = '';
@@ -123,10 +123,10 @@ function cargarReglaEnControles(index) {
   if (!r) return;
 
   indiceReglaEditando = index;
-  document.getElementById('regla_producto_a').value = String(r.condicion_producto_id || 0);
+  establecerProductoBuscadorPromo('a', r.condicion_producto_id || 0);
   document.getElementById('regla_marca_id').value = r.marca_id ? String(r.marca_id) : '';
   document.getElementById('regla_categoria_id').value = r.condicion_categoria_id ? String(r.condicion_categoria_id) : '';
-  document.getElementById('regla_producto_b').value = r.beneficio_producto_id ? String(r.beneficio_producto_id) : '';
+  establecerProductoBuscadorPromo('b', r.beneficio_producto_id || '');
   document.getElementById('regla_cantidad').value = String(r.cantidad_requerida || 1);
   document.getElementById('regla_beneficio_porcentaje').value = (r.beneficio_porcentaje !== null && r.beneficio_porcentaje !== undefined) ? String(r.beneficio_porcentaje) : '';
   document.getElementById('regla_beneficio_monto_fijo').value = (r.beneficio_monto_fijo !== null && r.beneficio_monto_fijo !== undefined) ? String(r.beneficio_monto_fijo) : '';
@@ -152,7 +152,7 @@ function agregarReglaAlCarrito(silencioso = false) {
   const esCupon = (tipo === 'CUPON_TICKET');
 
   const prodAId = esCupon ? 0 : parseInt(selProdA.value || '0', 10);
-  const prodATexto = prodAId > 0 ? (selProdA.options[selProdA.selectedIndex]?.dataset?.texto || selProdA.options[selProdA.selectedIndex]?.text || '') : '';
+  const prodATexto = prodAId > 0 ? obtenerTextoProductoPromo(prodAId) : '';
 
   const marcaId = (!esCupon && tipo !== 'VOLUMEN' && tipo !== 'CROSS_SELLING' && selMarca.value) ? parseInt(selMarca.value, 10) : null;
   const marcaTexto = marcaId ? (selMarca.options[selMarca.selectedIndex]?.dataset?.texto || selMarca.options[selMarca.selectedIndex]?.text || '') : '';
@@ -161,7 +161,7 @@ function agregarReglaAlCarrito(silencioso = false) {
   const categoriaTexto = categoriaId ? (selCat.options[selCat.selectedIndex]?.dataset?.texto || selCat.options[selCat.selectedIndex]?.text || '') : '';
 
   const prodBId = (tipo === 'CROSS_SELLING' && selProdB.value) ? parseInt(selProdB.value, 10) : null;
-  const prodBTexto = prodBId ? (selProdB.options[selProdB.selectedIndex]?.dataset?.texto || selProdB.options[selProdB.selectedIndex]?.text || '') : '';
+  const prodBTexto = prodBId ? obtenerTextoProductoPromo(prodBId) : '';
 
   const cantidad = esCupon ? 1 : parseInt(document.getElementById('regla_cantidad').value || '1', 10);
   const porcStr = document.getElementById('regla_beneficio_porcentaje').value.trim();
@@ -593,6 +593,127 @@ function mostrarToast(msg) {
   t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 3000);
 }
+
+// ============================================================================
+// BUSCADOR EN VIVO DE PRODUCTOS (NOMBRE, SKU, MARCA Y CÓDIGO DE BARRAS)
+// ============================================================================
+function obtenerCatalogoProductosPromo() {
+  return Array.isArray(window.CATALOGO_PRODUCTOS_PROMO) ? window.CATALOGO_PRODUCTOS_PROMO : [];
+}
+
+function escaparHtmlPromo(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function obtenerTextoProductoPromo(prodId) {
+  const idNum = parseInt(prodId || '0', 10);
+  if (!idNum || idNum <= 0) return '';
+  const prod = obtenerCatalogoProductosPromo().find(p => parseInt(p.id, 10) === idNum);
+  if (!prod) return `Producto #${idNum}`;
+  const marca = prod.marca_nombre ? ` • ${prod.marca_nombre}` : '';
+  return `${prod.nombre} (${prod.sku}${marca})`;
+}
+
+function establecerProductoBuscadorPromo(campo, prodId) {
+  const suf = (campo === 'b') ? 'b' : 'a';
+  const hidden = document.getElementById(`regla_producto_${suf}`);
+  const inp = document.getElementById(`buscar_producto_${suf}`);
+  const btnClear = document.getElementById(`btn_clear_producto_${suf}`);
+  const lista = document.getElementById(`lista_producto_${suf}`);
+
+  const idNum = parseInt(prodId || '0', 10);
+  if (idNum > 0) {
+    if (hidden) hidden.value = String(idNum);
+    if (inp) inp.value = obtenerTextoProductoPromo(idNum);
+    if (btnClear) btnClear.style.display = 'inline-block';
+  } else {
+    if (hidden) hidden.value = (suf === 'a') ? '0' : '';
+    if (inp) inp.value = '';
+    if (btnClear) btnClear.style.display = 'none';
+  }
+  if (lista) lista.style.display = 'none';
+}
+
+function limpiarProductoBuscadorPromo(campo) {
+  establecerProductoBuscadorPromo(campo, campo === 'a' ? 0 : '');
+  const inp = document.getElementById(`buscar_producto_${campo === 'b' ? 'b' : 'a'}`);
+  if (inp) inp.focus();
+}
+
+function mostrarResultadosProductoPromo(campo) {
+  filtrarProductosPromo(campo);
+}
+
+function filtrarProductosPromo(campo) {
+  const suf = (campo === 'b') ? 'b' : 'a';
+  const inp = document.getElementById(`buscar_producto_${suf}`);
+  const hidden = document.getElementById(`regla_producto_${suf}`);
+  const btnClear = document.getElementById(`btn_clear_producto_${suf}`);
+  const lista = document.getElementById(`lista_producto_${suf}`);
+  if (!inp || !lista) return;
+
+  const q = (inp.value || '').trim().toLowerCase();
+  if (q === '') {
+    if (hidden) hidden.value = (suf === 'a') ? '0' : '';
+    if (btnClear) btnClear.style.display = 'none';
+  } else {
+    if (btnClear) btnClear.style.display = 'inline-block';
+  }
+
+  const catalogo = obtenerCatalogoProductosPromo();
+  const coincidencias = q === ''
+    ? catalogo.slice(0, 25)
+    : catalogo.filter(p => {
+        const hay = `${p.nombre || ''} ${p.sku || ''} ${p.marca_nombre || ''} ${p.categoria_nombre || ''} ${p.codigos_barra || ''}`.toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 25);
+
+  let html = '';
+  if (suf === 'a') {
+    html += `<div onmousedown="seleccionarProductoPromo('a', 0)"
+      style="padding: 8px 12px; cursor: pointer; font-size: 0.80rem; color: #7a6b5d; border-bottom: 1px solid #f0e7d8; background: #faf7f2;">
+      -- Cualquier Producto / No específico --
+    </div>`;
+  }
+
+  if (coincidencias.length === 0) {
+    html += `<div style="padding: 12px; text-align: center; font-size: 0.82rem; color: #9c8c7c;">
+      No se encontraron productos para "${escaparHtmlPromo(inp.value)}".
+    </div>`;
+  } else {
+    html += coincidencias.map(p => {
+      const sub = [p.sku, p.marca_nombre, p.categoria_nombre].filter(Boolean).join(' • ');
+      return `<div onmousedown="seleccionarProductoPromo('${suf}', ${parseInt(p.id, 10)})"
+        style="padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #f4ede1; transition: background 0.12s;"
+        onmouseover="this.style.background='#fbf5ea'" onmouseout="this.style.background='#fff'">
+        <div style="font-weight: 700; font-size: 0.85rem; color: #211813;">${escaparHtmlPromo(p.nombre)}</div>
+        <div style="font-size: 0.74rem; color: #8a755f; margin-top: 2px;">${escaparHtmlPromo(sub)}</div>
+      </div>`;
+    }).join('');
+  }
+
+  lista.innerHTML = html;
+  lista.style.display = 'block';
+}
+
+function seleccionarProductoPromo(campo, prodId) {
+  establecerProductoBuscadorPromo(campo, prodId);
+}
+
+document.addEventListener('click', (e) => {
+  ['a', 'b'].forEach(suf => {
+    const grp = document.getElementById(suf === 'a' ? 'grupoProductoA' : 'grupoProductoB');
+    const lista = document.getElementById(`lista_producto_${suf}`);
+    if (lista && grp && !grp.contains(e.target)) {
+      lista.style.display = 'none';
+    }
+  });
+});
 
 (() => {
   const _urlMsg = new URLSearchParams(window.location.search).get('msg');
