@@ -277,13 +277,7 @@ if ($pdo) {
         </div>
       <?php endif; ?>
 
-      <div class="info-nota-delivery">
-        <span>ℹ️</span>
-        <span>
-          Los empleados con cargo de <strong>Repartidor / Delivery</strong> están excluidos de este mantenimiento; sus turnos se configuran en
-          <a href="../../Ventas y Facturacion/Delivery/delivery.php" style="color: #9f6728; font-weight: 700; text-decoration: underline;">Despacho Delivery</a>.
-        </span>
-      </div>
+
 
       <!-- TARJETA PRINCIPAL DE TABLA -->
       <div class="table-card">

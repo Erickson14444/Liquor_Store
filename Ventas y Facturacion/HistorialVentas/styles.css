@@ -260,12 +260,12 @@
 
 /* ---------- Modales ---------- */
 .hv-modal-comprobante {
-    max-width: 1020px;
-    width: 94vw;
+    max-width: 1200px !important;
+    width: 96vw !important;
 }
 
 .hv-modal-body-scroll {
-    max-height: 82vh;
+    max-height: 86vh !important;
     overflow-y: auto;
 }
 
