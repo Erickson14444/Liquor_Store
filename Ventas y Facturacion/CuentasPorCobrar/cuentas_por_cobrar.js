@@ -12,6 +12,7 @@ let SIMBOLO_ACTUAL_SELECCION = 'RD$';
 let SALDO_FAVOR_CXC_DISPONIBLE = 0.00;
 let AJUSTE_SALDO_CXC_ACTUAL = 0.00;
 let procesandoCobro = false;
+let procesandoAnulacionRecibo = false;
 
 let FACTURAS_SELECCIONADAS = new Map();
 let PAGOS_SPLIT_COBROS = [];
@@ -23,7 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            ['modalCobro', 'modalAjusteCxc', 'modalCargo', 'modalDetalleRecibo'].forEach(cerrarModal);
+            ['modalCobro', 'modalAjusteCxc', 'modalCargo', 'modalDetalleRecibo', 'modalAnularRecibo'].forEach(cerrarModal);
         }
     });
 });
@@ -756,6 +757,62 @@ async function procesarLiquidacionCobro(e) {
 }
 
 // ============================================================================
+// MODAL ANULAR RECIBO DE INGRESO (CONTRA-ASIENTO BANCARIO + PIN SUPERVISOR)
+// ============================================================================
+function abrirModalAnularRecibo(reciboId, numeroRecibo, clienteNombre, montoRecibido, simbolo = 'RD$') {
+    const form = document.getElementById('formAnularRecibo');
+    if (form) form.reset();
+
+    document.getElementById('anularReciboId').value = reciboId;
+    document.getElementById('anularReciboNumero').textContent = numeroRecibo || ('#' + reciboId);
+    document.getElementById('anularReciboCliente').textContent = clienteNombre || '—';
+    document.getElementById('anularReciboMonto').textContent = fmtMoney(montoRecibido, simbolo);
+
+    document.getElementById('modalAnularRecibo').classList.add('active');
+}
+
+async function procesarAnulacionRecibo(e) {
+    e.preventDefault();
+    if (procesandoAnulacionRecibo) return;
+
+    const btn = document.getElementById('btnConfirmarAnulacionRecibo');
+    const txtOri = btn ? btn.innerHTML : '🚫 Confirmar Anulación';
+
+    procesandoAnulacionRecibo = true;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Anulando recibo...';
+    }
+
+    const formData = new FormData(document.getElementById('formAnularRecibo'));
+    formData.append('accion', 'anular_recibo_ingreso');
+
+    try {
+        const resp = await fetch('procesar_cxc.php?accion=anular_recibo_ingreso', {
+            method: 'POST',
+            body: formData
+        });
+        const data = await leerJsonSeguro(resp);
+
+        if (data.ok) {
+            mostrarToastSistema('¡Recibo anulado! ' + data.mensaje);
+            cerrarModal('modalAnularRecibo');
+            setTimeout(() => window.location.reload(), 1200);
+        } else {
+            mostrarToastSistema('Error al anular recibo: ' + data.mensaje);
+        }
+    } catch (err) {
+        mostrarToastSistema('Error de conexión al anular recibo: ' + err.message);
+    } finally {
+        procesandoAnulacionRecibo = false;
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = txtOri;
+        }
+    }
+}
+
+// ============================================================================
 // MODAL AJUSTE, CONDONACIÓN E INCOBRABLES
 // ============================================================================
 function abrirModalAjusteCxc(cxcId, clienteNombre, saldoActual, simbolo = 'RD$') {
@@ -1050,7 +1107,7 @@ async function procesarRegistroCargo(e) {
 }
 
 // ============================================================================
-// MODAL DETALLE RECIBO DE INGRESO
+// MODAL DETALLE RECIBO DE INGRESO (INCLUYE ANULACIÓN Y CONTRA-ASIENTOS)
 // ============================================================================
 async function verDetalleRecibo(reciboId) {
     const modal = document.getElementById('modalDetalleRecibo');
@@ -1068,6 +1125,14 @@ async function verDetalleRecibo(reciboId) {
 
         const r = data.recibo;
         const sim = r.moneda_simbolo || 'RD$';
+        const esAnulado = String(r.estado || 'ACTIVO').toUpperCase() === 'ANULADO';
+
+        const bannerAnulacion = esAnulado ? `
+            <div style="background: #fdf0ee; border: 1px solid #f5c6c0; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.82rem; color: #7f1d1d;">
+                <div style="font-weight: 700; margin-bottom: 4px;">🚫 RECIBO ANULADO — Deuda CxC restaurada</div>
+                <div><strong>Supervisor:</strong> ${escHtml(r.supervisor_anulacion_nombre || 'Supervisor')} • <strong>Fecha:</strong> ${escHtml(String(r.fecha_anulacion || '').slice(0, 16) || '—')}</div>
+                <div style="margin-top: 2px;"><strong>Motivo:</strong> ${escHtml(r.motivo_anulacion || 'Sin detalle')}</div>
+            </div>` : '';
 
         const htmlFacturas = (data.facturas || []).map(f => `
             <tr>
@@ -1103,15 +1168,34 @@ async function verDetalleRecibo(reciboId) {
                 </div>`;
         }).join('');
 
+        const revs = Array.isArray(data.reversiones_bancarias) ? data.reversiones_bancarias : [];
+        const htmlReversiones = revs.length > 0 ? `
+            <h4 style="font-size: 0.9rem; font-weight: 700; margin: 16px 0 8px; color: #b53d32;">Contra-asientos Bancarios Generados</h4>
+            <div style="background: #fff8f7; border: 1px solid #f5c6c0; border-radius: 6px; padding: 10px 14px;">
+                ${revs.map(rv => `
+                    <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #f3d5d1; font-size: 0.84rem;">
+                        <div>
+                            <strong>${escHtml(rv.tipo_movimiento)}</strong>
+                            <span style="color: var(--text-muted); font-size: 0.78rem;">(${escHtml(rv.nombre_banco)} • Ref: ${escHtml(rv.referencia)} • ${escHtml(rv.fecha_movimiento || '')})</span>
+                        </div>
+                        <div style="font-family: var(--font-mono); font-weight: 700; color: #b53d32;">-${fmtMoney(rv.monto, sim)}</div>
+                    </div>
+                `).join('')}
+            </div>` : '';
+
         body.innerHTML = `
+            ${bannerAnulacion}
             <div style="border-bottom: 1px solid #eae3d5; padding-bottom: 14px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                 <div>
-                    <h2 style="font-size: 1.25rem; font-weight: 700; color: #a66e2e; margin-bottom: 2px;">Recibo de Ingreso ${escHtml(r.numero_recibo)}</h2>
-                    <div style="font-size: 0.82rem; color: var(--text-muted);">Fecha: ${escHtml(String(r.fecha_recibo || '').slice(0, 16))}</div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <h2 style="font-size: 1.25rem; font-weight: 700; color: #a66e2e; margin: 0;">Recibo de Ingreso ${escHtml(r.numero_recibo)}</h2>
+                        <span class="${esAnulado ? 'badge-anulada' : 'badge-al-dia'}">${esAnulado ? 'ANULADO' : 'ACTIVO'}</span>
+                    </div>
+                    <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 2px;">Fecha: ${escHtml(String(r.fecha_recibo || '').slice(0, 16))}</div>
                 </div>
                 <div style="text-align: right;">
                     <div style="font-size: 0.76rem; color: var(--text-muted); text-transform: uppercase;">Total Cobrado</div>
-                    <div style="font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); color: #2e7d52;">${fmtMoney(r.monto_total_recibido, sim)}</div>
+                    <div style="font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); color: ${esAnulado ? '#8c8173' : '#2e7d52'}; ${esAnulado ? 'text-decoration: line-through;' : ''}">${fmtMoney(r.monto_total_recibido, sim)}</div>
                     ${Number(r.saldo_a_favor_generado) > 0 ? `<div style="font-size: 0.78rem; color: #b78103; font-weight: 700;">+ ${fmtMoney(r.saldo_a_favor_generado, sim)} Saldo a Favor</div>` : ''}
                 </div>
             </div>
@@ -1140,6 +1224,7 @@ async function verDetalleRecibo(reciboId) {
 
             <h4 style="font-size: 0.9rem; font-weight: 700; margin-bottom: 8px;">Instrumentos de Pago Recibidos (Split)</h4>
             <div style="background: #ffffff; border: 1px solid #eae3d5; border-radius: 6px; padding: 10px 14px;">${htmlPagos}</div>
+            ${htmlReversiones}
         `;
     } catch (e) {
         body.innerHTML = `<div style="color: #b53d32; padding: 16px;">Error de conexión: ${escHtml(e.message)}</div>`;

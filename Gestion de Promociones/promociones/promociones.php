@@ -8,14 +8,14 @@
 require_once __DIR__ . '/../../config/conexion.php';
 
 $promociones = [];
-$productos   = [];
-$marcas      = [];
-$categorias  = [];
+$productos = [];
+$marcas = [];
+$categorias = [];
 
 if ($pdo) {
-    try {
-        // 1. Obtener campañas principales y sus días en promociones.promociones_dias
-        $stmtCamp = $pdo->query("
+  try {
+    // 1. Obtener campañas principales y sus días en promociones.promociones_dias
+    $stmtCamp = $pdo->query("
             SELECT pc.*,
                    COALESCE((
                        SELECT STRING_AGG(pdi.dia_semana::text, ',' ORDER BY pdi.dia_semana ASC)
@@ -25,33 +25,34 @@ if ($pdo) {
             FROM promociones.promociones_campanas pc
             ORDER BY pc.fecha_inicio DESC, pc.id DESC
         ");
-        $campanasRaw = $stmtCamp->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $campanasRaw = $stmtCamp->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        $nombresCortosDia = [1 => 'Lun', 2 => 'Mar', 3 => 'Mié', 4 => 'Jue', 5 => 'Vie', 6 => 'Sáb', 7 => 'Dom'];
-        foreach ($campanasRaw as &$cRow) {
-            $dNums = trim($cRow['dias_nums'] ?? '');
-            $partes = array_values(array_unique(array_filter(array_map('intval', explode(',', $dNums)), function ($n) {
-                return $n >= 1 && $n <= 7;
-            })));
-            sort($partes);
-            if (empty($partes)) {
-                $partes = [1, 2, 3, 4, 5, 6, 7];
-            }
-            $cRow['dias_array'] = $partes;
-            if (count($partes) === 7) {
-                $cRow['dias_semana'] = 'Lun a Dom (Todos)';
-            } else {
-                $labels = [];
-                foreach ($partes as $dn) {
-                    if (isset($nombresCortosDia[$dn])) $labels[] = $nombresCortosDia[$dn];
-                }
-                $cRow['dias_semana'] = implode(', ', $labels);
-            }
+    $nombresCortosDia = [1 => 'Lun', 2 => 'Mar', 3 => 'Mié', 4 => 'Jue', 5 => 'Vie', 6 => 'Sáb', 7 => 'Dom'];
+    foreach ($campanasRaw as &$cRow) {
+      $dNums = trim($cRow['dias_nums'] ?? '');
+      $partes = array_values(array_unique(array_filter(array_map('intval', explode(',', $dNums)), function ($n) {
+        return $n >= 1 && $n <= 7;
+      })));
+      sort($partes);
+      if (empty($partes)) {
+        $partes = [1, 2, 3, 4, 5, 6, 7];
+      }
+      $cRow['dias_array'] = $partes;
+      if (count($partes) === 7) {
+        $cRow['dias_semana'] = 'Lun a Dom (Todos)';
+      } else {
+        $labels = [];
+        foreach ($partes as $dn) {
+          if (isset($nombresCortosDia[$dn]))
+            $labels[] = $nombresCortosDia[$dn];
         }
-        unset($cRow);
+        $cRow['dias_semana'] = implode(', ', $labels);
+      }
+    }
+    unset($cRow);
 
-        // 2. Obtener todos los detalles de reglas (incluyendo id BIGSERIAL y condicion_marca_id)
-        $stmtDet = $pdo->query("
+    // 2. Obtener todos los detalles de reglas (incluyendo id BIGSERIAL y condicion_marca_id)
+    $stmtDet = $pdo->query("
             SELECT pd.id,
                    pd.promocion_id,
                    pd.condicion_producto_id,
@@ -83,27 +84,27 @@ if ($pdo) {
             LEFT JOIN inventario.categoria_producto cp ON pd.condicion_categoria_id = cp.id
             ORDER BY pd.id ASC
         ");
-        $detallesRaw = $stmtDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $detallesRaw = $stmtDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        $detallesPorCampana = [];
-        foreach ($detallesRaw as $d) {
-            if (!empty($d['beneficio_porcentaje'])) {
-                $pVal = floatval($d['beneficio_porcentaje']);
-                if ($pVal > 0 && $pVal < 1) {
-                    $pVal = round($pVal * 100, 2);
-                }
-                $d['beneficio_porcentaje'] = $pVal;
-            }
-            $detallesPorCampana[$d['promocion_id']][] = $d;
+    $detallesPorCampana = [];
+    foreach ($detallesRaw as $d) {
+      if (!empty($d['beneficio_porcentaje'])) {
+        $pVal = floatval($d['beneficio_porcentaje']);
+        if ($pVal > 0 && $pVal < 1) {
+          $pVal = round($pVal * 100, 2);
         }
+        $d['beneficio_porcentaje'] = $pVal;
+      }
+      $detallesPorCampana[$d['promocion_id']][] = $d;
+    }
 
-        foreach ($campanasRaw as $c) {
-            $c['reglas'] = $detallesPorCampana[$c['id']] ?? [];
-            $promociones[] = $c;
-        }
+    foreach ($campanasRaw as $c) {
+      $c['reglas'] = $detallesPorCampana[$c['id']] ?? [];
+      $promociones[] = $c;
+    }
 
-        // 3. Catálogo de Productos con nombre real, SKU, marca, categoría y códigos de barra
-        $productos = $pdo->query("
+    // 3. Catálogo de Productos con nombre real, SKU, marca, categoría y códigos de barra
+    $productos = $pdo->query("
             SELECT pm.id,
                    pm.sku,
                    COALESCE(
@@ -125,22 +126,23 @@ if ($pdo) {
             ORDER BY nombre ASC, pm.sku ASC
         ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // 4. Catálogo de Marcas (excluyendo el comodín id = 0)
-        $marcas = $pdo->query("
+    // 4. Catálogo de Marcas (excluyendo el comodín id = 0)
+    $marcas = $pdo->query("
             SELECT id, nombre
             FROM inventario.marca
             WHERE id > 0 AND estado = 'ACTIVO'
             ORDER BY nombre ASC
         ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-        // 5. Catálogo de Categorías (excluyendo el comodín id = 0)
-        $categorias = $pdo->query("
+    // 5. Catálogo de Categorías (excluyendo el comodín id = 0)
+    $categorias = $pdo->query("
             SELECT id, nombre
             FROM inventario.categoria_producto
             WHERE id > 0 AND estado = 'ACTIVO'
             ORDER BY nombre ASC
         ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    } catch (Throwable $e) {}
+  } catch (Throwable $e) {
+  }
 }
 
 $msg = $_GET['msg'] ?? '';
@@ -148,12 +150,14 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 ?>
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House &amp; Ice • Gestión de Promociones</title>
   <link rel="stylesheet" href="../styles.css?v=17" />
 </head>
+
 <body>
 
   <!-- BARRA SUPERIOR -->
@@ -196,7 +200,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
       <div class="page-header">
         <div>
           <h1 class="page-title">Gestión de Promociones y Motor de Reglas</h1>
-          <p class="page-subtitle">Proceso de registro de campañas y carrito de reglas automáticas (Volumen, Happy Hour, Cross-Selling, Temporadas y Cupones)</p>
+          <p class="page-subtitle">Proceso de registro de campañas y carrito de reglas automáticas (Volumen, Happy Hour,
+            Cross-Selling, Temporadas y Cupones)</p>
         </div>
 
         <div style="display: flex; gap: 10px; align-items: center;">
@@ -216,12 +221,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 
           <div class="search-box" style="width: 300px;">
             <span class="search-icon">🔍</span>
-            <input
-              type="text"
-              id="buscador"
-              placeholder="Buscar por campaña, tipo, marca o producto..."
-              oninput="filtrarTabla()"
-            />
+            <input type="text" id="buscador" placeholder="Buscar por campaña, tipo, marca o producto..."
+              oninput="filtrarTabla()" />
           </div>
         </div>
 
@@ -242,7 +243,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
               <?php if (empty($promociones)): ?>
                 <tr>
                   <td colspan="7" class="text-center" style="padding: 30px; color: #888;">
-                    No hay campañas registradas. Haz clic en <strong>+ Nueva Campaña Promocional</strong> para configurar reglas.
+                    No hay campañas registradas. Haz clic en <strong>+ Nueva Campaña Promocional</strong> para configurar
+                    reglas.
                   </td>
                 </tr>
               <?php else: ?>
@@ -251,30 +253,42 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                   $reglasCamp = $pr['reglas'] ?? [];
                   $textoBusqueda = $pr['nombre_promocion'] . ' ' . $pr['tipo_promocion'];
                   foreach ($reglasCamp as $rc) {
-                      $textoBusqueda .= ' ' . ($rc['producto_sku'] ?? '') . ' ' . ($rc['producto_nombre'] ?? '') . ' ' . ($rc['marca_nombre'] ?? '') . ' ' . ($rc['categoria_nombre'] ?? '');
+                    $textoBusqueda .= ' ' . ($rc['producto_sku'] ?? '') . ' ' . ($rc['producto_nombre'] ?? '') . ' ' . ($rc['marca_nombre'] ?? '') . ' ' . ($rc['categoria_nombre'] ?? '');
                   }
-                ?>
+                  ?>
                   <tr class="fila-promo" data-texto="<?= strtolower(htmlspecialchars($textoBusqueda)) ?>">
                     <td>
-                      <strong style="color: #211813; font-size: 0.96em;"><?= htmlspecialchars($pr['nombre_promocion']) ?></strong>
+                      <strong
+                        style="color: #211813; font-size: 0.96em;"><?= htmlspecialchars($pr['nombre_promocion']) ?></strong>
                       <?php if (floatval($pr['monto_minimo_factura']) > 0): ?>
-                        <div style="font-size: 0.78em; color: #8a7b70;">Mínimo factura: RD$ <?= number_format(floatval($pr['monto_minimo_factura']), 2) ?></div>
+                        <div style="font-size: 0.78em; color: #8a7b70;">Mínimo factura: RD$
+                          <?= number_format(floatval($pr['monto_minimo_factura']), 2) ?>
+                        </div>
                       <?php endif; ?>
                       <div style="font-size: 0.75em; color: #a66e2e; font-weight: 600; margin-top: 2px;">
                         <?= count($reglasCamp) ?> regla(s) asociada(s)
                       </div>
                     </td>
                     <td>
-                      <span class="badge" style="background: #eadecd; color: #5a3818; font-weight: 700;"><?= htmlspecialchars($pr['tipo_promocion']) ?></span>
+                      <span class="badge"
+                        style="background: #eadecd; color: #5a3818; font-weight: 700;"><?= htmlspecialchars($pr['tipo_promocion']) ?></span>
                     </td>
                     <td style="white-space: nowrap;">
-                      <div style="font-size: 0.84em; color: #333;">Desde: <strong><?= htmlspecialchars($pr['fecha_inicio']) ?></strong></div>
-                      <div style="font-size: 0.84em; color: #333;">Hasta: <strong><?= htmlspecialchars($pr['fecha_fin']) ?></strong></div>
+                      <div style="font-size: 0.84em; color: #333;">Desde:
+                        <strong><?= htmlspecialchars($pr['fecha_inicio']) ?></strong>
+                      </div>
+                      <div style="font-size: 0.84em; color: #333;">Hasta:
+                        <strong><?= htmlspecialchars($pr['fecha_fin']) ?></strong>
+                      </div>
                     </td>
                     <td style="white-space: nowrap;">
-                      <div style="font-size: 0.84em; font-weight: 600; color: #4a3b32;"><?= htmlspecialchars($pr['dias_semana'] ?: 'TODOS') ?></div>
+                      <div style="font-size: 0.84em; font-weight: 600; color: #4a3b32;">
+                        <?= htmlspecialchars($pr['dias_semana'] ?: 'TODOS') ?>
+                      </div>
                       <?php if (!empty($pr['hora_inicio']) && !empty($pr['hora_fin'])): ?>
-                        <div style="font-size: 0.78em; color: #a66e2e; font-weight: 600;">⏰ <?= substr($pr['hora_inicio'], 0, 5) ?> - <?= substr($pr['hora_fin'], 0, 5) ?></div>
+                        <div style="font-size: 0.78em; color: #a66e2e; font-weight: 600;">⏰
+                          <?= substr($pr['hora_inicio'], 0, 5) ?> - <?= substr($pr['hora_fin'], 0, 5) ?>
+                        </div>
                       <?php else: ?>
                         <div style="font-size: 0.76em; color: #888;">Todo el día</div>
                       <?php endif; ?>
@@ -288,44 +302,46 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                             $esCuponTicket = ($pr['tipo_promocion'] === 'CUPON_TICKET');
                             $alcancePartes = [];
                             if ($esCuponTicket) {
-                                $minFac = floatval($pr['monto_minimo_factura'] ?? 0);
-                                $alcanceTexto = $minFac > 0
-                                    ? ('🎟️ Cupón por Factura ≥ RD$ ' . number_format($minFac, 2))
-                                    : '🎟️ Cupón de Descuento en Factura';
+                              $minFac = floatval($pr['monto_minimo_factura'] ?? 0);
+                              $alcanceTexto = $minFac > 0
+                                ? ('🎟️ Cupón por Factura ≥ RD$ ' . number_format($minFac, 2))
+                                : '🎟️ Cupón de Descuento en Factura';
                             } else {
-                                if (!empty($rc['condicion_producto_id']) && intval($rc['condicion_producto_id']) > 0) {
-                                    $nombreProdChip = !empty($rc['producto_nombre']) ? $rc['producto_nombre'] : ($rc['producto_sku'] ?: ('Prod #' . $rc['condicion_producto_id']));
-                                    $alcancePartes[] = '🍾 ' . $nombreProdChip;
-                                }
-                                if (!empty($rc['marca_id']) && intval($rc['marca_id']) > 0) {
-                                    $alcancePartes[] = '🏷️ Marca: ' . ($rc['marca_nombre'] ?: ('#' . $rc['marca_id']));
-                                }
-                                if (!empty($rc['condicion_categoria_id']) && intval($rc['condicion_categoria_id']) > 0) {
-                                    $alcancePartes[] = '📁 Cat: ' . ($rc['categoria_nombre'] ?: ('#' . $rc['condicion_categoria_id']));
-                                }
-                                $alcanceTexto = !empty($alcancePartes) ? implode(' + ', $alcancePartes) : '🌐 Catálogo General';
+                              if (!empty($rc['condicion_producto_id']) && intval($rc['condicion_producto_id']) > 0) {
+                                $nombreProdChip = !empty($rc['producto_nombre']) ? $rc['producto_nombre'] : ($rc['producto_sku'] ?: ('Prod #' . $rc['condicion_producto_id']));
+                                $alcancePartes[] = '🍾 ' . $nombreProdChip;
+                              }
+                              if (!empty($rc['marca_id']) && intval($rc['marca_id']) > 0) {
+                                $alcancePartes[] = '🏷️ Marca: ' . ($rc['marca_nombre'] ?: ('#' . $rc['marca_id']));
+                              }
+                              if (!empty($rc['condicion_categoria_id']) && intval($rc['condicion_categoria_id']) > 0) {
+                                $alcancePartes[] = '📁 Cat: ' . ($rc['categoria_nombre'] ?: ('#' . $rc['condicion_categoria_id']));
+                              }
+                              $alcanceTexto = !empty($alcancePartes) ? implode(' + ', $alcancePartes) : '🌐 Catálogo General';
                             }
 
                             $porcVal = !empty($rc['beneficio_porcentaje']) ? floatval($rc['beneficio_porcentaje']) : 0;
                             if ($porcVal > 0 && $porcVal < 1) {
-                                $porcVal = round($porcVal * 100, 2);
+                              $porcVal = round($porcVal * 100, 2);
                             }
                             $porcTexto = ($porcVal > 0)
-                                ? ((floor($porcVal) == $porcVal) ? number_format($porcVal, 0) : rtrim(rtrim(number_format($porcVal, 2, '.', ''), '0'), '.'))
-                                : '';
-                          ?>
+                              ? ((floor($porcVal) == $porcVal) ? number_format($porcVal, 0) : rtrim(rtrim(number_format($porcVal, 2, '.', ''), '0'), '.'))
+                              : '';
+                            ?>
                             <div class="rule-chip">
                               <strong><?= htmlspecialchars($alcanceTexto) ?></strong>
                               <?php if (!$esCuponTicket): ?>
                                 <span>(Cant &ge; <?= intval($rc['cantidad_requerida']) ?>)</span>
                               <?php endif; ?>
                               <?php if (!$esCuponTicket && !empty($rc['beneficio_producto_id']) && intval($rc['beneficio_producto_id']) > 0): ?>
-                                <span>&rarr; Combo: <strong><?= htmlspecialchars($rc['beneficio_producto_nombre'] ?: ($rc['beneficio_producto_sku'] ?: ('Prod #' . $rc['beneficio_producto_id']))) ?></strong></span>
+                                <span>&rarr; Combo:
+                                  <strong><?= htmlspecialchars($rc['beneficio_producto_nombre'] ?: ($rc['beneficio_producto_sku'] ?: ('Prod #' . $rc['beneficio_producto_id']))) ?></strong></span>
                               <?php endif; ?>
                               <?php if ($porcVal > 0): ?>
                                 <span class="rule-chip-benefit">Beneficio: -<?= $porcTexto ?>%</span>
                               <?php elseif (!empty($rc['beneficio_monto_fijo'])): ?>
-                                <span class="rule-chip-benefit">Beneficio: -RD$ <?= number_format(floatval($rc['beneficio_monto_fijo']), 2) ?></span>
+                                <span class="rule-chip-benefit">Beneficio: -RD$
+                                  <?= number_format(floatval($rc['beneficio_monto_fijo']), 2) ?></span>
                               <?php endif; ?>
                             </div>
                           <?php endforeach; ?>
@@ -334,13 +350,15 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                     </td>
                     <td class="text-center" style="white-space: nowrap;">
                       <label class="toggle-wrap" title="Activar o Pausar Campaña en PostgreSQL">
-                        <input type="checkbox" <?= $esActiva ? 'checked' : '' ?> onchange="toggleEstadoPromo(<?= intval($pr['id']) ?>, this.checked, this)" />
+                        <input type="checkbox" <?= $esActiva ? 'checked' : '' ?>
+                          onchange="toggleEstadoPromo(<?= intval($pr['id']) ?>, this.checked, this)" />
                         <span class="toggle-slider"></span>
                         <span class="toggle-text"><?= $esActiva ? 'Activa' : 'Inactiva' ?></span>
                       </label>
                     </td>
                     <td class="text-right action-btns" style="padding-right: 20px;">
-                      <button type="button" class="btn-sm btn-outline" onclick='editarPromo(<?= json_encode($pr, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>)'>Editar</button>
+                      <button type="button" class="btn-sm btn-outline"
+                        onclick='editarPromo(<?= json_encode($pr, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>)'>Editar</button>
                     </td>
                   </tr>
                 <?php endforeach; ?>
@@ -388,14 +406,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
             <div class="form-row-2">
               <div class="form-group">
                 <label for="nombre_promocion" class="form-label">Nombre de la Campaña *</label>
-                <input
-                  type="text"
-                  id="nombre_promocion"
-                  class="form-control"
-                  required
-                  placeholder="Ej. Happy Hour Viernes de Brugal / Combo Romo + Refresco"
-                  maxlength="100"
-                />
+                <input type="text" id="nombre_promocion" class="form-control" required
+                  placeholder="Ej. Happy Hour Viernes de Brugal / Combo Romo + Refresco" maxlength="100" />
               </div>
               <div class="form-group">
                 <label for="tipo_promocion" class="form-label">Tipo de Promoción (Motor de Reglas) *</label>
@@ -416,7 +428,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
               </div>
               <div class="form-group">
                 <label for="fecha_fin" class="form-label">Fecha de Fin *</label>
-                <input type="date" id="fecha_fin" class="form-control" required value="<?= date('Y-m-d', strtotime('+30 days')) ?>" />
+                <input type="date" id="fecha_fin" class="form-control" required
+                  value="<?= date('Y-m-d', strtotime('+30 days')) ?>" />
               </div>
               <div class="form-group">
                 <label for="estado_campana" class="form-label">Estado de la Campaña *</label>
@@ -430,7 +443,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
             </div>
 
             <!-- Sub-bloque Cabecera para HAPPY_HOUR (Horas y Checkboxes de Días en promociones.promociones_dias) -->
-            <div id="bloqueHorarioCabecera" style="display: none; margin-top: 4px; padding-top: 10px; border-top: 1px dashed #e5d8c3;">
+            <div id="bloqueHorarioCabecera"
+              style="display: none; margin-top: 4px; padding-top: 10px; border-top: 1px dashed #e5d8c3;">
               <div class="form-row-2">
                 <div class="form-group">
                   <label for="hora_inicio" class="form-label">⏰ Hora de Inicio (Happy Hour) *</label>
@@ -443,41 +457,41 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
               </div>
 
               <div class="form-group" style="margin-top: 6px; margin-bottom: 0;">
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                <div
+                  style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
                   <label class="form-label" style="margin: 0; font-weight: 700; color: #5a3818;">
                     📅 Días de la Semana Aplicables *
                   </label>
                   <div style="display: flex; gap: 8px;">
-                    <button type="button" class="btn-sm btn-outline" onclick="seleccionarTodosDiasPromo(true)" style="padding: 2px 8px; font-size: 0.74rem;">
+                    <button type="button" class="btn-sm btn-outline" onclick="seleccionarTodosDiasPromo(true)"
+                      style="padding: 2px 8px; font-size: 0.74rem;">
                       Marcar todos
                     </button>
-                    <button type="button" class="btn-sm btn-outline" onclick="seleccionarTodosDiasPromo(false)" style="padding: 2px 8px; font-size: 0.74rem;">
+                    <button type="button" class="btn-sm btn-outline" onclick="seleccionarTodosDiasPromo(false)"
+                      style="padding: 2px 8px; font-size: 0.74rem;">
                       Limpiar
                     </button>
                   </div>
                 </div>
 
-                <div id="contenedorDiasSemana" style="display: grid; grid-template-columns: repeat(7, minmax(95px, 1fr)); gap: 8px; background: #faf6ee; border: 1px solid #e2d1b3; border-radius: 8px; padding: 10px;">
+                <div id="contenedorDiasSemana"
+                  style="display: grid; grid-template-columns: repeat(7, minmax(95px, 1fr)); gap: 8px; background: #faf6ee; border: 1px solid #e2d1b3; border-radius: 8px; padding: 10px;">
                   <?php
-                    $catalogoDiasSemana = [
-                        1 => 'Lunes',
-                        2 => 'Martes',
-                        3 => 'Miércoles',
-                        4 => 'Jueves',
-                        5 => 'Viernes',
-                        6 => 'Sábado',
-                        7 => 'Domingo',
-                    ];
-                    foreach ($catalogoDiasSemana as $numDia => $nombreDia):
-                  ?>
-                    <label style="display: flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5d8c3; border-radius: 6px; padding: 7px 9px; cursor: pointer; font-size: 0.82rem; font-weight: 600; color: #2b1e16; user-select: none;">
-                      <input
-                        type="checkbox"
-                        class="chk-dia-promo"
-                        value="<?= $numDia ?>"
-                        checked
-                        style="width: 15px; height: 15px; accent-color: #a66e2e; cursor: pointer;"
-                      />
+                  $catalogoDiasSemana = [
+                    1 => 'Lunes',
+                    2 => 'Martes',
+                    3 => 'Miércoles',
+                    4 => 'Jueves',
+                    5 => 'Viernes',
+                    6 => 'Sábado',
+                    7 => 'Domingo',
+                  ];
+                  foreach ($catalogoDiasSemana as $numDia => $nombreDia):
+                    ?>
+                    <label
+                      style="display: flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5d8c3; border-radius: 6px; padding: 7px 9px; cursor: pointer; font-size: 0.82rem; font-weight: 600; color: #2b1e16; user-select: none;">
+                      <input type="checkbox" class="chk-dia-promo" value="<?= $numDia ?>" checked
+                        style="width: 15px; height: 15px; accent-color: #a66e2e; cursor: pointer;" />
                       <span><?= htmlspecialchars($nombreDia) ?></span>
                     </label>
                   <?php endforeach; ?>
@@ -486,12 +500,16 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
             </div>
 
             <!-- Sub-bloque Cabecera para CUPON_TICKET (Monto Mínimo de Factura) -->
-            <div class="form-row-2" id="bloqueMontoMinimoCabecera" style="display: none; margin-top: 4px; padding-top: 10px; border-top: 1px dashed #e5d8c3;">
+            <div class="form-row-2" id="bloqueMontoMinimoCabecera"
+              style="display: none; margin-top: 4px; padding-top: 10px; border-top: 1px dashed #e5d8c3;">
               <div class="form-group">
-                <label for="monto_minimo_factura" class="form-label">💵 Monto Mínimo en Factura para Emitir Cupón (RD$) *</label>
-                <input type="number" step="0.01" min="0" id="monto_minimo_factura" class="form-control" value="0.00" placeholder="Ej. 3000.00" />
+                <label for="monto_minimo_factura" class="form-label">💵 Monto Mínimo en Factura para Emitir Cupón (RD$)
+                  *</label>
+                <input type="number" step="0.01" min="0" id="monto_minimo_factura" class="form-control" value="0.00"
+                  placeholder="Ej. 3000.00" />
               </div>
-              <div class="form-group" style="display: flex; align-items: center; padding-top: 18px; color: #7d6752; font-size: 0.83rem;">
+              <div class="form-group"
+                style="display: flex; align-items: center; padding-top: 18px; color: #7d6752; font-size: 0.83rem;">
                 El cupón se generará automáticamente cuando el total facturado alcance o supere este monto mínimo.
               </div>
             </div>
@@ -506,7 +524,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 <span class="promo-step-badge">2</span>
                 <span id="tituloConstructorRegla">Controles Dinámicos • Configurar Regla a Agregar</span>
               </div>
-              <span style="font-size: 0.78rem; color: #8a6d4b;">Puedes agregar múltiples reglas a la misma campaña</span>
+              <span style="font-size: 0.78rem; color: #8a6d4b;">Puedes agregar múltiples reglas a la misma
+                campaña</span>
             </div>
 
             <div class="form-row-2" id="filaAlcanceRegla">
@@ -517,11 +536,9 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 <div style="position: relative; display: flex; align-items: center;">
                   <input type="text" id="buscar_producto_a" class="form-control" autocomplete="off"
                     placeholder="🔍 Buscar producto por nombre, SKU, marca o código..."
-                    style="padding-right: 32px;"
-                    onfocus="mostrarResultadosProductoPromo('a')"
+                    style="padding-right: 32px; width: 400px;" onfocus="mostrarResultadosProductoPromo('a')"
                     oninput="filtrarProductosPromo('a')" />
-                  <button type="button" id="btn_clear_producto_a"
-                    onclick="limpiarProductoBuscadorPromo('a')"
+                  <button type="button" id="btn_clear_producto_a" onclick="limpiarProductoBuscadorPromo('a')"
                     title="Quitar producto seleccionado"
                     style="display: none; position: absolute; right: 6px; border: none; background: transparent; color: #8a7b70; cursor: pointer; font-size: 0.9rem; padding: 2px 6px;">✕</button>
                 </div>
@@ -570,12 +587,9 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 <input type="hidden" id="regla_producto_b" value="" />
                 <div style="position: relative; display: flex; align-items: center;">
                   <input type="text" id="buscar_producto_b" class="form-control" autocomplete="off"
-                    placeholder="🔍 Buscar producto beneficio por nombre, SKU o marca..."
-                    style="padding-right: 32px;"
-                    onfocus="mostrarResultadosProductoPromo('b')"
-                    oninput="filtrarProductosPromo('b')" />
-                  <button type="button" id="btn_clear_producto_b"
-                    onclick="limpiarProductoBuscadorPromo('b')"
+                    placeholder="🔍 Buscar producto beneficio por nombre, SKU o marca..." style="padding-right: 32px;"
+                    onfocus="mostrarResultadosProductoPromo('b')" oninput="filtrarProductosPromo('b')" />
+                  <button type="button" id="btn_clear_producto_b" onclick="limpiarProductoBuscadorPromo('b')"
                     title="Quitar producto seleccionado"
                     style="display: none; position: absolute; right: 6px; border: none; background: transparent; color: #8a7b70; cursor: pointer; font-size: 0.9rem; padding: 2px 6px;">✕</button>
                 </div>
@@ -586,36 +600,26 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
 
               <!-- % Descuento -->
               <div class="form-group" id="grupoBeneficioPorcentaje">
-                <label for="regla_beneficio_porcentaje" class="form-label" id="labelBeneficioPorcentaje">% Descuento (1% - 100%)</label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  max="100"
-                  id="regla_beneficio_porcentaje"
-                  class="form-control"
-                  placeholder="Ej. 15"
-                  oninput="if(this.value) document.getElementById('regla_beneficio_monto_fijo').value = '';"
-                />
+                <label for="regla_beneficio_porcentaje" class="form-label" id="labelBeneficioPorcentaje">% Descuento (1%
+                  - 100%)</label>
+                <input type="number" step="any" min="0.01" max="100" id="regla_beneficio_porcentaje"
+                  class="form-control" placeholder="Ej. 15"
+                  oninput="if(this.value) document.getElementById('regla_beneficio_monto_fijo').value = '';" />
               </div>
 
               <!-- Monto Fijo de Rebaja / Crédito -->
               <div class="form-group" id="grupoBeneficioMonto">
-                <label for="regla_beneficio_monto_fijo" class="form-label" id="labelBeneficioMonto">o Rebaja / Monto Fijo (RD$)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  id="regla_beneficio_monto_fijo"
-                  class="form-control"
+                <label for="regla_beneficio_monto_fijo" class="form-label" id="labelBeneficioMonto">o Rebaja / Monto
+                  Fijo (RD$)</label>
+                <input type="number" step="0.01" min="0.01" id="regla_beneficio_monto_fijo" class="form-control"
                   placeholder="Ej. 250.00"
-                  oninput="if(this.value) document.getElementById('regla_beneficio_porcentaje').value = '';"
-                />
+                  oninput="if(this.value) document.getElementById('regla_beneficio_porcentaje').value = '';" />
               </div>
             </div>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
-              <button type="button" class="btn btn-secondary" id="btnNuevaReglaAdicional" onclick="prepararNuevaRegla()" style="display: none;">
+              <button type="button" class="btn btn-secondary" id="btnNuevaReglaAdicional" onclick="prepararNuevaRegla()"
+                style="display: none;">
                 + Agregar Otra Regla Distinta
               </button>
               <button type="button" class="btn btn-gold" id="btnAccionRegla" onclick="agregarReglaAlCarrito()">
@@ -651,7 +655,8 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 <tbody id="tablaCarritoReglasBody">
                   <tr>
                     <td colspan="6" style="text-align: center; padding: 20px; color: #888;">
-                      El carrito de reglas está vacío. Configura una regla en el paso 2 y presiona <strong>+ Agregar Regla al Carrito</strong>.
+                      El carrito de reglas está vacío. Configura una regla en el paso 2 y presiona <strong>+ Agregar
+                        Regla al Carrito</strong>.
                     </td>
                   </tr>
                 </tbody>
@@ -676,5 +681,5 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   </script>
   <script src="promociones.js?v=10"></script>
 </body>
-</html>
 
+</html>

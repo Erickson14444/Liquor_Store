@@ -87,7 +87,7 @@ function resolverFkUsuarioCxc(PDO $pdo, string $schema, string $tabla, string $c
 }
 
 /**
- * Calcula el saldo a favor real disponible de recibos CxC anteriores del cliente (en una moneda).
+ * Calcula el saldo a favor real disponible de recibos CxC activos anteriores del cliente (en una moneda).
  */
 function obtenerSaldoFavorRecibosCliente(PDO $pdo, string $clienteId, int $monedaId, bool $forUpdate = false): array
 {
@@ -97,6 +97,7 @@ function obtenerSaldoFavorRecibosCliente(PDO $pdo, string $clienteId, int $moned
         FROM ventas.recibos_ingreso_cxc
         WHERE cliente_id = ?
           AND moneda_id = ?
+          AND COALESCE(estado, 'ACTIVO') = 'ACTIVO'
           AND COALESCE(saldo_a_favor_generado, 0) > 0
         ORDER BY id ASC
         {$lock}
@@ -117,9 +118,12 @@ function obtenerSaldoFavorRecibosCliente(PDO $pdo, string $clienteId, int $moned
         SELECT COALESCE(SUM(dp.monto_pagado), 0)
         FROM tesoreria.pago_saldo_favor psf
         JOIN tesoreria.detalles_pago dp ON dp.id = psf.detalle_pago_id
+        LEFT JOIN ventas.recibo_cxc_pagos rcp ON rcp.detalle_pago_id = dp.id
+        LEFT JOIN ventas.recibos_ingreso_cxc rec ON rec.id = rcp.recibo_ingreso_id
         WHERE psf.cliente_id = ?
           AND psf.origen_saldo = 'EXCEDENTE_CXC'
           AND dp.moneda_id = ?
+          AND COALESCE(rec.estado, 'ACTIVO') = 'ACTIVO'
     ");
     $stUsado->execute([$clienteId, $monedaId]);
     $totalUsado = round((float) $stUsado->fetchColumn(), 2);
@@ -887,6 +891,179 @@ try {
             break;
 
         // ====================================================================
+        // FASE 3B: ANULAR RECIBO DE INGRESO CXC (CONTRA-ASIENTO BANCARIO + DEUDA)
+        // ====================================================================
+        case 'anular_recibo_ingreso':
+            if (!$puedeAcceder) {
+                responderCxc(false, 'No cuenta con permisos autorizados para anular recibos de CxC.', [], 403);
+            }
+
+            $reciboId = (int) ($datos['recibo_id'] ?? 0);
+            $motivoAnulacion = trim((string) ($datos['motivo_anulacion'] ?? $datos['justificacion'] ?? ''));
+            $supervisorPost = trim((string) ($datos['supervisor_id'] ?? ''));
+            $pinSupervisor = trim((string) ($datos['pin_supervisor'] ?? ''));
+
+            if ($reciboId <= 0) {
+                throw new Exception('ID de recibo inválido.');
+            }
+            if (mb_strlen($motivoAnulacion, 'UTF-8') < 6) {
+                throw new Exception('Debe especificar el motivo de la anulación (mínimo 6 caracteres).');
+            }
+            if ($pinSupervisor === '') {
+                throw new Exception('El PIN de supervisor es obligatorio para anular un recibo de ingreso.');
+            }
+
+            $supervisorInfo = validarPinSupervisor($pdo, $supervisorPost, $pinSupervisor);
+            $supervisorId = $supervisorInfo['usuario_id'];
+
+            $pdo->beginTransaction();
+
+            // 1. Bloquear el recibo
+            $stRec = $pdo->prepare("
+                SELECT r.id, r.numero_recibo, r.cliente_id, r.sesion_caja_id,
+                       r.monto_total_recibido, r.saldo_a_favor_generado,
+                       COALESCE(r.estado, 'ACTIVO') AS estado,
+                       m.simbolo AS moneda_simbolo,
+                       p.nombre_razon_social AS cliente_nombre
+                FROM ventas.recibos_ingreso_cxc r
+                JOIN tesoreria.monedas m ON m.id = r.moneda_id
+                JOIN identidad.personas p ON p.persona_id = r.cliente_id
+                WHERE r.id = ?
+                FOR UPDATE OF r
+            ");
+            $stRec->execute([$reciboId]);
+            $recRow = $stRec->fetch(PDO::FETCH_ASSOC);
+
+            if (!$recRow) {
+                throw new Exception("El recibo de ingreso #{$reciboId} no existe.");
+            }
+            if (strtoupper((string) $recRow['estado']) === 'ANULADO') {
+                throw new Exception("El recibo {$recRow['numero_recibo']} ya se encuentra ANULADO.");
+            }
+
+            // 2. Proteger Arqueo Ciego POS si el recibo incluyó cobro en caja física ya cerrada
+            if (!empty($recRow['sesion_caja_id'])) {
+                $stSes = $pdo->prepare("SELECT estado FROM ventas.sesiones_caja WHERE id = ?");
+                $stSes->execute([(int) $recRow['sesion_caja_id']]);
+                $estSes = strtoupper((string) ($stSes->fetchColumn() ?: ''));
+                if ($estSes === 'CERRADA') {
+                    throw new Exception(
+                        "No se puede anular el recibo {$recRow['numero_recibo']} porque incluye pagos en caja física " .
+                        "(Sesión #{$recRow['sesion_caja_id']}) que ya fue CERRADA y arqueada."
+                    );
+                }
+            }
+
+            // 3. Si el recibo usó alguna Nota de Crédito B04, restaurar su saldo disponible
+            $stB04 = $pdo->prepare("
+                SELECT psf.documento_origen_id, dp.monto_pagado
+                FROM ventas.recibo_cxc_pagos rcp
+                JOIN tesoreria.detalles_pago dp ON dp.id = rcp.detalle_pago_id
+                JOIN tesoreria.pago_saldo_favor psf ON psf.detalle_pago_id = dp.id
+                WHERE rcp.recibo_ingreso_id = ?
+                  AND psf.origen_saldo = 'DEVOLUCION_B04'
+            ");
+            $stB04->execute([$reciboId]);
+            $pagosB04 = $stB04->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            foreach ($pagosB04 as $pb) {
+                $stDev = $pdo->prepare("
+                    SELECT id, monto_total, saldo_disponible, fecha_vencimiento_saldo
+                    FROM ventas.devoluciones
+                    WHERE id = ? FOR UPDATE
+                ");
+                $stDev->execute([(int) $pb['documento_origen_id']]);
+                $devRow = $stDev->fetch(PDO::FETCH_ASSOC);
+                if ($devRow) {
+                    $saldoRestaurado = round(min((float) $devRow['monto_total'], (float) $devRow['saldo_disponible'] + (float) $pb['monto_pagado']), 2);
+                    if (!empty($devRow['fecha_vencimiento_saldo']) && $devRow['fecha_vencimiento_saldo'] < date('Y-m-d')) {
+                        $estB04 = 'VENCIDO';
+                    } elseif ($saldoRestaurado >= (float) $devRow['monto_total']) {
+                        $estB04 = 'DISPONIBLE';
+                    } else {
+                        $estB04 = 'USADO_PARCIAL';
+                    }
+                    $pdo->prepare("UPDATE ventas.devoluciones SET saldo_disponible = ?, estado_saldo = ? WHERE id = ?")
+                        ->execute([$saldoRestaurado, $estB04, (int) $devRow['id']]);
+                }
+            }
+
+            // 4. Anular el recibo: el trigger trg_anular_recibo_cxc ejecuta automáticamente:
+            //    - Contra-asiento REVERSION_ENTRADA en tesoreria.movimientos_bancarios
+            //    - Anulación de cheques asociados en tesoreria.pago_cheque
+            //    - Restauración de saldo_pendiente/estado en ventas.cuentas_por_cobrar y ventas.facturas
+            $stUpdRec = $pdo->prepare("
+                UPDATE ventas.recibos_ingreso_cxc
+                SET estado = 'ANULADO',
+                    supervisor_anulacion_id = ?,
+                    motivo_anulacion = ?,
+                    fecha_anulacion = CURRENT_TIMESTAMP
+                WHERE id = ?
+                  AND COALESCE(estado, 'ACTIVO') = 'ACTIVO'
+            ");
+            $stUpdRec->execute([$supervisorId, $motivoAnulacion, $reciboId]);
+
+            if ($stUpdRec->rowCount() <= 0) {
+                throw new Exception("No se pudo anular el recibo {$recRow['numero_recibo']}.");
+            }
+
+            // 5. Consultar contra-asientos bancarios generados por el trigger para auditoría y feedback
+            $stRev = $pdo->prepare("
+                SELECT rev.id, rev.cuenta_bancaria_id, rev.monto, rev.referencia, cb.nombre_banco
+                FROM ventas.recibo_cxc_pagos rcp
+                JOIN tesoreria.movimientos_bancarios orig ON orig.detalle_pago_id = rcp.detalle_pago_id
+                JOIN tesoreria.movimientos_bancarios rev ON rev.movimiento_origen_id = orig.id
+                JOIN tesoreria.cuentas_bancarias cb ON cb.id = rev.cuenta_bancaria_id
+                WHERE rcp.recibo_ingreso_id = ?
+            ");
+            $stRev->execute([$reciboId]);
+            $reversionesBancarias = $stRev->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            $totalRevertidoBanco = 0.00;
+            foreach ($reversionesBancarias as $rb) {
+                $totalRevertidoBanco = round($totalRevertidoBanco + (float) $rb['monto'], 2);
+            }
+
+            registrarAuditoria(
+                $pdo,
+                $usuarioId,
+                $supervisorId,
+                'ANULAR_RECIBO_CXC',
+                'ventas.recibos_ingreso_cxc',
+                [
+                    'recibo_id' => $reciboId,
+                    'numero_recibo' => $recRow['numero_recibo'],
+                    'estado' => 'ACTIVO',
+                    'monto_total_recibido' => (float) $recRow['monto_total_recibido'],
+                ],
+                [
+                    'estado' => 'ANULADO',
+                    'cliente_nombre' => $recRow['cliente_nombre'],
+                    'motivo_anulacion' => $motivoAnulacion,
+                    'supervisor_username' => $supervisorInfo['username'],
+                    'reversiones_bancarias' => $reversionesBancarias,
+                    'total_revertido_banco' => $totalRevertidoBanco,
+                ]
+            );
+
+            $pdo->commit();
+
+            $sim = $recRow['moneda_simbolo'] ?: 'RD$';
+            $msgBanco = count($reversionesBancarias) > 0
+                ? " Se generó contra-asiento bancario (REVERSION_ENTRADA) por {$sim} " . number_format($totalRevertidoBanco, 2) . "."
+                : '';
+
+            responderCxc(
+                true,
+                "Recibo {$recRow['numero_recibo']} anulado por {$supervisorInfo['nombre_completo']}. La deuda en CxC fue restaurada.{$msgBanco}",
+                [
+                    'recibo_id' => $reciboId,
+                    'reversiones_bancarias' => $reversionesBancarias,
+                ]
+            );
+            break;
+
+        // ====================================================================
         // FASE 4: AJUSTES, CONDONACIONES E INCOBRABLES CON PIN DE SUPERVISOR
         // ====================================================================
         case 'registrar_ajuste':
@@ -1232,7 +1409,7 @@ try {
             break;
 
         // ====================================================================
-        // 5. VER DETALLE DE RECIBO DE INGRESO
+        // 5. VER DETALLE DE RECIBO DE INGRESO (INCLUYE ANULACIÓN Y CONTRA-ASIENTOS)
         // ====================================================================
         case 'ver_detalle_recibo':
             $reciboId = (int) ($datos['recibo_id'] ?? 0);
@@ -1243,6 +1420,9 @@ try {
             $stmtCab = $pdo->prepare("
                 SELECT r.id, r.numero_recibo, r.fecha_recibo,
                        r.monto_total_recibido, r.saldo_a_favor_generado,
+                       COALESCE(r.estado, 'ACTIVO') AS estado,
+                       r.motivo_anulacion, r.fecha_anulacion,
+                       COALESCE(sup_p.nombre_razon_social, sup_u.username) AS supervisor_anulacion_nombre,
                        m.simbolo AS moneda_simbolo,
                        p.nombre_razon_social AS cliente_nombre,
                        p.documento_identidad AS cliente_rnc,
@@ -1256,6 +1436,8 @@ try {
                 JOIN tesoreria.monedas m ON m.id = r.moneda_id
                 LEFT JOIN seguridad.usuarios u ON (u.usuario_id = r.cajero_id OR u.persona_id = r.cajero_id)
                 LEFT JOIN identidad.personas caj_p ON caj_p.persona_id = COALESCE(u.persona_id, r.cajero_id)
+                LEFT JOIN seguridad.usuarios sup_u ON sup_u.usuario_id = r.supervisor_anulacion_id
+                LEFT JOIN identidad.personas sup_p ON sup_p.persona_id = sup_u.persona_id
                 LEFT JOIN ventas.sesiones_caja sc ON sc.id = r.sesion_caja_id
                 LEFT JOIN ventas.cajas_pos cpos ON cpos.id = sc.caja_id
                 WHERE r.id = ?
@@ -1302,10 +1484,23 @@ try {
             $stmtPags->execute([$reciboId]);
             $pagos = $stmtPags->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
+            $stRevs = $pdo->prepare("
+                SELECT rev.id, rev.tipo_movimiento, rev.monto, rev.referencia, rev.fecha_movimiento, cb.nombre_banco
+                FROM ventas.recibo_cxc_pagos rcp
+                JOIN tesoreria.movimientos_bancarios orig ON orig.detalle_pago_id = rcp.detalle_pago_id
+                JOIN tesoreria.movimientos_bancarios rev ON rev.movimiento_origen_id = orig.id
+                JOIN tesoreria.cuentas_bancarias cb ON cb.id = rev.cuenta_bancaria_id
+                WHERE rcp.recibo_ingreso_id = ?
+                ORDER BY rev.id ASC
+            ");
+            $stRevs->execute([$reciboId]);
+            $reversiones = $stRevs->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
             responderCxc(true, 'OK', [
                 'recibo' => $recibo,
                 'facturas' => $facturas,
                 'pagos' => $pagos,
+                'reversiones_bancarias' => $reversiones,
             ]);
             break;
 
@@ -1320,7 +1515,11 @@ try {
 
     $msgDb = $e->getMessage();
     $msg = 'Error de base de datos al procesar Cuentas por Cobrar.';
-    if ($e->getCode() === '23505') {
+    if ($e->getCode() === 'P0001') {
+        $limpio = preg_replace('/^SQLSTATE\[P0001\]:\s*Raise exception:\s*\d*\s*ERROR:\s*/i', '', $msgDb);
+        $partes = preg_split('/\s+CONTEXT:/i', (string) $limpio);
+        $msg = trim($partes[0] ?? $msg);
+    } elseif ($e->getCode() === '23505') {
         if (stripos($msgDb, 'uk_movbanco_ref') !== false) {
             $msg = 'Ese número de referencia bancaria o cheque ya fue registrado en la cuenta seleccionada.';
         } else {

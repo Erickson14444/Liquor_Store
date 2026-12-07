@@ -72,7 +72,8 @@ if ($pdo) {
         $stmtCobrosMes = $pdo->query("
             SELECT COALESCE(SUM(monto_total_recibido * tasa_cambio), 0)
             FROM ventas.recibos_ingreso_cxc
-            WHERE DATE_TRUNC('month', fecha_recibo) = DATE_TRUNC('month', CURRENT_DATE)
+            WHERE COALESCE(estado, 'ACTIVO') = 'ACTIVO'
+              AND DATE_TRUNC('month', fecha_recibo) = DATE_TRUNC('month', CURRENT_DATE)
         ");
         $kpiCobrosMesMto = $stmtCobrosMes ? (float) $stmtCobrosMes->fetchColumn() : 0.00;
     } catch (Throwable $e) {
@@ -184,11 +185,15 @@ if ($pdo) {
     } catch (Throwable $e) {
     }
 
-    // 5. Historial de Recibos de Ingreso
+    // 5. Historial de Recibos de Ingreso (incluye estado de anulación y estado de sesión de caja)
     try {
         $stmtRec = $pdo->query("
             SELECT r.id, r.numero_recibo, r.fecha_recibo,
                    r.monto_total_recibido, r.saldo_a_favor_generado,
+                   COALESCE(r.estado, 'ACTIVO') AS estado,
+                   r.motivo_anulacion, r.fecha_anulacion,
+                   r.sesion_caja_id,
+                   sc.estado AS sesion_caja_estado,
                    m.simbolo AS moneda_simbolo,
                    p.nombre_razon_social AS cliente_nombre,
                    p.documento_identidad AS cliente_rnc,
@@ -318,8 +323,7 @@ if ($pdo) {
                 <div>
                     <h1 class="page-title">💳 Cuentas por Cobrar (CxC)</h1>
                     <p class="page-subtitle">Administración de crédito corporativo y VIP, abonos parciales, Split
-                        Universal de cobros
-                        auditados y ajustes contables.</p>
+                        Universal de cobros auditados y ajustes contables.</p>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                     <button type="button" class="btn btn-primary" onclick="abrirModalCargoNotaDebito()"
@@ -369,7 +373,7 @@ if ($pdo) {
                         <h4>Cobros del Mes</h4>
                         <div class="cxc-kpi-value" style="color: #1e6091;">RD$ <?= number_format($kpiCobrosMesMto, 2) ?>
                         </div>
-                        <div class="cxc-kpi-sub">Ingresos liquidados por recibo</div>
+                        <div class="cxc-kpi-sub">Recibos activos liquidados</div>
                     </div>
                 </div>
             </div>
@@ -618,7 +622,7 @@ if ($pdo) {
                             <span class="badge-count"><?= count($listaRecibos) ?> recibos</span>
                         </div>
                         <span style="font-size: 0.8rem; color: var(--text-muted);">Cobros consolidados con Split
-                            Universal (Caja física y Bancos)</span>
+                            Universal y reversión bancaria auditada</span>
                     </div>
                     <div class="table-wrapper cxc-table-wrap">
                         <table class="data-table cxc-table-compact">
@@ -629,38 +633,50 @@ if ($pdo) {
                                     <th class="text-center">Docs</th>
                                     <th class="text-right">Cobrado / Saldo Favor</th>
                                     <th>Cajero / Canal</th>
-                                    <th class="text-center">Acción</th>
+                                    <th class="text-center">Estado</th>
+                                    <th class="text-center" style="width: 158px;">Acción</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($listaRecibos)): ?>
                                     <tr>
-                                        <td colspan="6"
+                                        <td colspan="7"
                                             style="text-align: center; padding: 32px; color: var(--text-muted);">No se han
                                             emitido recibos de ingreso todavía.</td>
                                     </tr>
                                 <?php else: ?>
                                     <?php foreach ($listaRecibos as $rec):
                                         $simR = $rec['moneda_simbolo'] ?: 'RD$';
+                                        $estRec = strtoupper((string) ($rec['estado'] ?? 'ACTIVO'));
+                                        $esAnuladoRec = ($estRec === 'ANULADO');
+                                        $cajaCerradaRec = !empty($rec['sesion_caja_id']) && strtoupper((string) ($rec['sesion_caja_estado'] ?? '')) === 'CERRADA';
                                         ?>
-                                        <tr>
+                                        <tr style="<?= $esAnuladoRec ? 'opacity: 0.72; background: #faf8f6;' : '' ?>">
                                             <td style="white-space: nowrap;">
                                                 <strong class="code-inline"
-                                                    style="font-size: 0.85rem; color: var(--accent-gold);"><?= htmlspecialchars($rec['numero_recibo']) ?></strong>
+                                                    style="font-size: 0.85rem; color: <?= $esAnuladoRec ? '#8c8173' : 'var(--accent-gold)' ?>; <?= $esAnuladoRec ? 'text-decoration: line-through;' : '' ?>"><?= htmlspecialchars($rec['numero_recibo']) ?></strong>
                                                 <div class="cell-sub">
-                                                    <?= htmlspecialchars(substr((string) $rec['fecha_recibo'], 0, 16)) ?></div>
+                                                    <?= htmlspecialchars(substr((string) $rec['fecha_recibo'], 0, 16)) ?>
+                                                </div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($rec['cliente_nombre']) ?></strong>
                                                 <div class="cell-sub">RNC/Céd:
                                                     <?= htmlspecialchars($rec['cliente_rnc'] ?: 'S/D') ?>
                                                 </div>
+                                                <?php if ($esAnuladoRec && !empty($rec['motivo_anulacion'])): ?>
+                                                    <div class="cxc-doc-concept" style="color: #b53d32;"
+                                                        title="<?= htmlspecialchars($rec['motivo_anulacion']) ?>">
+                                                        Motivo: <?= htmlspecialchars($rec['motivo_anulacion']) ?>
+                                                    </div>
+                                                <?php endif; ?>
                                             </td>
                                             <td class="text-center"><span
                                                     class="badge-al-dia"><?= (int) $rec['total_facturas_canceladas'] ?>
                                                     docs</span></td>
                                             <td class="text-right" style="font-family: var(--font-mono); white-space: nowrap;">
-                                                <div style="font-weight: 700; color: #2e7d52;">
+                                                <div
+                                                    style="font-weight: 700; color: <?= $esAnuladoRec ? '#8c8173' : '#2e7d52' ?>; <?= $esAnuladoRec ? 'text-decoration: line-through;' : '' ?>">
                                                     <?= htmlspecialchars($simR) ?>
                                                     <?= number_format((float) $rec['monto_total_recibido'], 2) ?>
                                                 </div>
@@ -680,8 +696,30 @@ if ($pdo) {
                                                 <?php endif; ?>
                                             </td>
                                             <td class="text-center">
-                                                <button type="button" class="btn btn-sm btn-secondary"
-                                                    onclick="verDetalleRecibo(<?= (int) $rec['id'] ?>)">👁️ Detalle</button>
+                                                <?php if ($esAnuladoRec): ?>
+                                                    <span class="badge-anulada">ANULADO</span>
+                                                <?php else: ?>
+                                                    <span class="badge-al-dia">ACTIVO</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="text-center">
+                                                <div class="cxc-actions-cell">
+                                                    <button type="button" class="btn btn-sm btn-secondary"
+                                                        onclick="verDetalleRecibo(<?= (int) $rec['id'] ?>)">👁️ Detalle</button>
+                                                    <?php if (!$esAnuladoRec): ?>
+                                                        <?php if ($cajaCerradaRec): ?>
+                                                            <button type="button" class="btn btn-sm btn-secondary" disabled
+                                                                title="No anulable: incluye efectivo/tarjeta de una sesión de caja ya cerrada"
+                                                                style="opacity: 0.5; cursor: not-allowed;">🚫</button>
+                                                        <?php else: ?>
+                                                            <button type="button" class="btn btn-sm"
+                                                                onclick="abrirModalAnularRecibo(<?= (int) $rec['id'] ?>, '<?= htmlspecialchars(addslashes($rec['numero_recibo']), ENT_QUOTES) ?>', '<?= htmlspecialchars(addslashes($rec['cliente_nombre']), ENT_QUOTES) ?>', <?= (float) $rec['monto_total_recibido'] ?>, '<?= htmlspecialchars($simR, ENT_QUOTES) ?>')"
+                                                                title="Anular recibo, revertir movimiento bancario y restaurar deuda CxC"
+                                                                style="background: #fdf0ee; color: #b53d32; border: 1px solid #f5c6c0; font-weight: 700;">🚫
+                                                                Anular</button>
+                                                        <?php endif; ?>
+                                                    <?php endif; ?>
+                                                </div>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -759,7 +797,8 @@ if ($pdo) {
                                                     style="color: var(--accent-gold); font-size: 0.84rem;"><?= htmlspecialchars($nd['ncf_nota_debito']) ?></strong>
                                                 <div class="cell-sub">
                                                     <?= htmlspecialchars(substr((string) $nd['fecha_emision'], 0, 16)) ?> •
-                                                    <?= htmlspecialchars($nd['emisor_username']) ?></div>
+                                                    <?= htmlspecialchars($nd['emisor_username']) ?>
+                                                </div>
                                             </td>
                                             <td style="white-space: nowrap;">
                                                 <div style="font-weight: 600; font-size: 0.82rem;">
@@ -791,7 +830,8 @@ if ($pdo) {
                                                 <?php if ($esPend): ?>
                                                     <div class="cell-sub" style="color: #b53d32; font-weight: 600;">Saldo:
                                                         <?= htmlspecialchars($simNd) ?>
-                                                        <?= number_format((float) $nd['saldo_pendiente'], 2) ?></div>
+                                                        <?= number_format((float) $nd['saldo_pendiente'], 2) ?>
+                                                    </div>
                                                 <?php endif; ?>
                                             </td>
                                             <td class="text-center">
@@ -863,7 +903,8 @@ if ($pdo) {
                                             <td style="white-space: nowrap;">
                                                 <strong>#<?= (int) $aj['id'] ?></strong>
                                                 <div class="cell-sub">
-                                                    <?= htmlspecialchars(substr((string) $aj['fecha_ajuste'], 0, 16)) ?></div>
+                                                    <?= htmlspecialchars(substr((string) $aj['fecha_ajuste'], 0, 16)) ?>
+                                                </div>
                                             </td>
                                             <td>
                                                 <strong><?= htmlspecialchars($aj['cliente_nombre']) ?></strong>
@@ -957,8 +998,7 @@ if ($pdo) {
 
                     <div style="margin-bottom: 10px;">
                         <h4 style="font-size: 0.92rem; font-weight: 700; margin-bottom: 2px; color: var(--text-dark);">
-                            1.
-                            Documentos y Facturas a Cobrar / Abonar</h4>
+                            1. Documentos y Facturas a Cobrar / Abonar</h4>
                         <div style="font-size: 0.76rem; color: var(--text-muted);">
                             Edita el campo <strong>Monto a Cobrar / Abonar</strong> para registrar un abono parcial (la
                             deuda quedará en estado <strong>ABONADA</strong> hasta saldarse).
@@ -1240,6 +1280,81 @@ if ($pdo) {
                 <button type="button" class="btn btn-secondary"
                     onclick="cerrarModal('modalDetalleRecibo')">Cerrar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL 5: ANULAR RECIBO DE INGRESO CON PIN DE SUPERVISOR (CONTRA-ASIENTO BANCARIO) -->
+    <div class="modal-overlay" id="modalAnularRecibo">
+        <div class="modal-dialog" style="max-width: 520px;">
+            <div class="modal-header">
+                <h3><span>🚫</span> Anular Recibo de Ingreso (Contra-asiento)</h3>
+                <button type="button" class="modal-close-btn"
+                    onclick="cerrarModal('modalAnularRecibo')">&times;</button>
+            </div>
+            <form id="formAnularRecibo" onsubmit="procesarAnulacionRecibo(event)">
+                <input type="hidden" id="anularReciboId" name="recibo_id" />
+                <div class="modal-body">
+                    <div
+                        style="background: #fbf9f5; border: 1px solid #eae3d5; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px;">
+                        <div style="font-size: 0.76rem; color: var(--text-muted);">Recibo a Anular:</div>
+                        <div style="font-weight: 700; font-size: 1rem; font-family: var(--font-mono); color: #a66e2e;"
+                            id="anularReciboNumero">—</div>
+                        <div style="font-size: 0.82rem; margin-top: 4px;">
+                            Cliente: <strong id="anularReciboCliente">—</strong> • Monto:
+                            <strong id="anularReciboMonto" style="font-family: var(--font-mono); color: #b53d32;">RD$
+                                0.00</strong>
+                        </div>
+                    </div>
+
+                    <div
+                        style="background: #fdf0ee; border: 1px solid #f5c6c0; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.79rem; color: #7f1d1d;">
+                        ⚠️ Esta acción es <strong>irreversible</strong>: generará automáticamente un contra-asiento
+                        bancario (<code>REVERSION_ENTRADA</code>) por las transferencias o cheques depositados y
+                        restaurará la deuda pendiente del cliente en CxC.
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label class="form-label">Motivo de la Anulación <span style="color:red;">*</span></label>
+                        <textarea name="motivo_anulacion" id="motivoAnulacionRecibo" class="form-control" rows="2"
+                            placeholder="Ej: Transferencia no acreditada / comprobante falso / cheque devuelto..."
+                            required minlength="6"></textarea>
+                    </div>
+
+                    <div style="background: #fdf5ea; border: 1px solid #f0d5b0; border-radius: 6px; padding: 12px;">
+                        <div style="font-size: 0.78rem; font-weight: 700; color: #a66e2e; margin-bottom: 8px;">🔒
+                            AUTORIZACIÓN DE SUPERVISOR</div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                            <div>
+                                <label
+                                    style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600;">Supervisor:</label>
+                                <select name="supervisor_id" id="supervisorIdAnularRecibo" class="form-control" required
+                                    style="font-size: 0.8rem;">
+                                    <?php foreach ($supervisoresList as $sup): ?>
+                                        <option value="<?= htmlspecialchars($sup['usuario_id']) ?>">
+                                            <?= htmlspecialchars($sup['nombre_completo']) ?>
+                                            (<?= htmlspecialchars($sup['username']) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-size: 0.72rem; color: var(--text-muted); font-weight: 600;">PIN de
+                                    Autorización:</label>
+                                <input type="password" name="pin_supervisor" id="pinSupervisorAnularRecibo"
+                                    class="form-control" maxlength="6" placeholder="••••" required
+                                    style="letter-spacing: 3px; font-weight: 700; text-align: center;"
+                                    oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6);" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary"
+                        onclick="cerrarModal('modalAnularRecibo')">Cancelar</button>
+                    <button type="submit" class="btn" id="btnConfirmarAnulacionRecibo"
+                        style="background: #b53d32; color: #ffffff; font-weight: 700;">🚫 Confirmar Anulación</button>
+                </div>
+            </form>
         </div>
     </div>
 
