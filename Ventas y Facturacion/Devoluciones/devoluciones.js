@@ -544,3 +544,23 @@ function filtrarTablaDevoluciones() {
     document.getElementById('badgeCountDev').textContent = `${vis} registros`;
     document.getElementById('footerInfoDev').textContent = `Mostrando ${vis} devoluciones`;
 }
+
+
+// Precarga automática al venir desde Despacho Delivery (?factura_id=X&motivo=...)
+document.addEventListener('DOMContentLoaded', async () => {
+    const params = new URLSearchParams(window.location.search);
+    const facId = parseInt(params.get('factura_id') || '0', 10);
+    const motivo = (params.get('motivo') || '').trim();
+
+    if (facId > 0) {
+        abrirModalNuevaDevolucion();
+        await seleccionarFacturaDev(facId);
+        const inpMot = document.getElementById('dev_justificacion');
+        if (inpMot && motivo) {
+            inpMot.value = motivo.slice(0, 255);
+        }
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+    }
+});
