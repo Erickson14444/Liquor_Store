@@ -1,6 +1,9 @@
 let pestanaActiva = new URLSearchParams(window.location.search).get('tab') === 'repartidores' ? 'repartidores' : 'choferes';
 const totalChoferesInicial = document.querySelectorAll('.fila-chofer').length;
 const totalRepartidoresInicial = document.querySelectorAll('.fila-repartidor').length;
+const _datosCondEl = document.getElementById('datosConductores');
+const CHOFERES_LISTA = _datosCondEl ? JSON.parse(_datosCondEl.dataset.choferes || '[]') : [];
+const REPARTIDORES_LISTA = _datosCondEl ? JSON.parse(_datosCondEl.dataset.repartidores || '[]') : [];
 let choferEditandoObj = null;
 
 // ------------------------------------------
@@ -70,6 +73,29 @@ function formatearLicencia(input) {
   if (val.length > 10) formatted += '-' + val.substring(10, 11);
   input.value = formatted;
   input.dataset.prevLicDigits = val;
+
+  // Auto-rellenar si la licencia / cédula (11 dígitos) ya existe al crear Chofer o Repartidor
+  if (val.length === 11) {
+    if (input.id === 'cho_numero_licencia' && document.getElementById('formAccionChofer')?.value === 'crear_chofer') {
+      const existente = CHOFERES_LISTA.find(c =>
+        String(c.numero_licencia || '').replace(/[^0-9]/g, '') === val ||
+        String(c.documento_identidad || '').replace(/[^0-9]/g, '') === val
+      );
+      if (existente) {
+        editarChofer(existente);
+        mostrarToast(`ℹ️ La licencia/cédula ${formatted} ya pertenece a ${existente.nombre_razon_social}. Datos cargados para edición.`);
+      }
+    } else if (input.id === 'rep_numero_licencia' && document.getElementById('formAccionRep')?.value === 'crear_repartidor') {
+      const existente = REPARTIDORES_LISTA.find(r =>
+        String(r.numero_licencia || '').replace(/[^0-9]/g, '') === val ||
+        String(r.documento_identidad || '').replace(/[^0-9]/g, '') === val
+      );
+      if (existente) {
+        editarRepartidor(existente);
+        mostrarToast(`ℹ️ La licencia/cédula ${formatted} ya pertenece a ${existente.nombre_razon_social}. Datos cargados para edición.`);
+      }
+    }
+  }
 }
 
 // ------------------------------------------

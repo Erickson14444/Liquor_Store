@@ -414,7 +414,7 @@ try {
 
         // Validar que el vehículo exista y permita uso en DELIVERY o AMBOS
         $stVeh = $pdo->prepare("
-            SELECT id, placa, tipo_vehiculo, marca, modelo, tipo_uso, activo
+            SELECT id, placa, tipo_vehiculo, marca, modelo, tipo_uso, estado
             FROM ventas.vehiculos
             WHERE id = ?
             LIMIT 1

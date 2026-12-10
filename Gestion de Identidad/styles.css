@@ -2104,4 +2104,51 @@ body {
   color: #ffffff;
 }
 
+/* ============================================================================
+   HORARIOS DE EMPLEADOS • GRILLA DE DÍAS (4+3) Y PÍLDORAS DE HORA
+   ============================================================================ */
+.emp-days-grid {
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  gap: 5px 6px;
+  align-items: center;
+}
+
+.emp-day-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #f6f1e9;
+  color: #4a3a2a;
+  border: 1px solid #e1d5c4;
+  white-space: nowrap;
+}
+
+.emp-time-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.79rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #fbf6ee;
+  color: #5b3d1e;
+  border: 1px solid #e4d3ba;
+}
+
+.emp-time-pill.fin {
+  background: #f4f7f5;
+  color: #2f5b44;
+  border-color: #cde0d5;
+}
+
+
 

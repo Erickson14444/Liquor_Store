@@ -69,21 +69,40 @@ function renderTabla() {
   const q = (inputBuscar ? inputBuscar.value : "").trim().toLowerCase();
   const diaFiltro = filtroDiaSemana ? filtroDiaSemana.value.trim() : "";
 
-  const filtrados = horariosData.filter((item) => {
-    if (diaFiltro !== "" && String(item.dia_semana) !== diaFiltro) {
-      return false;
+  // Agrupar por (empleado_id, hora_inicio, hora_fin) — si la hora es distinta, queda aparte
+  const gruposMap = new Map();
+  horariosData.forEach((item) => {
+    const diaNum = Number(item.dia_semana);
+    if (diaFiltro && String(diaNum) !== String(diaFiltro)) {
+      return;
     }
+    const key = `${item.empleado_id}|${item.hora_inicio}|${item.hora_fin}`;
+    if (!gruposMap.has(key)) {
+      gruposMap.set(key, {
+        empleado_id: item.empleado_id,
+        nombre_razon_social: item.nombre_razon_social || "",
+        codigo_empleado: item.codigo_empleado || "",
+        cargo: item.cargo || "Empleado",
+        estado_laboral: item.estado_laboral || "ACTIVO",
+        hora_inicio: item.hora_inicio || "",
+        hora_fin: item.hora_fin || "",
+        dias: [],
+      });
+    }
+    if (!gruposMap.get(key).dias.includes(diaNum)) {
+      gruposMap.get(key).dias.push(diaNum);
+    }
+  });
+
+  const gruposTodos = Array.from(gruposMap.values());
+  gruposTodos.forEach((g) => g.dias.sort((a, b) => a - b));
+  gruposTodos.sort((a, b) => a.nombre_razon_social.localeCompare(b.nombre_razon_social) || a.hora_inicio.localeCompare(b.hora_inicio));
+
+  const filtrados = gruposTodos.filter((g) => {
     if (!q) return true;
-    const diaNombre = (DIAS_SEMANA[Number(item.dia_semana)] || "").toLowerCase();
-    return (
-      (item.nombre_razon_social || "").toLowerCase().includes(q) ||
-      (item.codigo_empleado || "").toLowerCase().includes(q) ||
-      (item.cargo || "").toLowerCase().includes(q) ||
-      (item.estado_laboral || "").toLowerCase().includes(q) ||
-      diaNombre.includes(q) ||
-      (item.hora_inicio || "").includes(q) ||
-      (item.hora_fin || "").includes(q)
-    );
+    const diasNombres = g.dias.map((d) => DIAS_SEMANA[d] || "").join(" ");
+    const txt = `${g.nombre_razon_social} ${g.codigo_empleado} ${g.cargo} ${g.estado_laboral} ${diasNombres} ${g.hora_inicio} ${g.hora_fin}`.toLowerCase();
+    return txt.includes(q);
   });
 
   tablaBody.innerHTML = "";
@@ -96,48 +115,50 @@ function renderTabla() {
         </td>
       </tr>
     `;
-    badgeCount.textContent = "0 horarios";
+    badgeCount.textContent = "0 turnos";
     footerCount.textContent = "Mostrando 0 horarios de trabajo";
     return;
   }
 
-  filtrados.forEach((item) => {
-    const diaNum = Number(item.dia_semana);
-    const diaTexto = DIAS_SEMANA[diaNum] || `Día ${diaNum}`;
-    const estado = String(item.estado_laboral || "ACTIVO").toUpperCase();
+  filtrados.forEach((g) => {
+    const diasCsv = g.dias.join(",");
+    const diasChipsHtml = g.dias
+      .map((d) => `<span class="emp-day-chip">${escapeHtml(DIAS_SEMANA[d] || `Día ${d}`)}</span>`)
+      .join("");
+    const estado = String(g.estado_laboral || "ACTIVO").toUpperCase();
     const colorEstado = estado === "ACTIVO" ? "#2e7d32" : "#b78103";
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>
-        <div style="font-weight: 700; color: var(--text-dark);">${escapeHtml(item.nombre_razon_social)}</div>
+        <div style="font-weight: 700; color: var(--text-dark);">${escapeHtml(g.nombre_razon_social)}</div>
         <div style="font-size: 0.78rem; color: var(--text-muted);">
-          <span class="code-inline">${escapeHtml(item.codigo_empleado)}</span>
+          <span class="code-inline">${escapeHtml(g.codigo_empleado)}</span>
         </div>
       </td>
       <td>
-        <div style="font-weight: 600; font-size: 0.86rem; color: var(--text-dark);">👔 ${escapeHtml(item.cargo || "Empleado")}</div>
+        <div style="font-weight: 600; font-size: 0.86rem; color: var(--text-dark);">👔 ${escapeHtml(g.cargo || "Empleado")}</div>
         <div style="font-size: 0.75rem; color: var(--text-muted);">
           Estado: <strong style="color: ${colorEstado};">${escapeHtml(estado)}</strong>
         </div>
       </td>
-      <td class="text-center">
-        <span class="badge-dia-horario">${escapeHtml(diaTexto)}</span>
+      <td>
+        <div class="emp-days-grid">${diasChipsHtml}</div>
       </td>
-      <td class="text-center">
-        <span class="code-inline" style="font-weight: 600;">🕒 ${escapeHtml(item.hora_inicio)}</span>
+      <td class="text-center" style="white-space: nowrap;">
+        <span class="emp-time-pill">🕒 ${escapeHtml(g.hora_inicio)}</span>
       </td>
-      <td class="text-center">
-        <span class="code-inline" style="font-weight: 600;">🏁 ${escapeHtml(item.hora_fin)}</span>
+      <td class="text-center" style="white-space: nowrap;">
+        <span class="emp-time-pill fin">🏁 ${escapeHtml(g.hora_fin)}</span>
       </td>
       <td style="text-align: right; white-space: nowrap;">
         <div class="action-btns">
           <button type="button" class="link-edit"
-            onclick="abrirEditarHorario('${escapeJs(item.empleado_id)}', ${diaNum}, '${escapeJs(item.hora_inicio)}')">
+            onclick="abrirEditarHorario('${escapeJs(g.empleado_id)}', '${diasCsv}', '${escapeJs(g.hora_inicio)}', '${escapeJs(g.hora_fin)}')">
             Editar
           </button>
           <button type="button" class="btn-sm btn-danger"
-            onclick="eliminarHorario('${escapeJs(item.empleado_id)}', ${diaNum}, '${escapeJs(item.hora_inicio)}')">
+            onclick="eliminarHorario('${escapeJs(g.empleado_id)}', '${diasCsv}', '${escapeJs(g.hora_inicio)}', '${escapeJs(g.hora_fin)}')">
             Eliminar
           </button>
         </div>
@@ -146,8 +167,8 @@ function renderTabla() {
     tablaBody.appendChild(tr);
   });
 
-  badgeCount.textContent = `${filtrados.length} ${filtrados.length === 1 ? "horario" : "horarios"}`;
-  footerCount.textContent = `Mostrando ${filtrados.length} de ${horariosData.length} horarios asignados`;
+  badgeCount.textContent = `${filtrados.length} ${filtrados.length === 1 ? "turno" : "turnos"} • ${horariosData.length} días`;
+  footerCount.textContent = `Mostrando ${filtrados.length} de ${gruposTodos.length} turnos (${horariosData.length} días asignados)`;
 }
 
 // ============================================================================
@@ -191,22 +212,28 @@ function abrirModalNuevo() {
   horEmpleadoId.focus();
 }
 
-function abrirEditarHorario(empleadoId, diaSemana, horaInicio) {
+function abrirEditarHorario(empleadoId, diasParam, horaInicio, horaFin = "") {
+  const diasArr = String(diasParam || "")
+    .split(",")
+    .map((d) => Number(d.trim()))
+    .filter((d) => d >= 1 && d <= 7);
+  if (diasArr.length === 0) return;
+
   const item = horariosData.find(
     (h) =>
       String(h.empleado_id) === String(empleadoId) &&
-      Number(h.dia_semana) === Number(diaSemana) &&
+      diasArr.includes(Number(h.dia_semana)) &&
       String(h.hora_inicio) === String(horaInicio)
   );
   if (!item) return;
 
   horOrigEmpleadoId.value = item.empleado_id;
-  horOrigDiaSemana.value = item.dia_semana;
+  horOrigDiaSemana.value = diasArr.join(",");
   horOrigHoraInicio.value = item.hora_inicio;
   horEmpleadoId.value = item.empleado_id;
-  seleccionarDiasPreset([Number(item.dia_semana)]);
+  seleccionarDiasPreset(diasArr);
   horHoraInicio.value = item.hora_inicio;
-  horHoraFin.value = item.hora_fin;
+  horHoraFin.value = horaFin || item.hora_fin;
   modalHorarioTitle.textContent = "Editar Horario de Trabajo";
   btnGuardarHorario.textContent = "Actualizar Horario";
   modalHorario.classList.add("open");
@@ -252,7 +279,7 @@ async function guardarHorario(e) {
   fd.append("hora_fin", horaFin);
   if (horOrigEmpleadoId.value) {
     fd.append("orig_empleado_id", horOrigEmpleadoId.value);
-    fd.append("orig_dia_semana", horOrigDiaSemana.value);
+    fd.append("orig_dias_semana", horOrigDiaSemana.value);
     fd.append("orig_hora_inicio", horOrigHoraInicio.value);
   }
 
@@ -277,25 +304,32 @@ async function guardarHorario(e) {
   }
 }
 
-async function eliminarHorario(empleadoId, diaSemana, horaInicio) {
-  const diaTexto = DIAS_SEMANA[Number(diaSemana)] || `Día ${diaSemana}`;
+async function eliminarHorario(empleadoId, diasParam, horaInicio, horaFin = "") {
+  const diasArr = String(diasParam || "")
+    .split(",")
+    .map((d) => Number(d.trim()))
+    .filter((d) => d >= 1 && d <= 7);
+  if (diasArr.length === 0) return;
+
+  const diasTexto = diasArr.map((d) => DIAS_SEMANA[d] || `Día ${d}`).join(", ");
+  const rango = horaFin ? `${horaInicio} - ${horaFin}` : horaInicio;
   const confirmado =
     typeof window.confirmarAccionSistema === "function"
       ? await confirmarAccionSistema({
           titulo: "¿Eliminar Horario?",
-          mensaje: `¿Estás seguro de que deseas eliminar el horario del día ${diaTexto} (${horaInicio})?`,
+          mensaje: `¿Estás seguro de que deseas eliminar el turno (${rango}) de los días: ${diasTexto}?`,
           textoConfirmar: "Sí, Eliminar",
           textoCancelar: "Cancelar",
           tipo: "peligro",
         })
-      : confirm(`¿Eliminar el horario del día ${diaTexto} (${horaInicio})?`);
+      : confirm(`¿Eliminar el turno (${rango}) de los días: ${diasTexto}?`);
 
   if (!confirmado) return;
 
   const fd = new FormData();
   fd.append("action", "eliminar_horario");
   fd.append("empleado_id", empleadoId);
-  fd.append("dia_semana", String(diaSemana));
+  fd.append("dias_semana", diasArr.join(","));
   fd.append("hora_inicio", horaInicio);
 
   try {
@@ -309,7 +343,7 @@ async function eliminarHorario(empleadoId, diaSemana, horaInicio) {
           (h) =>
             !(
               String(h.empleado_id) === String(empleadoId) &&
-              Number(h.dia_semana) === Number(diaSemana) &&
+              diasArr.includes(Number(h.dia_semana)) &&
               String(h.hora_inicio) === String(horaInicio)
             )
         );

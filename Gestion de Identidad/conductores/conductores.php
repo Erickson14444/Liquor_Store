@@ -129,10 +129,10 @@ if ($pdo) {
     // 6. Vehículos habilitados para Delivery (tipo_uso IN ('DELIVERY', 'AMBOS'))
     $vehiculosDeliveryList = $pdo->query("
         SELECT v.id, v.tipo_vehiculo, v.marca, v.modelo, v.anio, v.placa,
-               v.capacidad_max_unidades, v.tipo_uso, v.estado, v.activo
+               v.capacidad_max_unidades, v.tipo_uso, v.estado
         FROM ventas.vehiculos v
         WHERE v.tipo_uso IN ('DELIVERY', 'AMBOS')
-          AND v.activo = TRUE
+          AND v.estado <> 'INACTIVO'
         ORDER BY v.placa ASC
     ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
@@ -714,6 +714,10 @@ $iconosVeh = [
   <!-- TOAST -->
   <div id="toast" class="toast"></div>
 
+  <div id="datosConductores"
+    data-choferes="<?= htmlspecialchars(json_encode($choferes, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>"
+    data-repartidores="<?= htmlspecialchars(json_encode($repartidores, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8') ?>"
+    style="display: none;"></div>
   <script src="conductores.js?v=<?= time() ?>"></script>
 </body>
 

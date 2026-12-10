@@ -79,7 +79,7 @@ if ($pdo) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Horarios de Empleados | House &amp; Ice</title>
-  <link rel="stylesheet" href="../styles.css?v=15" />
+  <link rel="stylesheet" href="../styles.css?v=17" />
   <style>
     /* Selector visual de días (mismo diseño que Horarios de Delivery) */
     .days-header-row {

@@ -58,12 +58,11 @@ function renderizarTabla() {
   if (fc) fc.textContent = `Mostrando ${filtrados.length} de ${vehiculos.length} vehículos`;
 
   if (filtrados.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 30px; color: var(--text-muted);">No se encontraron vehículos registrados con los filtros seleccionados.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 30px; color: var(--text-muted);">No se encontraron vehículos registrados con los filtros seleccionados.</td></tr>`;
     return;
   }
 
   filtrados.forEach(v => {
-    const isActivo = esBoolActivo(v.activo);
     const icono = ICONOS_TIPO[v.tipo_vehiculo] || '🚚';
     const tipoLbl = LABELS_TIPO[v.tipo_vehiculo] || v.tipo_vehiculo;
     const usoLbl = LABELS_USO[v.tipo_uso] || v.tipo_uso;
@@ -104,13 +103,6 @@ function renderizarTabla() {
         <span class="veh-uso-pill veh-uso-${escapeHtml(v.tipo_uso)}">${escapeHtml(usoLbl)}</span>
       </td>
       <td class="text-center">${estadoHtml}</td>
-      <td class="text-center">
-        <label class="toggle-wrap" title="${enRuta ? 'No se puede desactivar mientras está EN RUTA' : 'Activar / Desactivar'}">
-          <input type="checkbox" ${isActivo ? 'checked' : ''} ${enRuta ? 'disabled' : ''} onchange="toggleActivoVehiculo(${Number(v.id)}, this.checked, this)" />
-          <span class="toggle-slider"></span>
-          <span class="toggle-text">${isActivo ? 'Activo' : 'Inactivo'}</span>
-        </label>
-      </td>
       <td class="text-right">
         <button type="button" class="link-edit" onclick="abrirModalVehiculo(${Number(v.id)})">Editar</button>
       </td>
@@ -135,6 +127,52 @@ function formatearPlacaVehiculo(input) {
   const letra = raw[idxLetra];
   const digitos = raw.slice(idxLetra + 1).replace(/[^0-9]/g, '').slice(0, 7);
   input.value = letra + digitos;
+
+  // Si estamos creando un vehículo y la placa ya existe, cargar sus datos automáticamente para editar
+  if (!editandoId && /^[A-Z][0-9]{6,7}$/.test(input.value)) {
+    const existente = vehiculos.find(v => String(v.placa || '').trim().toUpperCase() === input.value);
+    if (existente) {
+      cargarVehiculoEnFormulario(existente);
+      showToast(`ℹ️ La placa ${existente.placa} ya está registrada. Datos cargados para edición.`);
+    }
+  }
+}
+
+function cargarVehiculoEnFormulario(v) {
+  if (!v) return;
+  editandoId = Number(v.id);
+  const selEst = document.getElementById('veh_estado');
+  const optRuta = document.getElementById('optEstadoEnRuta');
+  const avisoRuta = document.getElementById('vehAvisoEnRuta');
+  const inpCajas = document.getElementById('veh_calc_cajas');
+  const selFactor = document.getElementById('veh_calc_factor');
+  if (inpCajas) inpCajas.value = '';
+  if (selFactor) selFactor.value = '24';
+
+  selEst.disabled = false;
+  optRuta.disabled = true;
+  avisoRuta.style.display = 'none';
+
+  document.getElementById('modalTitulo').textContent = `Editar Vehículo (${v.placa})`;
+  document.getElementById('veh_placa').value = v.placa || '';
+  document.getElementById('veh_tipo_vehiculo').value = v.tipo_vehiculo || 'MOTOCICLETA';
+  document.getElementById('veh_marca').value = v.marca || '';
+  document.getElementById('veh_modelo').value = v.modelo || '';
+  document.getElementById('veh_anio').value = v.anio || '';
+  document.getElementById('veh_color').value = v.color || '';
+  document.getElementById('veh_capacidad').value = v.capacidad_max_unidades || '';
+  document.getElementById('veh_tipo_uso').value = v.tipo_uso || 'AMBOS';
+
+  if (v.estado === 'EN_RUTA') {
+    optRuta.disabled = false;
+    selEst.value = 'EN_RUTA';
+    selEst.disabled = true;
+    avisoRuta.style.display = 'block';
+  } else {
+    selEst.value = v.estado || 'DISPONIBLE';
+  }
+  const btn = document.getElementById('btnGuardarVehiculo');
+  if (btn) btn.textContent = 'Guardar Cambios';
 }
 
 function sanitizarColorVehiculo(input) {
@@ -185,29 +223,14 @@ function abrirModalVehiculo(id = null) {
   if (id) {
     const v = vehiculos.find(x => Number(x.id) === Number(id));
     if (!v) return;
-    document.getElementById('modalTitulo').textContent = `Editar Vehículo (${v.placa})`;
-    document.getElementById('veh_placa').value = v.placa || '';
-    document.getElementById('veh_tipo_vehiculo').value = v.tipo_vehiculo || 'MOTOCICLETA';
-    document.getElementById('veh_marca').value = v.marca || '';
-    document.getElementById('veh_modelo').value = v.modelo || '';
-    document.getElementById('veh_anio').value = v.anio || '';
-    document.getElementById('veh_color').value = v.color || '';
-    document.getElementById('veh_capacidad').value = v.capacidad_max_unidades || '';
-    document.getElementById('veh_tipo_uso').value = v.tipo_uso || 'AMBOS';
-
-    if (v.estado === 'EN_RUTA') {
-      optRuta.disabled = false;
-      selEst.value = 'EN_RUTA';
-      selEst.disabled = true;
-      avisoRuta.style.display = 'block';
-    } else {
-      selEst.value = v.estado || 'DISPONIBLE';
-    }
+    cargarVehiculoEnFormulario(v);
   } else {
     document.getElementById('modalTitulo').textContent = 'Nuevo Vehículo';
     document.getElementById('veh_tipo_vehiculo').value = 'FURGONETA';
     document.getElementById('veh_tipo_uso').value = 'AMBOS';
     selEst.value = 'DISPONIBLE';
+    const btn = document.getElementById('btnGuardarVehiculo');
+    if (btn) btn.textContent = 'Guardar Vehículo';
   }
 
   document.getElementById('modalVehiculo').classList.add('open');
@@ -304,7 +327,6 @@ async function cambiarEstadoRapido(id, nuevoEstado) {
       const v = vehiculos.find(x => Number(x.id) === Number(id));
       if (v) {
         v.estado = data.estado;
-        v.activo = data.activo;
       }
       showToast(data.message || 'Estado del vehículo actualizado.');
       renderizarTabla();
@@ -315,33 +337,6 @@ async function cambiarEstadoRapido(id, nuevoEstado) {
   } catch (err) {
     showToast('⚠️ Error al conectar con el servidor.');
     renderizarTabla();
-  }
-}
-
-async function toggleActivoVehiculo(id, checked, inputEl) {
-  const fd = new FormData();
-  fd.append('action', 'toggle_activo');
-  fd.append('id', id);
-  fd.append('activo', checked ? '1' : '0');
-
-  try {
-    const res = await fetch('procesar_vehiculos.php', { method: 'POST', body: fd });
-    const data = await res.json();
-    if (data.status === 'success') {
-      const v = vehiculos.find(x => Number(x.id) === Number(id));
-      if (v) {
-        v.activo = data.activo;
-        v.estado = data.estado;
-      }
-      showToast(data.message || 'Vehículo actualizado.');
-      renderizarTabla();
-    } else {
-      if (inputEl) inputEl.checked = !checked;
-      showToast('⚠️ ' + (data.message || 'No se pudo actualizar el vehículo.'));
-    }
-  } catch (err) {
-    if (inputEl) inputEl.checked = !checked;
-    showToast('⚠️ Error de conexión.');
   }
 }
 

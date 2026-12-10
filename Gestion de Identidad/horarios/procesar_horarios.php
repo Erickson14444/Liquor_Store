@@ -149,7 +149,20 @@ try {
             exit;
         }
 
-        $esEdicion = ($origEmpleadoId !== '' && $origDiaSemana >= 1 && $origDiaSemana <= 7 && $origHoraInicio !== '');
+        $origDiasRaw = trim($_POST['orig_dias_semana'] ?? '');
+        $origDias = [];
+        if ($origDiasRaw !== '') {
+            foreach (explode(',', $origDiasRaw) as $od) {
+                $odNum = intval(trim($od));
+                if ($odNum >= 1 && $odNum <= 7 && !in_array($odNum, $origDias, true)) {
+                    $origDias[] = $odNum;
+                }
+            }
+        } elseif ($origDiaSemana >= 1 && $origDiaSemana <= 7) {
+            $origDias[] = $origDiaSemana;
+        }
+
+        $esEdicion = ($origEmpleadoId !== '' && !empty($origDias) && $origHoraInicio !== '');
         $diasNombres = [
             1 => 'Lunes',
             2 => 'Martes',
@@ -169,10 +182,10 @@ try {
             ";
             $paramsCheck = [':emp' => $empleadoId, ':dia' => $dia];
 
-            if ($esEdicion) {
+            if ($esEdicion && in_array($dia, $origDias, true)) {
                 $sqlCheck .= " AND NOT (empleado_id = :orig_emp AND dia_semana = :orig_dia AND TO_CHAR(hora_inicio, 'HH24:MI') = :orig_ini)";
                 $paramsCheck[':orig_emp'] = $origEmpleadoId;
-                $paramsCheck[':orig_dia'] = $origDiaSemana;
+                $paramsCheck[':orig_dia'] = $dia;
                 $paramsCheck[':orig_ini'] = substr($origHoraInicio, 0, 5);
             }
 
@@ -196,33 +209,25 @@ try {
 
         $datosAnteriores = null;
         if ($esEdicion) {
-            $stmtPrev = $pdo->prepare("
-                SELECT empleado_id, dia_semana,
-                       TO_CHAR(hora_inicio, 'HH24:MI') AS hora_inicio,
-                       TO_CHAR(hora_fin, 'HH24:MI')    AS hora_fin
-                FROM identidad.empleado_horario
-                WHERE empleado_id = :orig_emp
-                  AND dia_semana  = :orig_dia
-                  AND TO_CHAR(hora_inicio, 'HH24:MI') = :orig_ini
-                LIMIT 1
-            ");
-            $stmtPrev->execute([
-                ':orig_emp' => $origEmpleadoId,
-                ':orig_dia' => $origDiaSemana,
-                ':orig_ini' => substr($origHoraInicio, 0, 5),
-            ]);
-            $datosAnteriores = $stmtPrev->fetch(PDO::FETCH_ASSOC) ?: null;
+            $datosAnteriores = [
+                'empleado_id' => $origEmpleadoId,
+                'dias_semana' => $origDias,
+                'hora_inicio' => substr($origHoraInicio, 0, 5),
+            ];
 
-            $pdo->prepare("
+            $stmtDelOrig = $pdo->prepare("
                 DELETE FROM identidad.empleado_horario
                 WHERE empleado_id = :orig_emp
                   AND dia_semana  = :orig_dia
                   AND TO_CHAR(hora_inicio, 'HH24:MI') = :orig_ini
-            ")->execute([
-                ':orig_emp' => $origEmpleadoId,
-                ':orig_dia' => $origDiaSemana,
-                ':orig_ini' => substr($origHoraInicio, 0, 5),
-            ]);
+            ");
+            foreach ($origDias as $od) {
+                $stmtDelOrig->execute([
+                    ':orig_emp' => $origEmpleadoId,
+                    ':orig_dia' => $od,
+                    ':orig_ini' => substr($origHoraInicio, 0, 5),
+                ]);
+            }
         }
 
         // Doble seguro atómico sin trigger: INSERT ... SELECT filtrando cargo repartidor/delivery
@@ -295,9 +300,22 @@ try {
     if ($action === 'eliminar_horario') {
         $empleadoId = trim($_POST['empleado_id'] ?? '');
         $diaSemana = intval($_POST['dia_semana'] ?? 0);
+        $diasRaw = trim($_POST['dias_semana'] ?? '');
         $horaInicio = trim($_POST['hora_inicio'] ?? '');
 
-        if ($empleadoId === '' || $diaSemana < 1 || $diaSemana > 7 || $horaInicio === '') {
+        $diasEliminar = [];
+        if ($diasRaw !== '') {
+            foreach (explode(',', $diasRaw) as $d) {
+                $dn = intval(trim($d));
+                if ($dn >= 1 && $dn <= 7 && !in_array($dn, $diasEliminar, true)) {
+                    $diasEliminar[] = $dn;
+                }
+            }
+        } elseif ($diaSemana >= 1 && $diaSemana <= 7) {
+            $diasEliminar[] = $diaSemana;
+        }
+
+        if ($empleadoId === '' || empty($diasEliminar) || $horaInicio === '') {
             echo json_encode([
                 'status' => 'error',
                 'message' => 'Parámetros incompletos para eliminar el horario.',
@@ -307,48 +325,33 @@ try {
 
         $pdo->beginTransaction();
 
-        $stmtPrev = $pdo->prepare("
-            SELECT h.empleado_id, h.dia_semana,
-                   TO_CHAR(h.hora_inicio, 'HH24:MI') AS hora_inicio,
-                   TO_CHAR(h.hora_fin, 'HH24:MI')    AS hora_fin,
-                   e.codigo_empleado, e.cargo, p.nombre_razon_social
-            FROM identidad.empleado_horario h
-            JOIN identidad.empleados e ON e.empleado_id = h.empleado_id
-            JOIN identidad.personas p  ON p.persona_id = e.persona_id
-            WHERE h.empleado_id = :emp
-              AND h.dia_semana  = :dia
-              AND TO_CHAR(h.hora_inicio, 'HH24:MI') = :ini
-            LIMIT 1
-        ");
-        $stmtPrev->execute([
-            ':emp' => $empleadoId,
-            ':dia' => $diaSemana,
-            ':ini' => substr($horaInicio, 0, 5),
-        ]);
-        $prev = $stmtPrev->fetch(PDO::FETCH_ASSOC) ?: null;
-
-        $pdo->prepare("
+        $stmtDel = $pdo->prepare("
             DELETE FROM identidad.empleado_horario
             WHERE empleado_id = :emp
               AND dia_semana  = :dia
               AND TO_CHAR(hora_inicio, 'HH24:MI') = :ini
-        ")->execute([
-            ':emp' => $empleadoId,
-            ':dia' => $diaSemana,
-            ':ini' => substr($horaInicio, 0, 5),
-        ]);
-
-        if ($prev) {
-            registrarAuditoria(
-                $pdo,
-                $usuarioSesionId,
-                null,
-                'EMPLEADO_HORARIO_ELIMINAR',
-                'identidad.empleado_horario',
-                $prev,
-                null
-            );
+        ");
+        foreach ($diasEliminar as $dn) {
+            $stmtDel->execute([
+                ':emp' => $empleadoId,
+                ':dia' => $dn,
+                ':ini' => substr($horaInicio, 0, 5),
+            ]);
         }
+
+        registrarAuditoria(
+            $pdo,
+            $usuarioSesionId,
+            null,
+            'EMPLEADO_HORARIO_ELIMINAR',
+            'identidad.empleado_horario',
+            [
+                'empleado_id' => $empleadoId,
+                'dias_semana' => $diasEliminar,
+                'hora_inicio' => substr($horaInicio, 0, 5),
+            ],
+            null
+        );
 
         $pdo->commit();
 

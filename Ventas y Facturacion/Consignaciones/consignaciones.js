@@ -17,7 +17,11 @@ let DOMICILIO_CSG_CONFIG = {
     activo: false,
     zona_id: 0,
     zona_nombre: '',
-    direccion: ''
+    direccion: '',
+    chofer_id: '',
+    chofer_nombre: '',
+    vehiculo_id: 0,
+    vehiculo_desc: ''
 };
 let VIAJE_OPCIONES_ACTUAL = null;
 let PENDIENTE_RECARGA_TRAS_MODAL_LIQ = false;
@@ -165,7 +169,7 @@ function abrirModalNuevaConsignacion() {
     CARRITO_DESPACHO = [];
     renderizarCarritoDespacho();
 
-    DOMICILIO_CSG_CONFIG = { activo: false, zona_id: 0, zona_nombre: '', direccion: '' };
+    DOMICILIO_CSG_CONFIG = { activo: false, zona_id: 0, zona_nombre: '', direccion: '', chofer_id: '', chofer_nombre: '', vehiculo_id: 0, vehiculo_desc: '' };
     actualizarVistaDomicilioCsg();
 
     document.getElementById('csgMontoFianza').value = '0.00';
@@ -190,6 +194,22 @@ function abrirModalDomicilioCsg() {
 
     filtrarZonasModalCsg();
     resaltarZonaSeleccionadaCsg(DOMICILIO_CSG_CONFIG.zona_id || 0);
+    if (DOMICILIO_CSG_CONFIG.zona_id > 0) {
+        cargarRecursosZonaDomicilioCsg(DOMICILIO_CSG_CONFIG.zona_id, DOMICILIO_CSG_CONFIG.chofer_id, DOMICILIO_CSG_CONFIG.vehiculo_id);
+    } else {
+        const inpCho = document.getElementById('domChoferId');
+        const inpVeh = document.getElementById('domVehiculoId');
+        const listCho = document.getElementById('listaChoferesDomCsg');
+        const listVeh = document.getElementById('listaVehiculosDomCsg');
+        const avCho = document.getElementById('domAvisoChofer');
+        const avVeh = document.getElementById('domAvisoVehiculo');
+        if (inpCho) { inpCho.value = ''; inpCho.dataset.nombre = ''; }
+        if (inpVeh) { inpVeh.value = ''; inpVeh.dataset.desc = ''; }
+        if (listCho) listCho.innerHTML = '<div class="csg-pick-empty">Selecciona una zona de envío para ver los choferes disponibles.</div>';
+        if (listVeh) listVeh.innerHTML = '<div class="csg-pick-empty">Selecciona una zona de envío para ver los vehículos disponibles.</div>';
+        if (avCho) { avCho.style.color = '#7a6b5d'; avCho.textContent = 'Selecciona una zona arriba'; }
+        if (avVeh) { avVeh.style.color = '#7a6b5d'; avVeh.textContent = 'Flota disponible'; }
+    }
     alAlternarSwitchDomicilioModal();
     abrirModal('modalDomicilioConsignacion');
 }
@@ -199,7 +219,7 @@ function alAlternarSwitchDomicilioModal() {
     const wrap = document.getElementById('camposDomicilioModalWrap');
     if (wrap) {
         wrap.style.opacity = activo ? '1' : '0.45';
-        wrap.style.pointerEvents = activo ? 'auto' : 'none';
+        wrap.style.pointerEvents = activo ? '' : 'none';
     }
 }
 
@@ -221,6 +241,141 @@ function seleccionarZonaDomicilioCsg(zonaId, zonaNombre) {
     document.getElementById('domZonaIdSeleccionada').value = String(zonaId);
     document.getElementById('domZonaIdSeleccionada').dataset.nombre = zonaNombre || '';
     resaltarZonaSeleccionadaCsg(zonaId);
+    cargarRecursosZonaDomicilioCsg(zonaId);
+}
+
+function seleccionarChoferDomicilioCsg(choferId, choferNombre) {
+    const inp = document.getElementById('domChoferId');
+    if (inp) {
+        inp.value = String(choferId || '');
+        inp.dataset.nombre = choferNombre || '';
+    }
+    document.querySelectorAll('#listaChoferesDomCsg .csg-pick-card').forEach(card => {
+        card.classList.toggle('selected', String(card.getAttribute('data-chofer-id')) === String(choferId));
+    });
+}
+
+function seleccionarVehiculoDomicilioCsg(vehiculoId, vehiculoDesc) {
+    const inp = document.getElementById('domVehiculoId');
+    if (inp) {
+        inp.value = vehiculoId ? String(vehiculoId) : '';
+        inp.dataset.desc = vehiculoDesc || '';
+    }
+    document.querySelectorAll('#listaVehiculosDomCsg .csg-pick-card').forEach(card => {
+        card.classList.toggle('selected', Number(card.getAttribute('data-vehiculo-id')) === Number(vehiculoId));
+    });
+}
+
+async function cargarRecursosZonaDomicilioCsg(zonaId, preChoferId = '', preVehiculoId = 0) {
+    const inpCho = document.getElementById('domChoferId');
+    const inpVeh = document.getElementById('domVehiculoId');
+    const listCho = document.getElementById('listaChoferesDomCsg');
+    const listVeh = document.getElementById('listaVehiculosDomCsg');
+    const avCho = document.getElementById('domAvisoChofer');
+    const avVeh = document.getElementById('domAvisoVehiculo');
+
+    if (inpCho) { inpCho.value = ''; inpCho.dataset.nombre = ''; }
+    if (inpVeh) { inpVeh.value = ''; inpVeh.dataset.desc = ''; }
+    if (listCho) listCho.innerHTML = '<div class="csg-pick-empty">Buscando choferes disponibles en esta zona...</div>';
+    if (listVeh) listVeh.innerHTML = '<div class="csg-pick-empty">Buscando vehículos disponibles...</div>';
+
+    const iconosVeh = { MOTOCICLETA: '🛵', PASOLA: '🛵', FURGONETA: '🚐', CAMIONETA: '🛻', CAMION: '🚚' };
+    const usosLbl = { CONSIGNACION: 'Consignación', AMBOS: 'Ambos', DELIVERY: 'Delivery' };
+
+    try {
+        const resp = await fetch(`procesar_consignaciones.php?accion=consultar_recursos_zona&zona_id=${encodeURIComponent(zonaId)}`);
+        const res = await leerJsonSeguro(resp);
+        if (!res.ok) {
+            if (listCho) listCho.innerHTML = '<div class="csg-pick-empty">Error al cargar choferes.</div>';
+            if (listVeh) listVeh.innerHTML = '<div class="csg-pick-empty">Error al cargar vehículos.</div>';
+            return;
+        }
+
+        const choferes = res.data?.choferes || [];
+        const vehiculos = res.data?.vehiculos || [];
+
+        if (listCho) {
+            if (choferes.length === 0) {
+                listCho.innerHTML = '<div class="csg-pick-empty">⚠️ No hay choferes DISPONIBLES asignados a esta zona.</div>';
+                if (avCho) { avCho.style.color = '#b25e09'; avCho.textContent = '0 disponibles'; }
+            } else {
+                listCho.innerHTML = choferes.map(c => {
+                    const esPrin = c.es_ruta_principal === true || c.es_ruta_principal === 't' || c.es_ruta_principal === 1 || c.es_ruta_principal === '1';
+                    const enTurno = c.en_horario_activo === true || c.en_horario_activo === 't' || c.en_horario_activo === 1;
+                    const tieneHor = c.tiene_horario_configurado === true || c.tiene_horario_configurado === 't' || c.tiene_horario_configurado === 1;
+                    const turnoHtml = tieneHor
+                        ? (enTurno ? '<span style="color:#1f6e43; font-weight:700;">● En turno ahora</span>' : '<span style="color:#8c7b6b;">○ Fuera de turno</span>')
+                        : '<span style="color:#1f6e43; font-weight:600;">● Disponible</span>';
+                    const pillHtml = esPrin
+                        ? '<span class="csg-pick-pill-prin">★ Ruta Principal</span>'
+                        : '<span class="csg-pick-pill-sec">Secundaria</span>';
+                    return `
+                        <button type="button" class="csg-pick-card"
+                            data-chofer-id="${escHtml(c.empleado_id)}"
+                            data-chofer-nombre="${escHtml(c.nombre_razon_social)}"
+                            onclick="seleccionarChoferDomicilioCsg(this.dataset.choferId, this.dataset.choferNombre)">
+                            <span class="csg-pick-check">✓</span>
+                            <div class="csg-pick-body">
+                                <div class="csg-pick-top">
+                                    <span class="csg-pick-title">${escHtml(c.nombre_razon_social)} <span style="font-weight:500; font-size:0.75rem; color:#756556;">• ${escHtml(c.categoria_licencia || '')}</span></span>
+                                    ${pillHtml}
+                                </div>
+                                <div class="csg-pick-sub">
+                                    <span>${escHtml(c.codigo_empleado || '')}${c.telefono_movil ? ' • 📞 ' + escHtml(c.telefono_movil) : ''}</span>
+                                    ${turnoHtml}
+                                </div>
+                            </div>
+                        </button>`;
+                }).join('');
+
+                const targetCho = choferes.find(c => preChoferId && String(c.empleado_id) === String(preChoferId)) || choferes[0];
+                if (targetCho) {
+                    seleccionarChoferDomicilioCsg(targetCho.empleado_id, targetCho.nombre_razon_social);
+                }
+                if (avCho) { avCho.style.color = '#2e7d52'; avCho.textContent = `✅ ${choferes.length} disponible(s)`; }
+            }
+        }
+
+        if (listVeh) {
+            if (vehiculos.length === 0) {
+                listVeh.innerHTML = '<div class="csg-pick-empty">⚠️ No hay vehículos DISPONIBLES en este momento.</div>';
+                if (avVeh) { avVeh.style.color = '#b25e09'; avVeh.textContent = '0 disponibles'; }
+            } else {
+                listVeh.innerHTML = vehiculos.map(v => {
+                    const ic = iconosVeh[String(v.tipo_vehiculo || '').toUpperCase()] || '🚚';
+                    const uso = usosLbl[String(v.tipo_uso || '').toUpperCase()] || v.tipo_uso;
+                    const desc = `${v.placa} • ${v.marca} ${v.modelo} (${v.capacidad_max_unidades} uds.)`;
+                    return `
+                        <button type="button" class="csg-pick-card"
+                            data-vehiculo-id="${Number(v.id)}"
+                            data-vehiculo-desc="${escHtml(desc)}"
+                            onclick="seleccionarVehiculoDomicilioCsg(Number(this.dataset.vehiculoId), this.dataset.vehiculoDesc)">
+                            <span class="csg-pick-check">✓</span>
+                            <div class="csg-pick-body">
+                                <div class="csg-pick-top">
+                                    <span class="csg-pick-title">${ic} ${escHtml(v.marca)} ${escHtml(v.modelo)} <span class="csg-pick-plate">${escHtml(v.placa)}</span></span>
+                                    <span class="csg-pick-pill-sec">${escHtml(uso)}</span>
+                                </div>
+                                <div class="csg-pick-sub">
+                                    <span>Capacidad máx.: <strong style="color:#5c3b11;">${Number(v.capacidad_max_unidades).toLocaleString()} uds.</strong>${v.color ? ' • ' + escHtml(v.color) : ''}</span>
+                                    <span style="color:#1f6e43; font-weight:700;">● Disponible</span>
+                                </div>
+                            </div>
+                        </button>`;
+                }).join('');
+
+                const targetVeh = vehiculos.find(v => preVehiculoId && Number(v.id) === Number(preVehiculoId)) || vehiculos[0];
+                if (targetVeh) {
+                    const descT = `${targetVeh.placa} • ${targetVeh.marca} ${targetVeh.modelo} (${targetVeh.capacidad_max_unidades} uds.)`;
+                    seleccionarVehiculoDomicilioCsg(targetVeh.id, descT);
+                }
+                if (avVeh) { avVeh.style.color = '#2e7d52'; avVeh.textContent = `✅ ${vehiculos.length} disponible(s)`; }
+            }
+        }
+    } catch (_) {
+        if (listCho) listCho.innerHTML = '<div class="csg-pick-empty">Error de conexión al consultar recursos.</div>';
+        if (listVeh) listVeh.innerHTML = '<div class="csg-pick-empty">Error de conexión al consultar flota.</div>';
+    }
 }
 
 function confirmarModalDomicilioCsg(e) {
@@ -245,12 +400,23 @@ function confirmarModalDomicilioCsg(e) {
         return;
     }
 
+    const inpCho = document.getElementById('domChoferId');
+    const inpVeh = document.getElementById('domVehiculoId');
+    const choferId = inpCho ? (inpCho.value || '').trim() : '';
+    const choferNombre = inpCho ? (inpCho.dataset.nombre || '') : '';
+    const vehiculoId = inpVeh ? parseInt(inpVeh.value || '0', 10) : 0;
+    const vehiculoDesc = inpVeh ? (inpVeh.dataset.desc || '') : '';
+
     const zObj = (Array.isArray(ZONAS_ENVIO_LISTA) ? ZONAS_ENVIO_LISTA : []).find(z => Number(z.id) === zonaId);
     DOMICILIO_CSG_CONFIG = {
         activo: true,
         zona_id: zonaId,
         zona_nombre: zObj ? zObj.nombre : (document.getElementById('domZonaIdSeleccionada')?.dataset.nombre || `Zona #${zonaId}`),
-        direccion: dir
+        direccion: dir,
+        chofer_id: choferId,
+        chofer_nombre: choferNombre,
+        vehiculo_id: vehiculoId,
+        vehiculo_desc: vehiculoDesc
     };
 
     actualizarVistaDomicilioCsg();
@@ -258,7 +424,7 @@ function confirmarModalDomicilioCsg(e) {
 }
 
 function quitarConfiguracionDomicilioCsg() {
-    DOMICILIO_CSG_CONFIG = { activo: false, zona_id: 0, zona_nombre: '', direccion: '' };
+    DOMICILIO_CSG_CONFIG = { activo: false, zona_id: 0, zona_nombre: '', direccion: '', chofer_id: '', chofer_nombre: '', vehiculo_id: 0, vehiculo_desc: '' };
     actualizarVistaDomicilioCsg();
 }
 
@@ -274,11 +440,13 @@ function actualizarVistaDomicilioCsg() {
         if (pill) pill.textContent = 'SÍ';
         if (banner) banner.style.display = 'flex';
         if (txtBanner) {
+            const extraCho = DOMICILIO_CSG_CONFIG.chofer_nombre ? ` &nbsp;•&nbsp; 👨‍✈️ <strong>${escHtml(DOMICILIO_CSG_CONFIG.chofer_nombre)}</strong>` : '';
+            const extraVeh = DOMICILIO_CSG_CONFIG.vehiculo_desc ? ` &nbsp;•&nbsp; 🚚 <strong>${escHtml(DOMICILIO_CSG_CONFIG.vehiculo_desc)}</strong>` : '';
             txtBanner.title = `Zona: ${DOMICILIO_CSG_CONFIG.zona_nombre} • Dirección: ${DOMICILIO_CSG_CONFIG.direccion}`;
-            txtBanner.innerHTML = `<strong style="color:#15496e;">Entrega a Domicilio:</strong> 📍 Zona <strong>${escHtml(DOMICILIO_CSG_CONFIG.zona_nombre)}</strong> &nbsp;•&nbsp; 🏠 ${escHtml(DOMICILIO_CSG_CONFIG.direccion)}`;
+            txtBanner.innerHTML = `<strong style="color:#7c4d15;">Entrega a Domicilio:</strong> 📍 Zona <strong>${escHtml(DOMICILIO_CSG_CONFIG.zona_nombre)}</strong>${extraCho}${extraVeh} &nbsp;•&nbsp; 🏠 ${escHtml(DOMICILIO_CSG_CONFIG.direccion)}`;
         }
         if (btnSubmit && !procesandoAccionCsg) {
-            btnSubmit.textContent = '🚚 Guardar Consignación a Domicilio (Pendiente Despacho)';
+            btnSubmit.textContent = '🚚 Guardar Consignación a Domicilio';
         }
     } else {
         if (btn) btn.classList.remove('activo');
@@ -418,7 +586,7 @@ async function cargarCatalogoAlmacenCsg(termino = '') {
             CATALOGO_CONSIGNACION_CACHE = res.data;
             renderizarPanelCatalogoCsg();
         } else {
-            panel.innerHTML = '<div style="text-align: center; padding: 25px; color: var(--text-muted); font-size: 0.80rem;">No hay artículos con stock disponible en este almacén.</div>';
+            panel.innerHTML = `<div style="text-align: center; padding: 25px; color: #b53d32; font-size: 0.80rem;">⚠️ ${escHtml(res.mensaje || 'No hay artículos con stock disponible en este almacén.')}</div>`;
         }
     } catch (e) {
         panel.innerHTML = `<div style="text-align: center; padding: 20px; color: #b53d32; font-size: 0.80rem;">${escHtml(e.message)}</div>`;
@@ -582,6 +750,7 @@ function renderizarCarritoDespacho() {
                 </td>
                 <td style="padding: 4px;">
                     <select class="form-control" style="font-size: 0.74rem; height: 28px; padding: 1px 4px;" onchange="alCambiarLoteItemDespacho(${idx}, this.value)">${lotesOptions}</select>
+                    ${udsBase > item.disponible ? `<div style="font-size: 0.67rem; color: #8c581c; font-weight: 700; margin-top: 2px;">⚡ FEFO auto: completará con siguiente(s) lote(s)</div>` : ''}
                 </td>
                 <td class="text-center" style="padding: 4px;">
                     <input type="number" min="1" max="${maxPres}" value="${item.cantidad}" class="form-control" style="width: 64px; height: 28px; text-align: center; margin: 0 auto; font-weight: 700; font-size: 0.80rem;" onchange="alCambiarCantidadItemDespacho(${idx}, this.value)" />
@@ -746,6 +915,8 @@ async function guardarNuevaConsignacion(e) {
                 es_a_domicilio: DOMICILIO_CSG_CONFIG.activo,
                 zona_id: DOMICILIO_CSG_CONFIG.activo ? DOMICILIO_CSG_CONFIG.zona_id : null,
                 direccion_entrega: DOMICILIO_CSG_CONFIG.activo ? DOMICILIO_CSG_CONFIG.direccion : '',
+                chofer_preferido_id: DOMICILIO_CSG_CONFIG.activo ? (DOMICILIO_CSG_CONFIG.chofer_id || null) : null,
+                vehiculo_preferido_id: DOMICILIO_CSG_CONFIG.activo ? (DOMICILIO_CSG_CONFIG.vehiculo_id || null) : null,
                 items: CARRITO_DESPACHO.map(i => {
                     const factor = Math.max(1, parseInt(i.factor || 1, 10));
                     const udsBase = i.cantidad * factor;
@@ -776,7 +947,7 @@ async function guardarNuevaConsignacion(e) {
         procesandoAccionCsg = false;
         btn.disabled = false;
         btn.textContent = DOMICILIO_CSG_CONFIG.activo
-            ? '🚚 Guardar Consignación a Domicilio (Pendiente Despacho)'
+            ? '🚚 Guardar Consignación a Domicilio'
             : '📦 Despachar y Reservar Stock';
     }
 }
@@ -846,6 +1017,7 @@ async function abrirModalProgramarViaje(csgId, tipoViaje = 'DESPACHO', iniciarRe
         // 1. Choferes disponibles asignados a la zona
         const selChofer = document.getElementById('viajeChoferId');
         const avisoChofer = document.getElementById('viajeAvisoChofer');
+        const choferPrefId = res.data.chofer_preferido_id ? String(res.data.chofer_preferido_id) : '';
         if (choferes.length === 0) {
             selChofer.innerHTML = `<option value="">-- Sin choferes DISPONIBLES en zona ${escHtml(csg.zona_nombre || '')} --</option>`;
             avisoChofer.innerHTML = `<span style="color:#c62828; font-weight:700;">⚠️ No hay choferes activos en DISPONIBLE con la zona «${escHtml(csg.zona_nombre || '')}» asignada.</span>`;
@@ -854,12 +1026,18 @@ async function abrirModalProgramarViaje(csgId, tipoViaje = 'DESPACHO', iniciarRe
                 const esPrin = (ch.es_ruta_principal === true || ch.es_ruta_principal === 't' || ch.es_ruta_principal == 1);
                 return `<option value="${escHtml(ch.empleado_id)}">${esPrin ? '★ ' : ''}${escHtml(ch.nombre_razon_social)} (${escHtml(ch.categoria_licencia)} • ${escHtml(ch.telefono_movil)})</option>`;
             }).join('');
-            avisoChofer.textContent = `${choferes.length} chofer(es) disponible(s) asignado(s) a esta zona.`;
+            if (choferPrefId && Array.from(selChofer.options).some(o => o.value === choferPrefId)) {
+                selChofer.value = choferPrefId;
+                avisoChofer.innerHTML = `<span style="color:#2e7d52; font-weight:600;">✓ Chofer preseleccionado de la consignación (${choferes.length} disponibles).</span>`;
+            } else {
+                avisoChofer.textContent = `${choferes.length} chofer(es) disponible(s) asignado(s) a esta zona.`;
+            }
         }
 
         // 2. Vehículos disponibles (CONSIGNACION/AMBOS y sin turno activo de repartidor)
         const selVeh = document.getElementById('viajeVehiculoId');
         const avisoVeh = document.getElementById('viajeAvisoVehiculo');
+        const vehPrefId = res.data.vehiculo_preferido_id ? Number(res.data.vehiculo_preferido_id) : 0;
         if (vehiculos.length === 0) {
             selVeh.innerHTML = `<option value="" data-capacidad="0">-- Sin vehículos DISPONIBLES para consignación --</option>`;
             avisoVeh.innerHTML = `<span style="color:#c62828; font-weight:700;">⚠️ No hay vehículos CONSIGNACION/AMBOS en DISPONIBLE libres de turno delivery.</span>`;
@@ -867,7 +1045,12 @@ async function abrirModalProgramarViaje(csgId, tipoViaje = 'DESPACHO', iniciarRe
             selVeh.innerHTML = vehiculos.map(v =>
                 `<option value="${v.id}" data-capacidad="${v.capacidad_max_unidades}">${escHtml(v.placa)} • ${escHtml(v.tipo_vehiculo)} ${escHtml(v.marca)} ${escHtml(v.modelo)} (Cap. máx: ${v.capacidad_max_unidades} uds.)</option>`
             ).join('');
-            avisoVeh.textContent = `${vehiculos.length} vehículo(s) disponible(s) fuera de turno activo de delivery.`;
+            if (vehPrefId > 0 && Array.from(selVeh.options).some(o => Number(o.value) === vehPrefId)) {
+                selVeh.value = String(vehPrefId);
+                avisoVeh.innerHTML = `<span style="color:#2e7d52; font-weight:600;">✓ Vehículo preseleccionado de la consignación (${vehiculos.length} disponibles).</span>`;
+            } else {
+                avisoVeh.textContent = `${vehiculos.length} vehículo(s) disponible(s) fuera de turno activo de delivery.`;
+            }
         }
 
         // 3. Tabla de productos/lotes
@@ -899,7 +1082,11 @@ async function abrirModalProgramarViaje(csgId, tipoViaje = 'DESPACHO', iniciarRe
                 </tr>`;
         }).join('');
 
-        autoCargarHastaCapacidadViaje();
+        if (esRetorno) {
+            recalcularCapacidadViaje();
+        } else {
+            autoCargarHastaCapacidadViaje();
+        }
         abrirModal('modalProgramarViaje');
     } catch (err) {
         mostrarToast('No se pudo abrir la programación del viaje: ' + err.message);
@@ -1061,6 +1248,85 @@ async function guardarViajeProgramado(e) {
 // ============================================================================
 // FASE 4 Y 5: CONFIRMAR ENTREGA / LLEGADA Y MERMA_ROTURA EN SEGUIMIENTO
 // ============================================================================
+let CONF_VIAJE_ACTUAL = null;
+const LABELS_CALIF_VIAJE = {
+    1: '1/5 • Muy malo',
+    2: '2/5 • Regular',
+    3: '3/5 • Bueno',
+    4: '4/5 • Muy bueno',
+    5: '5/5 • Excelente'
+};
+
+function seleccionarCalificacionViaje(valor) {
+    const inp = document.getElementById('confCalificacionViaje');
+    if (!inp) return;
+    const v = parseInt(valor, 10) || 0;
+    inp.value = (v >= 1 && v <= 5) ? String(v) : '';
+    actualizarEstrellasViaje(v, false);
+}
+
+function actualizarEstrellasViaje(valor, soloLectura = false) {
+    const v = parseInt(valor, 10) || 0;
+    document.querySelectorAll('#confEstrellasBar .csg-star-btn').forEach(btn => {
+        const s = parseInt(btn.getAttribute('data-star') || '0', 10);
+        btn.classList.toggle('active', s <= v);
+        btn.disabled = Boolean(soloLectura);
+    });
+    const lbl = document.getElementById('confLblCalificacion');
+    if (lbl) {
+        lbl.textContent = v >= 1 && v <= 5 ? (LABELS_CALIF_VIAJE[v] || `${v}/5`) : 'Sin calificar';
+        lbl.style.color = v >= 1 ? '#8c581c' : '#7a6b5d';
+    }
+    const btnClear = document.getElementById('btnConfLimpiarEstrellas');
+    if (btnClear) {
+        btnClear.style.display = (!soloLectura && v >= 1) ? 'inline-flex' : 'none';
+    }
+}
+
+function usarResponsableEventoReceptor() {
+    const inp = document.getElementById('confRecibidoPor');
+    if (!inp || !CONF_VIAJE_ACTUAL) return;
+    const nombre = (CONF_VIAJE_ACTUAL.responsable_evento || CONF_VIAJE_ACTUAL.cliente_nombre || '').trim();
+    if (nombre) {
+        inp.value = nombre;
+        inp.focus();
+    }
+}
+
+function agregarObsRapidaViaje(texto) {
+    const t = String(texto || '').trim();
+    if (!t) return;
+    // Si hay alguna fila con rotura > 0 y observación vacía, también sugerir ahí o llenar observaciones del viaje
+    const filaRotSinObs = Array.from(document.querySelectorAll('#tbodyConfirmarViaje .fila-conf-viaje')).find(f => {
+        const rot = parseInt(f.querySelector('.inp-conf-rota')?.value || '0', 10) || 0;
+        const obs = (f.querySelector('.inp-conf-obs')?.value || '').trim();
+        return rot > 0 && !obs;
+    });
+    if (filaRotSinObs && /rota|golpeada|dañ/i.test(t)) {
+        const inpRow = filaRotSinObs.querySelector('.inp-conf-obs');
+        if (inpRow) {
+            inpRow.value = t;
+            inpRow.focus();
+            return;
+        }
+    }
+    const area = document.getElementById('confObservacionesViaje');
+    if (!area || area.disabled) return;
+    const actual = area.value.trim();
+    if (!actual) {
+        area.value = t;
+    } else if (!actual.includes(t)) {
+        area.value = actual + ' ' + t;
+    }
+    area.focus();
+}
+
+function renderEstrellasTexto(calif) {
+    const v = parseInt(calif, 10) || 0;
+    if (v < 1 || v > 5) return '';
+    return `<span style="color:#d48f22; letter-spacing:1px;" title="${v}/5 estrellas">${'★'.repeat(v)}${'☆'.repeat(5 - v)}</span> <small style="color:#7a6b5d;">(${v}/5)</small>`;
+}
+
 async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
     try {
         const resp = await fetch(`procesar_consignaciones.php?accion=obtener_detalle_viaje&envio_id=${encodeURIComponent(envioId)}`);
@@ -1071,6 +1337,7 @@ async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
         }
 
         const ev = res.data.envio;
+        CONF_VIAJE_ACTUAL = ev;
         const items = res.data.items || [];
         const esRetorno = (String(ev.tipo_viaje).toUpperCase() === 'RETORNO');
         const yaConfirmado = soloLectura || !['EN_RUTA', 'PROGRAMADO'].includes(String(ev.estado).toUpperCase());
@@ -1086,19 +1353,26 @@ async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
 
         document.getElementById('thConfEntregadas').textContent = esRetorno ? 'Recibidas Sanas *' : 'Entregadas Sanas *';
 
+        const estadoLbl = ev.estado === 'EN_RUTA' ? '🚚 EN RUTA' : (ev.estado === 'ENTREGADO' ? '✅ ENTREGADO' : ev.estado);
         document.getElementById('confBannerViaje').innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                <div>
-                    <strong>${escHtml(ev.numero_consignacion)}</strong> • ${escHtml(ev.cliente_nombre)} (${escHtml(ev.nombre_evento)})
-                    <div style="font-size: 0.78rem; color: #5f5246; margin-top: 2px;">
-                        🚚 Chofer: <strong>${escHtml(ev.chofer_nombre)}</strong> (${escHtml(ev.categoria_licencia)}) &nbsp;•&nbsp;
-                        Placa: <strong>${escHtml(ev.vehiculo_placa)}</strong> (${escHtml(ev.vehiculo_marca)} ${escHtml(ev.vehiculo_modelo)})
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; flex-direction: column; gap: 5px;">
+                    <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                        <span class="code-inline" style="font-weight: 700; font-size: 0.74rem;">${escHtml(ev.numero_consignacion)}</span>
+                        <strong style="color: #251c16; font-size: 0.90rem;">${escHtml(ev.cliente_nombre)}</strong>
+                        <span style="color: #7a6b5d; font-size: 0.78rem;">• ${escHtml(ev.nombre_evento)}</span>
                     </div>
-                    <div style="font-size: 0.77rem; color: #1e6091; margin-top: 2px;">
-                        📍 ${escHtml(ev.zona_nombre || 'Zona')} • ${escHtml(ev.direccion_entrega || '')}
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.78rem; color: #5f5246;">
+                        <span>👨‍✈️ <strong>${escHtml(ev.chofer_nombre)}</strong> <span class="seg-cat-chip">${escHtml(ev.categoria_licencia)}</span></span>
+                        <span>•</span>
+                        <span>🚚 <span class="csg-pick-plate" style="margin-left: 0;">${escHtml(ev.vehiculo_placa)}</span> ${escHtml(ev.vehiculo_marca)} ${escHtml(ev.vehiculo_modelo)}</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <span class="seg-zona-chip">📍 ${escHtml(ev.zona_nombre || 'Zona')}</span>
+                        <span style="font-size: 0.76rem; color: #5c4a39;">${escHtml(ev.direccion_entrega || '')}</span>
                     </div>
                 </div>
-                <span class="viaje-est-pill viaje-est-${escHtml(ev.estado)}">${escHtml(ev.estado)}</span>
+                <span class="viaje-est-pill viaje-est-${escHtml(ev.estado)}" style="white-space: nowrap;">${escHtml(estadoLbl)}</span>
             </div>`;
 
         document.getElementById('tbodyConfirmarViaje').innerHTML = items.map(it => {
@@ -1113,22 +1387,27 @@ async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
                     data-lote-id="${it.lote_id}"
                     data-enviada="${env}">
                     <td>
-                        <strong>${escHtml(it.producto_nombre)}</strong>
-                        <div style="font-size: 0.73rem; color: #7a6b5d;">${escHtml(it.sku)} • <span class="code-inline">${escHtml(it.numero_lote)}</span></div>
+                        <div style="font-weight: 700; color: #251c16;">${escHtml(it.producto_nombre)}</div>
+                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.73rem; color: #7a6b5d; margin-top: 2px;">
+                            <span>${escHtml(it.sku)}</span>
+                            <span class="code-inline" style="white-space: nowrap; font-size: 0.70rem;">${escHtml(it.numero_lote)}</span>
+                        </div>
                     </td>
-                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 800; color: #1e6091;">${env}</td>
+                    <td class="text-center">
+                        <span class="seg-carga-pill" style="font-family: var(--font-mono); font-weight: 800;">${env}</span>
+                    </td>
                     <td class="text-center">
                         <input type="number" min="0" max="${env}" value="${entInit}"
                             class="form-control inp-conf-entregada"
                             ${yaConfirmado ? 'readonly disabled' : ''}
-                            style="width: 86px; height: 30px; margin: 0 auto; text-align: center; font-weight: 700; color: #2e7d52;"
+                            style="width: 82px; height: 32px; margin: 0 auto; text-align: center; font-weight: 700; color: #2e7d52; border-color: #c2e5d1;"
                             oninput="alCambiarCantConfirmacionViaje(this, 'entregada')" />
                     </td>
                     <td class="text-center">
                         <input type="number" min="0" max="${env}" value="${rotInit}"
                             class="form-control inp-conf-rota"
                             ${yaConfirmado ? 'readonly disabled' : ''}
-                            style="width: 86px; height: 30px; margin: 0 auto; text-align: center; font-weight: 700; color: #c62828;"
+                            style="width: 82px; height: 32px; margin: 0 auto; text-align: center; font-weight: 700; color: #c62828; border-color: #efc7c2;"
                             oninput="alCambiarCantConfirmacionViaje(this, 'rota')" />
                     </td>
                     <td>
@@ -1136,7 +1415,7 @@ async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
                             class="form-control inp-conf-obs"
                             ${yaConfirmado ? 'readonly disabled' : ''}
                             placeholder="Ej: Botella rota por frenazo en ruta..."
-                            style="height: 30px; font-size: 0.79rem;" />
+                            style="width: 100%; height: 32px; font-size: 0.79rem;" />
                     </td>
                 </tr>`;
         }).join('');
@@ -1157,6 +1436,29 @@ async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
                 document.getElementById('chkAbrirLiquidacionTrasRetorno').checked = true;
             }
         }
+
+        const inpRecibido = document.getElementById('confRecibidoPor');
+        const inpObsViaje = document.getElementById('confObservacionesViaje');
+        const btnResp = document.getElementById('btnConfUsarResponsable');
+        const chipsWrap = document.getElementById('confChipsObsWrap');
+
+        if (inpRecibido) {
+            inpRecibido.value = ev.recibido_por || '';
+            inpRecibido.readOnly = yaConfirmado;
+            inpRecibido.disabled = yaConfirmado;
+        }
+        if (inpObsViaje) {
+            inpObsViaje.value = ev.observaciones || '';
+            inpObsViaje.readOnly = yaConfirmado;
+            inpObsViaje.disabled = yaConfirmado;
+        }
+        if (btnResp) btnResp.style.display = yaConfirmado ? 'none' : 'inline-flex';
+        if (chipsWrap) chipsWrap.style.display = yaConfirmado ? 'none' : 'flex';
+
+        const califVal = ev.calificacion_viaje ? parseInt(ev.calificacion_viaje, 10) : 0;
+        const inpCalif = document.getElementById('confCalificacionViaje');
+        if (inpCalif) inpCalif.value = (califVal >= 1 && califVal <= 5) ? String(califVal) : '';
+        actualizarEstrellasViaje(califVal, yaConfirmado);
 
         recalcularResumenConfirmacionViaje();
         abrirModal('modalConfirmarViaje');
@@ -1220,7 +1522,17 @@ async function guardarConfirmacionViaje(e) {
     if (procesandoAccionCsg) return;
 
     const envioId = parseInt(document.getElementById('confEnvioId')?.value || '0', 10);
+    const recibidoPor = (document.getElementById('confRecibidoPor')?.value || '').trim();
+    const califStr = (document.getElementById('confCalificacionViaje')?.value || '').trim();
+    const calificacionViaje = califStr ? parseInt(califStr, 10) : null;
+    const obsViaje = (document.getElementById('confObservacionesViaje')?.value || '').trim();
     const items = [];
+
+    if (recibidoPor.length < 2) {
+        mostrarToast('Debe indicar quién recibió la entrega (Recibido por).');
+        document.getElementById('confRecibidoPor')?.focus();
+        return;
+    }
 
     for (const fila of document.querySelectorAll('#tbodyConfirmarViaje .fila-conf-viaje')) {
         const env = parseInt(fila.getAttribute('data-enviada') || '0', 10) || 0;
@@ -1260,6 +1572,9 @@ async function guardarConfirmacionViaje(e) {
             body: JSON.stringify({
                 accion: 'confirmar_viaje_consignacion',
                 envio_id: envioId,
+                recibido_por: recibidoPor,
+                calificacion_viaje: calificacionViaje,
+                observaciones: obsViaje,
                 items
             })
         });
@@ -1980,19 +2295,28 @@ async function abrirModalDetalle(csgId) {
 
         let enviosHtml = '';
         if (esDomDet && envios.length > 0) {
-            const filasEnv = envios.map(ev => `
+            const filasEnv = envios.map(ev => {
+                const recHtml = ev.recibido_por
+                    ? `<div style="font-size:0.74rem; color:#4a3522;"><strong>Recibió:</strong> ${escHtml(ev.recibido_por)}</div>`
+                    : `<span style="font-size:0.73rem; color:#9c8e80;">—</span>`;
+                const calHtml = ev.calificacion_viaje
+                    ? `<div style="margin-top:2px;">${renderEstrellasTexto(ev.calificacion_viaje)}</div>`
+                    : '';
+                return `
                 <tr>
                     <td><strong>Viaje #${ev.numero_viaje}</strong> <span class="viaje-tipo-pill viaje-tipo-${escHtml(ev.tipo_viaje)}">${escHtml(ev.tipo_viaje)}</span></td>
                     <td>${escHtml(ev.chofer_nombre)} <small style="color:#7a6b5d;">(${escHtml(ev.categoria_licencia)})</small></td>
                     <td><span class="code-inline">${escHtml(ev.vehiculo_placa)}</span> <small>${escHtml(ev.vehiculo_marca)} ${escHtml(ev.vehiculo_modelo)}</small></td>
                     <td class="text-center" style="font-family:var(--font-mono);">Env: ${ev.total_enviada} • Sanas: <strong style="color:#2e7d52;">${ev.total_entregada}</strong>${Number(ev.total_merma) > 0 ? ` • <strong style="color:#c62828;">Merma: ${ev.total_merma}</strong>` : ''}</td>
+                    <td>${recHtml}${calHtml}</td>
                     <td class="text-center"><span class="viaje-est-pill viaje-est-${escHtml(ev.estado)}">${escHtml(ev.estado)}</span></td>
-                </tr>`).join('');
+                </tr>`;
+            }).join('');
             enviosHtml = `
                 <h4 style="font-size: 0.88rem; font-weight: 700; margin: 14px 0 8px;">🚚 Historial de Viajes (Despachos y Retornos)</h4>
-                <div class="table-wrapper" style="max-height: 180px; overflow-y: auto;">
+                <div class="table-wrapper" style="max-height: 200px; overflow-y: auto;">
                     <table class="data-table" style="font-size: 0.80rem;">
-                        <thead><tr><th>Viaje</th><th>Chofer</th><th>Vehículo</th><th class="text-center">Unidades</th><th class="text-center">Estado</th></tr></thead>
+                        <thead><tr><th>Viaje</th><th>Chofer</th><th>Vehículo</th><th class="text-center">Unidades</th><th>Recepción / Calif.</th><th class="text-center">Estado</th></tr></thead>
                         <tbody>${filasEnv}</tbody>
                     </table>
                 </div>`;

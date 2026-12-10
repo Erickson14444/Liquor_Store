@@ -25,7 +25,6 @@ if ($pdo) {
                    v.capacidad_max_unidades,
                    v.tipo_uso,
                    v.estado,
-                   v.activo,
                    (SELECT COUNT(*) FROM identidad.repartidores r WHERE r.vehiculo_id = v.id) AS repartidores_asignados
             FROM ventas.vehiculos v
             ORDER BY v.id ASC
@@ -219,8 +218,7 @@ if ($pdo) {
                 <th>VEHÍCULO / ESPECIFICACIÓN</th>
                 <th class="text-center" style="width: 145px;">CAPACIDAD MÁX.</th>
                 <th class="text-center" style="width: 145px;">TIPO DE USO</th>
-                <th class="text-center" style="width: 175px;">ESTADO OPERATIVO</th>
-                <th class="text-center" style="width: 125px;">ACTIVO</th>
+                <th class="text-center" style="width: 185px;">ESTADO OPERATIVO</th>
                 <th class="text-right" style="width: 95px;">ACCIONES</th>
               </tr>
             </thead>

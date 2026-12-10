@@ -1157,7 +1157,7 @@ function renderTablaHorarios(q) {
   filtrados.forEach((g) => {
     const diasCsv = g.dias.join(",");
     const diasChipsHtml = g.dias
-      .map((d) => `<span class="deliv-zone-chip">${escapeHtml(DIAS_SEMANA[d] || `Día ${d}`)}</span>`)
+      .map((d) => `<span class="deliv-day-chip">${escapeHtml(DIAS_SEMANA[d] || `Día ${d}`)}</span>`)
       .join("");
 
     const tr = document.createElement("tr");
@@ -1171,10 +1171,10 @@ function renderTablaHorarios(q) {
         <div style="font-size:0.75rem; color:var(--text-muted);">Estado: <strong>${escapeHtml(g.estado_logistico)}</strong></div>
       </td>
       <td>
-        <div style="display:flex; flex-wrap:wrap; gap:2px;">${diasChipsHtml}</div>
+        <div class="deliv-days-grid">${diasChipsHtml}</div>
       </td>
-      <td class="text-center"><span class="code-inline" style="font-weight:600;">🕒 ${escapeHtml(g.hora_inicio)}</span></td>
-      <td class="text-center"><span class="code-inline" style="font-weight:600;">🏁 ${escapeHtml(g.hora_fin)}</span></td>
+      <td class="text-center" style="white-space:nowrap;"><span class="deliv-time-pill">🕒 ${escapeHtml(g.hora_inicio)}</span></td>
+      <td class="text-center" style="white-space:nowrap;"><span class="deliv-time-pill fin">🏁 ${escapeHtml(g.hora_fin)}</span></td>
       <td style="text-align:right; white-space:nowrap;">
         <div class="action-btns">
           <button type="button" class="link-edit" onclick="abrirEditarHorario('${escapeJs(g.repartidor_id)}', '${diasCsv}', '${escapeJs(g.hora_inicio)}', '${escapeJs(g.hora_fin)}')">Editar</button>

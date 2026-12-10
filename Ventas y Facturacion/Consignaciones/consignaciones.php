@@ -485,14 +485,14 @@ if ($pdo) {
                                                             <button type="button" class="btn btn-sm btn-outline" onclick="abrirModalDetalle(<?= (int) $csg['id'] ?>)" title="Ver expediente completo">🔍</button>
 
                                                             <?php if ($esDom): ?>
-                                                                <?php if (in_array($estCsg, ['PENDIENTE_DESPACHO', 'DESPACHO_PARCIAL'], true) && $pendDespDom > 0): ?>
+                                                                <?php if (in_array($estCsg, ['PENDIENTE_DESPACHO', 'DESPACHO_PARCIAL', 'EN_RETORNO'], true) && $pendDespDom > 0): ?>
                                                                     <button type="button" class="btn btn-sm btn-primary" onclick="abrirModalProgramarViaje(<?= (int) $csg['id'] ?>, 'DESPACHO')" title="Programar viaje de despacho (<?= $pendDespDom ?> uds. pendientes)">
-                                                                        🚚 Despachar
+                                                                        🚚 Despachar (<?= $pendDespDom ?>)
                                                                     </button>
                                                                 <?php endif; ?>
 
                                                                 <?php if ($viajesActCnt === 0 && $despEntCnt > 0 && in_array($estCsg, ['DESPACHADA', 'EN_RETORNO', 'DESPACHO_PARCIAL'], true)): ?>
-                                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="abrirModalProgramarViaje(<?= (int) $csg['id'] ?>, 'RETORNO', true)" title="Programar viaje de recogida / retorno al almacén">
+                                                                    <button type="button" class="btn btn-sm btn-secondary" onclick="abrirModalProgramarViaje(<?= (int) $csg['id'] ?>, 'RETORNO', false)" title="Programar viaje de recogida / retorno al almacén">
                                                                         🔄 Retorno
                                                                     </button>
                                                                     <button type="button" class="btn btn-sm btn-gold" onclick="abrirModalLiquidacion(<?= (int) $csg['id'] ?>)" style="background: #2e7d52; color: #fff; border-color: #2e7d52;" title="Liquidar y Facturar Consumo Real">
@@ -520,7 +520,7 @@ if ($pdo) {
                     <div class="table-card-top" style="flex-wrap: wrap; gap: 10px;">
                         <div class="table-card-info">
                             <h2 class="table-card-title">🚚 Seguimiento en Vivo de Envíos y Retornos</h2>
-                            <span class="badge-count" id="badgeTotalSeguimiento"><?= count($listaEnvios) ?> viajes</span>
+                            <span class="badge-count" id="badgeTotalSeguimiento"><?= count($listaEnvios) ?> <?= count($listaEnvios) === 1 ? 'viaje' : 'viajes' ?></span>
                         </div>
 
                         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
@@ -543,20 +543,18 @@ if ($pdo) {
                         <table class="data-table csg-table-compact" id="tablaSeguimiento">
                             <thead>
                                 <tr>
-                                    <th>Viaje / Tipo</th>
-                                    <th>Consignación / Zona y Dirección</th>
-                                    <th>Chofer Asignado</th>
-                                    <th>Vehículo</th>
-                                    <th class="text-center">Carga / Incidencias</th>
-                                    <th>Salida / Confirmación</th>
-                                    <th class="text-center">Estado</th>
-                                    <th class="text-center" style="width: 175px;">Acción</th>
+                                    <th>Consignación / Cliente</th>
+                                    <th>Zona / Dirección</th>
+                                    <th>Chofer y Vehículo</th>
+                                    <th class="text-center">Carga</th>
+                                    <th class="text-center">Estado / Hora</th>
+                                    <th class="text-right" style="width: 145px;">Acción</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($listaEnvios)): ?>
                                     <tr>
-                                        <td colspan="8" style="text-align: center; padding: 38px; color: var(--text-muted);">
+                                        <td colspan="6" style="text-align: center; padding: 38px; color: var(--text-muted);">
                                             Aún no se han programado viajes de consignación a domicilio. Crea una consignación con <strong>Entrega a Domicilio</strong> y pulsa <strong>🚚 Despachar</strong>.
                                         </td>
                                     </tr>
@@ -565,64 +563,68 @@ if ($pdo) {
                                         $estEv = strtoupper((string) $ev['estado']);
                                         $tipoEv = strtoupper((string) $ev['tipo_viaje']);
                                         $busqEv = strtolower($ev['numero_consignacion'] . ' ' . $ev['cliente_nombre'] . ' ' . $ev['nombre_evento'] . ' ' . ($ev['zona_nombre'] ?? '') . ' ' . $ev['chofer_nombre'] . ' ' . $ev['vehiculo_placa']);
+                                        $horaRef = $ev['fecha_confirmacion']
+                                            ? 'Conf. ' . substr((string) $ev['fecha_confirmacion'], 11, 5)
+                                            : ($ev['fecha_salida'] ? 'Sal. ' . substr((string) $ev['fecha_salida'], 11, 5) : '—');
                                         ?>
                                         <tr class="fila-seguimiento"
                                             data-estado="<?= htmlspecialchars($estEv) ?>"
                                             data-tipo="<?= htmlspecialchars($tipoEv) ?>"
                                             data-busqueda="<?= htmlspecialchars($busqEv) ?>">
-                                            <td style="white-space: nowrap;">
-                                                <div style="font-weight: 800; color: #251c16;">Viaje #<?= (int) $ev['numero_viaje'] ?></div>
-                                                <span class="viaje-tipo-pill viaje-tipo-<?= htmlspecialchars($tipoEv) ?>">
-                                                    <?= $tipoEv === 'RETORNO' ? '🔄 RETORNO' : '🚚 DESPACHO' ?>
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <div>
-                                                    <span class="code-inline" style="font-weight: 700;"><?= htmlspecialchars($ev['numero_consignacion']) ?></span>
-                                                    <strong style="margin-left: 4px;"><?= htmlspecialchars($ev['cliente_nombre']) ?></strong>
+                                            <td style="min-width: 225px;">
+                                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                                    <strong style="color: #251c16; font-size: 0.86rem; line-height: 1.25;">
+                                                        <?= htmlspecialchars($ev['cliente_nombre']) ?>
+                                                    </strong>
+                                                    <span class="viaje-tipo-pill viaje-tipo-<?= htmlspecialchars($tipoEv) ?>" style="font-size: 0.65rem; padding: 1px 7px;">
+                                                        <?= $tipoEv === 'RETORNO' ? '🔄 Retorno' : '🚚 Despacho' ?>
+                                                    </span>
                                                 </div>
-                                                <div class="cell-sub"><?= htmlspecialchars($ev['nombre_evento']) ?></div>
-                                                <div class="cell-sub" style="color: #1e6091; font-weight: 600;">
-                                                    📍 <?= htmlspecialchars($ev['zona_nombre'] ?: 'Zona') ?> • <?= htmlspecialchars(mb_strimwidth((string) $ev['direccion_entrega'], 0, 52, '...')) ?>
+                                                <div style="margin-top: 3px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                                    <span class="code-inline" style="font-size: 0.69rem; padding: 1px 6px; white-space: nowrap;"><?= htmlspecialchars($ev['numero_consignacion']) ?></span>
+                                                    <span class="cell-sub" style="margin: 0; color: #5c4a39; font-weight: 600;" title="<?= htmlspecialchars($ev['nombre_evento']) ?>">
+                                                        <?= htmlspecialchars(mb_strimwidth((string) $ev['nombre_evento'], 0, 34, '...')) ?>
+                                                    </span>
                                                 </div>
                                             </td>
-                                            <td>
-                                                <div style="font-weight: 700; color: #2b1f18;"><?= htmlspecialchars($ev['chofer_nombre']) ?></div>
-                                                <div class="cell-sub"><?= htmlspecialchars($ev['chofer_codigo']) ?> • <?= htmlspecialchars($ev['categoria_licencia']) ?> • <?= htmlspecialchars($ev['chofer_telefono']) ?></div>
+                                            <td style="min-width: 170px;">
+                                                <div><span class="seg-zona-chip">📍 <?= htmlspecialchars($ev['zona_nombre'] ?: 'Zona') ?></span></div>
+                                                <div style="font-size: 0.74rem; color: #5c4a39; margin-top: 4px; line-height: 1.3;"><?= htmlspecialchars(mb_strimwidth((string) $ev['direccion_entrega'], 0, 50, '...')) ?></div>
                                             </td>
                                             <td style="white-space: nowrap;">
-                                                <span class="code-inline" style="font-weight: 800; background: #fff8eb; border: 1px solid #dfc192; color: #5c3b11;"><?= htmlspecialchars($ev['vehiculo_placa']) ?></span>
-                                                <div class="cell-sub"><?= htmlspecialchars($ev['vehiculo_marca'] . ' ' . $ev['vehiculo_modelo']) ?> (Máx. <?= (int) $ev['capacidad_max_unidades'] ?>)</div>
+                                                <div style="font-weight: 700; color: #2b1f18; font-size: 0.84rem;"><?= htmlspecialchars($ev['chofer_nombre']) ?></div>
+                                                <div style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: #6f6256;">
+                                                    <span class="csg-pick-plate" style="margin-left: 0; font-size: 0.72rem; padding: 1px 6px;"><?= htmlspecialchars($ev['vehiculo_placa']) ?></span>
+                                                    <span><?= htmlspecialchars($ev['vehiculo_marca'] . ' ' . $ev['vehiculo_modelo']) ?></span>
+                                                </div>
                                             </td>
                                             <td class="text-center" style="white-space: nowrap;">
                                                 <?php if ($estEv === 'ENTREGADO'): ?>
-                                                    <span class="badge badge-info" title="Enviadas / Sanas">
-                                                        📦 Env: <?= (int) $ev['total_enviada'] ?> • Sanas: <strong style="color:#2e7d52;"><?= (int) $ev['total_entregada'] ?></strong>
+                                                    <span class="seg-carga-pill">
+                                                        📦 <strong style="color:#2e7d52;"><?= (int) $ev['total_entregada'] ?></strong>/<?= (int) $ev['total_enviada'] ?> sanas
                                                     </span>
                                                     <?php if ((int) $ev['total_merma'] > 0): ?>
                                                         <div style="margin-top: 3px;">
-                                                            <span class="badge-mora">💔 Merma: <?= (int) $ev['total_merma'] ?> uds</span>
+                                                            <span class="badge-mora">💔 Merma: <?= (int) $ev['total_merma'] ?></span>
                                                         </div>
                                                     <?php endif; ?>
                                                 <?php else: ?>
-                                                    <span class="badge badge-info">📦 <?= (int) $ev['total_enviada'] ?> uds cargadas</span>
-                                                    <div class="cell-sub"><?= (int) $ev['total_lineas'] ?> producto(s)/lote(s)</div>
+                                                    <span class="seg-carga-pill">📦 <strong><?= (int) $ev['total_enviada'] ?></strong> uds.</span>
                                                 <?php endif; ?>
                                             </td>
-                                            <td style="white-space: nowrap; font-size: 0.76rem;">
-                                                <div><strong>Sal.:</strong> <?= $ev['fecha_salida'] ? htmlspecialchars(substr((string) $ev['fecha_salida'], 0, 16)) : '—' ?></div>
-                                                <div style="color: #2e7d52;"><strong>Conf.:</strong> <?= $ev['fecha_confirmacion'] ? htmlspecialchars(substr((string) $ev['fecha_confirmacion'], 0, 16)) : 'En tránsito...' ?></div>
+                                            <td class="text-center" style="white-space: nowrap;">
+                                                <div>
+                                                    <span class="viaje-est-pill viaje-est-<?= htmlspecialchars($estEv) ?>" style="white-space: nowrap;">
+                                                        <?= $estEv === 'EN_RUTA' ? '🚚 EN RUTA' : ($estEv === 'ENTREGADO' ? '✅ ENTREGADO' : htmlspecialchars($estEv)) ?>
+                                                    </span>
+                                                </div>
+                                                <div class="cell-sub" style="margin-top: 3px; font-size: 0.72rem;"><?= htmlspecialchars($horaRef) ?></div>
                                             </td>
-                                            <td class="text-center">
-                                                <span class="viaje-est-pill viaje-est-<?= htmlspecialchars($estEv) ?>">
-                                                    <?= $estEv === 'EN_RUTA' ? '🚚 EN RUTA' : ($estEv === 'ENTREGADO' ? '✅ ENTREGADO' : htmlspecialchars($estEv)) ?>
-                                                </span>
-                                            </td>
-                                            <td class="text-center">
+                                            <td class="text-right" style="white-space: nowrap;">
                                                 <?php if (in_array($estEv, ['EN_RUTA', 'PROGRAMADO'], true)): ?>
-                                                    <button type="button" class="btn btn-sm btn-primary" style="background: #1e6091 !important; border-color: #164b73 !important;"
+                                                    <button type="button" class="btn btn-sm btn-primary"
                                                         onclick="abrirModalConfirmarViaje(<?= (int) $ev['id'] ?>)">
-                                                        ✅ <?= $tipoEv === 'RETORNO' ? 'Confirmar Llegada' : 'Confirmar Entrega' ?>
+                                                        ✓ <?= $tipoEv === 'RETORNO' ? 'Confirmar' : 'Confirmar' ?>
                                                     </button>
                                                 <?php else: ?>
                                                     <button type="button" class="btn btn-sm btn-outline" onclick="abrirModalConfirmarViaje(<?= (int) $ev['id'] ?>, true)">
@@ -784,8 +786,8 @@ if ($pdo) {
                     <!-- CABECERA DEL PEDIDO DE CONSIGNACIÓN -->
                     <div style="background: #faf8f5; border: 1px solid #eae3d5; border-radius: 8px; padding: 9px 12px; display: grid; grid-template-columns: 2.35fr 0.95fr; gap: 12px; align-items: start; margin-bottom: 8px;">
                         <div style="display: flex; flex-direction: column; gap: 7px;">
-                            <!-- Fila 1: Cliente, Nombre Evento y Responsable más a la izquierda + Botón Domicilio a la derecha de Responsable -->
-                            <div style="display: grid; grid-template-columns: 1.15fr 0.95fr 0.95fr auto; gap: 8px; align-items: end;">
+                            <!-- Fila 1: Cliente, Nombre Evento y Responsable más amplios -->
+                            <div style="display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; align-items: end;">
                                 <div class="form-group" style="margin: 0; position: relative; min-width: 0;">
                                     <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Cliente Registrado <span style="color:red;">*</span></label>
                                     <input type="hidden" id="csgCliente" name="cliente_id" value="" required />
@@ -811,39 +813,41 @@ if ($pdo) {
                                     <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Responsable / Contacto <span style="color:red;">*</span></label>
                                     <input type="text" id="csgResponsable" class="form-control" placeholder="Ej: Lic. Martínez (809-555-0192)" required style="height: 30px; font-size: 0.80rem;" />
                                 </div>
-
-                                <div class="form-group" style="margin: 0;">
-                                    <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px; visibility: hidden;">Envío</label>
-                                    <button type="button" id="btnToggleModalDomicilioCsg" class="csg-dom-btn" onclick="abrirModalDomicilioCsg()" title="Configurar entrega a domicilio (Zona y Dirección)">
-                                        <span>🚚 ¿Entrega a Domicilio?</span>
-                                        <span class="dom-pill-state" id="pillEstadoDomBtn">NO</span>
-                                    </button>
-                                </div>
                             </div>
 
-                            <div style="display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 8px;">
-                                <div class="form-group" style="margin: 0;">
-                                    <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Fecha Estimada Retorno <span style="color:red;">*</span></label>
-                                    <input type="date" id="csgFechaRetorno" class="form-control" min="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d', strtotime('+7 days')) ?>" required style="height: 30px; font-size: 0.80rem;" />
+                            <!-- Fila 2: Misma grilla 3 columnas que Fila 1 (Fecha+Almacén bajo Cliente | Fianza bajo Evento | Domicilio bajo Responsable) -->
+                            <div style="display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; align-items: end;">
+                                <div style="display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 8px; min-width: 0;">
+                                    <div class="form-group" style="margin: 0; min-width: 0;">
+                                        <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Fecha Est. Retorno <span style="color:red;">*</span></label>
+                                        <input type="date" id="csgFechaRetorno" class="form-control" min="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d', strtotime('+7 days')) ?>" required style="height: 30px; font-size: 0.80rem;" />
+                                    </div>
+                                    <div class="form-group" style="margin: 0; min-width: 0;">
+                                        <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Almacén de Despacho <span style="color:red;">*</span></label>
+                                        <select id="csgAlmacen" class="form-control" onchange="limpiarCarritoDespacho(); cargarCatalogoAlmacenCsg();" style="height: 30px; font-size: 0.80rem;">
+                                            <?php foreach ($almacenesList as $alm): ?>
+                                                    <option value="<?= (int) $alm['id'] ?>"><?= htmlspecialchars($alm['nombre']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
                                 </div>
-                                <div class="form-group" style="margin: 0;">
-                                    <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Almacén de Despacho <span style="color:red;">*</span></label>
-                                    <select id="csgAlmacen" class="form-control" onchange="limpiarCarritoDespacho(); cargarCatalogoAlmacenCsg();" style="height: 30px; font-size: 0.80rem;">
-                                        <?php foreach ($almacenesList as $alm): ?>
-                                                <option value="<?= (int) $alm['id'] ?>"><?= htmlspecialchars($alm['nombre']) ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div class="form-group" style="margin: 0;">
+                                <div class="form-group" style="margin: 0; min-width: 0;">
                                     <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px;">Fianza / Garantía (DOP)</label>
                                     <div style="display: flex; gap: 6px;">
-                                        <input type="number" step="0.01" min="0" id="csgMontoFianza" class="form-control" value="0.00" style="font-family: var(--font-mono); font-weight: 700; width: 100px; height: 30px; font-size: 0.80rem;" oninput="actualizarSubpanelFianza()" />
-                                        <select id="csgMetodoFianza" class="form-control" style="flex: 1; height: 30px; font-size: 0.80rem;" onchange="actualizarSubpanelFianza()">
+                                        <input type="number" step="0.01" min="0" id="csgMontoFianza" class="form-control" value="0.00" style="font-family: var(--font-mono); font-weight: 700; width: 115px; flex-shrink: 0; padding: 0 6px; height: 30px; font-size: 0.80rem;" oninput="actualizarSubpanelFianza()" />
+                                        <select id="csgMetodoFianza" class="form-control" style="flex: 1; min-width: 0; height: 30px; font-size: 0.80rem;" onchange="actualizarSubpanelFianza()">
                                             <?php foreach ($metodosPagoList as $mp): ?>
                                                     <option value="<?= (int) $mp['id'] ?>" data-codigo="<?= htmlspecialchars(strtoupper($mp['codigo'])) ?>"><?= htmlspecialchars($mp['descripcion']) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
+                                </div>
+                                <div class="form-group" style="margin: 0; min-width: 0;">
+                                    <label class="form-label" style="font-size: 0.70rem; font-weight: 700; margin-bottom: 2px; visibility: hidden;">Envío</label>
+                                    <button type="button" id="btnToggleModalDomicilioCsg" class="csg-dom-btn" onclick="abrirModalDomicilioCsg()" title="Configurar entrega a domicilio (Zona y Dirección)" style="width: 100%; justify-content: space-between;">
+                                        <span>🚚 ¿Entrega a Domicilio?</span>
+                                        <span class="dom-pill-state" id="pillEstadoDomBtn">NO</span>
+                                    </button>
                                 </div>
                             </div>
 
@@ -880,7 +884,6 @@ if ($pdo) {
                             <div class="csg-domicilio-summary-text" id="textoResumenDomicilioCsg"></div>
                         </div>
                         <div class="csg-domicilio-summary-actions">
-                            <span class="csg-state-pill csg-state-PENDIENTE_DESPACHO" style="font-size: 0.65rem;">Nacerá en PENDIENTE DESPACHO</span>
                             <button type="button" class="btn btn-sm btn-outline" style="padding: 2px 8px; font-size: 0.72rem; height: 23px;" onclick="abrirModalDomicilioCsg()">Editar</button>
                             <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 0.72rem; height: 23px; color: #b53d32; border-color: #e2b4af;" onclick="quitarConfiguracionDomicilioCsg()">Cambiar a Mostrador</button>
                         </div>
@@ -939,17 +942,17 @@ if ($pdo) {
     <!-- MODAL 1B: CONFIGURACIÓN DE ENTREGA A DOMICILIO (SWITCH, ZONA Y DIRECCIÓN) -->
     <!-- ========================================================================= -->
     <div class="modal-overlay" id="modalDomicilioConsignacion" style="z-index: 2150;">
-        <div class="modal-dialog" style="max-width: 580px;">
+        <div class="modal-dialog modal-lg" style="max-width: 980px; width: 95vw;">
             <div class="modal-header">
                 <h3><span>🚚</span> Entrega a Domicilio de Consignación</h3>
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalDomicilioConsignacion')">&times;</button>
             </div>
             <form id="formDomicilioConsignacion" onsubmit="confirmarModalDomicilioCsg(event)">
-                <div class="modal-body">
-                    <div class="csg-switch-row">
+                <div class="modal-body" style="padding: 16px 20px;">
+                    <div class="csg-switch-row" style="margin-bottom: 14px;">
                         <div>
                             <div style="font-weight: 800; font-size: 0.90rem; color: #251c16;">¿Entrega a Domicilio?</div>
-                            <div style="font-size: 0.76rem; color: #7a6b5d;">Actívalo para programar 1 o más viajes con choferes y vehículos de la flota.</div>
+                            <div style="font-size: 0.76rem; color: #7a6b5d;">Actívalo para seleccionar zona, chofer disponible, vehículo de la flota y dirección exacta.</div>
                         </div>
                         <label class="csg-switch-toggle">
                             <input type="checkbox" id="chkSwitchDomicilioModal" onchange="alAlternarSwitchDomicilioModal()" />
@@ -957,38 +960,66 @@ if ($pdo) {
                         </label>
                     </div>
 
-                    <div id="camposDomicilioModalWrap">
-                        <div class="form-group" style="margin-bottom: 12px;">
-                            <label class="form-label" style="font-size: 0.78rem; font-weight: 700;">ZONA DE ENVÍO *</label>
-                            <input type="text" id="inputBuscarZonaCsg" class="form-control" placeholder="🔍 Filtrar zona por nombre..." oninput="filtrarZonasModalCsg()" style="margin-bottom: 6px; height: 34px; font-size: 0.82rem;" />
-                            <input type="hidden" id="domZonaIdSeleccionada" value="" />
-                            <div class="csg-zona-pick-grid" id="gridZonasDomicilioCsg">
-                                <?php if (empty($zonasEnvioList)): ?>
-                                    <div style="padding: 12px; color: #8c8173; font-size: 0.80rem;">No hay Zonas de Envío activas configuradas.</div>
-                                <?php else: ?>
-                                    <?php foreach ($zonasEnvioList as $z): ?>
-                                        <button type="button" class="csg-zona-pick-btn"
-                                            data-zona-id="<?= (int) $z['id'] ?>"
-                                            data-zona-nombre="<?= htmlspecialchars($z['nombre'], ENT_QUOTES, 'UTF-8') ?>"
-                                            data-zona-buscar="<?= htmlspecialchars(mb_strtolower($z['nombre'], 'UTF-8'), ENT_QUOTES, 'UTF-8') ?>"
-                                            onclick='seleccionarZonaDomicilioCsg(<?= (int) $z['id'] ?>, <?= json_encode($z['nombre'], JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>)'>
-                                            <span style="font-weight: 700; font-size: 0.82rem; color: #251c16;">📍 <?= htmlspecialchars($z['nombre']) ?></span>
-                                            <span style="font-size: 0.72rem; color: #7a6b5d;">~<?= (int) $z['tiempo_promedio_min'] ?> min est.</span>
-                                        </button>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
+                    <div id="camposDomicilioModalWrap" class="csg-dom-modal-grid">
+                        <!-- COLUMNA IZQUIERDA: ZONA + DIRECCIÓN -->
+                        <div class="csg-dom-col">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label class="form-label" style="font-size: 0.76rem; font-weight: 700;">1. ZONA DE ENVÍO *</label>
+                                <input type="text" id="inputBuscarZonaCsg" class="form-control" placeholder="🔍 Filtrar zona por nombre..." oninput="filtrarZonasModalCsg()" style="margin-bottom: 7px; height: 34px; font-size: 0.82rem;" />
+                                <input type="hidden" id="domZonaIdSeleccionada" value="" />
+                                <div class="csg-zona-pick-grid" id="gridZonasDomicilioCsg">
+                                    <?php if (empty($zonasEnvioList)): ?>
+                                        <div style="padding: 12px; color: #8c8173; font-size: 0.80rem;">No hay Zonas de Envío activas configuradas.</div>
+                                    <?php else: ?>
+                                        <?php foreach ($zonasEnvioList as $z): ?>
+                                            <button type="button" class="csg-zona-pick-btn"
+                                                data-zona-id="<?= (int) $z['id'] ?>"
+                                                data-zona-nombre="<?= htmlspecialchars($z['nombre'], ENT_QUOTES, 'UTF-8') ?>"
+                                                data-zona-buscar="<?= htmlspecialchars(mb_strtolower($z['nombre'], 'UTF-8'), ENT_QUOTES, 'UTF-8') ?>"
+                                                onclick='seleccionarZonaDomicilioCsg(<?= (int) $z['id'] ?>, <?= json_encode($z['nombre'], JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>)'>
+                                                <span style="font-weight: 700; font-size: 0.82rem; color: #251c16;">📍 <?= htmlspecialchars($z['nombre']) ?></span>
+                                                <span style="font-size: 0.72rem; color: #7a6b5d;">~<?= (int) $z['tiempo_promedio_min'] ?> min est.</span>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label class="form-label" for="domDireccionEntregaInput" style="font-size: 0.76rem; font-weight: 700;">4. DIRECCIÓN EXACTA DEL EVENTO / ENTREGA *</label>
+                                <textarea id="domDireccionEntregaInput" class="form-control" rows="4" maxlength="300" placeholder="Salón de eventos, calle, número, sector y punto de referencia..."></textarea>
                             </div>
                         </div>
 
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label class="form-label" for="domDireccionEntregaInput" style="font-size: 0.78rem; font-weight: 700;">DIRECCIÓN EXACTA DEL EVENTO / ENTREGA *</label>
-                            <textarea id="domDireccionEntregaInput" class="form-control" rows="3" maxlength="300" placeholder="Salón de eventos, calle, número, sector y punto de referencia..."></textarea>
+                        <!-- COLUMNA DERECHA: CHOFERES + VEHÍCULOS -->
+                        <div class="csg-dom-col">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                                    <label class="form-label" style="font-size: 0.76rem; font-weight: 700; margin: 0;">2. CHOFER DISPONIBLE EN LA ZONA</label>
+                                    <small id="domAvisoChofer" style="font-size: 0.71rem; color: #7a6b5d;">Selecciona una zona a la izquierda</small>
+                                </div>
+                                <input type="hidden" id="domChoferId" value="" />
+                                <div class="csg-pick-list" id="listaChoferesDomCsg">
+                                    <div class="csg-pick-empty">Selecciona una zona de envío para ver los choferes disponibles.</div>
+                                </div>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                                    <label class="form-label" style="font-size: 0.76rem; font-weight: 700; margin: 0;">3. VEHÍCULO DISPONIBLE (CONSIGNACIÓN / AMBOS)</label>
+                                    <small id="domAvisoVehiculo" style="font-size: 0.71rem; color: #7a6b5d;">Flota disponible</small>
+                                </div>
+                                <input type="hidden" id="domVehiculoId" value="" />
+                                <div class="csg-pick-list" id="listaVehiculosDomCsg">
+                                    <div class="csg-pick-empty">Selecciona una zona de envío para ver los vehículos disponibles.</div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalDomicilioConsignacion')">Cancelar</button>
-                    <button type="submit" class="btn btn-primary">Aplicar Configuración</button>
+                    <button type="submit" class="btn btn-primary">Confirmar Entrega a Domicilio</button>
                 </div>
             </form>
         </div>
@@ -1087,7 +1118,7 @@ if ($pdo) {
     <!-- MODAL 1D: CONFIRMAR ENTREGA / LLEGADA Y ROTURAS EN RUTA (SEGUIMIENTO)     -->
     <!-- ========================================================================= -->
     <div class="modal-overlay" id="modalConfirmarViaje">
-        <div class="modal-dialog modal-lg" style="max-width: 980px;">
+        <div class="modal-dialog modal-lg" style="max-width: 1020px; width: 95vw;">
             <div class="modal-header">
                 <h3 id="tituloModalConfirmarViaje"><span>✅</span> Confirmar Entrega e Incidencias de Ruta</h3>
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalConfirmarViaje')">&times;</button>
@@ -1096,31 +1127,79 @@ if ($pdo) {
                 <input type="hidden" id="confEnvioId" value="" />
                 <input type="hidden" id="confTipoViaje" value="DESPACHO" />
 
-                <div class="modal-body">
-                    <div id="confBannerViaje" style="background: #fdfaf6; border: 1px solid #e6dac8; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.83rem;"></div>
+                <div class="modal-body" style="padding: 16px 20px;">
+                    <div id="confBannerViaje" style="background: linear-gradient(90deg, #fdf6e9 0%, #faf6ef 100%); border: 1.5px solid #e4d1b4; border-left: 4px solid #a66e2e; border-radius: 8px; padding: 11px 15px; margin-bottom: 14px; font-size: 0.83rem;"></div>
 
-                    <div class="table-wrapper" style="max-height: 290px; overflow-y: auto; margin-bottom: 12px;">
+                    <div class="table-wrapper" style="max-height: 300px; overflow-y: auto; margin-bottom: 14px; border: 1px solid #e7dccb; border-radius: 8px;">
                         <table class="data-table" style="font-size: 0.82rem;">
                             <thead>
                                 <tr>
-                                    <th>Producto / Lote</th>
-                                    <th class="text-center" style="width: 95px;">Enviadas</th>
-                                    <th class="text-center" style="width: 130px;" id="thConfEntregadas">Entregadas Sanas *</th>
-                                    <th class="text-center" style="width: 130px;">Rotura / Merma</th>
-                                    <th>Observación de Incidencia (Obligatoria si hay rotura)</th>
+                                    <th style="min-width: 240px;">Producto / Lote</th>
+                                    <th class="text-center" style="width: 90px;">Enviadas</th>
+                                    <th class="text-center" style="width: 135px;" id="thConfEntregadas">Entregadas Sanas *</th>
+                                    <th class="text-center" style="width: 125px;">Rotura / Merma</th>
+                                    <th style="min-width: 230px;">Observación de Incidencia</th>
                                 </tr>
                             </thead>
                             <tbody id="tbodyConfirmarViaje"></tbody>
                         </table>
                     </div>
 
-                    <div id="confResumenTotalesBar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: #faf7f2; border: 1px solid #e6dac8; border-radius: 8px; padding: 10px 14px;">
-                        <div style="font-size: 0.84rem;">
-                            <span>Sanas: <strong id="confTxtTotalSanas" style="color: #2e7d52;">0</strong> uds.</span>
-                            <span style="margin-left: 14px;">Rotas (Merma): <strong id="confTxtTotalRotas" style="color: #c62828;">0</strong> uds.</span>
+                    <div id="confResumenTotalesBar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: #faf6ef; border: 1px solid #e5d6be; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.83rem;">
+                            <span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #eef8f2; border: 1px solid #c2e5d1; color: #2e7d52; font-weight: 700;">
+                                ✓ Sanas: <strong id="confTxtTotalSanas">0</strong> uds.
+                            </span>
+                            <span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: #fdf0ee; border: 1px solid #efc7c2; color: #b53d32; font-weight: 700;">
+                                💔 Rotas (Merma): <strong id="confTxtTotalRotas">0</strong> uds.
+                            </span>
                         </div>
                         <div id="confAvisoMermaAuto" style="display: none; font-size: 0.77rem; font-weight: 700; color: #c62828;">
                             ⚠️ Se asentará automáticamente MERMA_ROTURA en Kardex (no se cobrarán al cliente).
+                        </div>
+                    </div>
+
+                    <!-- ACTA DE RECEPCIÓN: RECIBIDO POR, CALIFICACIÓN Y OBSERVACIONES RÁPIDAS -->
+                    <div style="display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; margin-bottom: 10px;">
+                        <div class="form-group" style="margin: 0;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                <label class="form-label" for="confRecibidoPor" style="font-size: 0.75rem; font-weight: 700; margin: 0;">RECIBIDO POR (NOMBRE / RELACIÓN) <span style="color:red;">*</span></label>
+                                <button type="button" id="btnConfUsarResponsable" class="csg-chip-btn" onclick="usarResponsableEventoReceptor()">Usar responsable</button>
+                            </div>
+                            <input type="text" id="confRecibidoPor" class="form-control" required minlength="2" maxlength="120"
+                                placeholder="Ej. Responsable del evento, recepción del salón, encargado..." style="height: 36px; font-size: 0.82rem;" />
+                        </div>
+
+                        <div class="form-group" style="margin: 0;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                                <label class="form-label" style="font-size: 0.75rem; font-weight: 700; margin: 0;">CALIFICACIÓN DEL VIAJE (OPCIONAL)</label>
+                                <button type="button" id="btnConfLimpiarEstrellas" class="csg-chip-btn" onclick="seleccionarCalificacionViaje(0)" style="display: none;">Quitar</button>
+                            </div>
+                            <input type="hidden" id="confCalificacionViaje" value="" />
+                            <div class="csg-star-bar" id="confEstrellasBar" style="width: 100%; justify-content: space-between;">
+                                <div style="display: inline-flex; align-items: center; gap: 2px;">
+                                    <button type="button" class="csg-star-btn" data-star="1" onclick="seleccionarCalificacionViaje(1)" title="1 estrella">★</button>
+                                    <button type="button" class="csg-star-btn" data-star="2" onclick="seleccionarCalificacionViaje(2)" title="2 estrellas">★</button>
+                                    <button type="button" class="csg-star-btn" data-star="3" onclick="seleccionarCalificacionViaje(3)" title="3 estrellas">★</button>
+                                    <button type="button" class="csg-star-btn" data-star="4" onclick="seleccionarCalificacionViaje(4)" title="4 estrellas">★</button>
+                                    <button type="button" class="csg-star-btn" data-star="5" onclick="seleccionarCalificacionViaje(5)" title="5 estrellas">★</button>
+                                </div>
+                                <span id="confLblCalificacion" style="font-size: 0.74rem; font-weight: 600; color: #7a6b5d;">Sin calificar</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label class="form-label" for="confObservacionesViaje" style="font-size: 0.75rem; font-weight: 700; margin-bottom: 4px;">OBSERVACIONES DEL VIAJE (OPCIONAL)</label>
+                        <textarea id="confObservacionesViaje" class="form-control" rows="2" maxlength="500"
+                            placeholder="Ej. Entregado completo en el salón y cliente conforme..." style="font-size: 0.81rem;"></textarea>
+                        <div id="confChipsObsWrap" style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;">
+                            <button type="button" class="csg-chip-btn" onclick="agregarObsRapidaViaje('Entregado completo y cliente conforme.')">Cliente conforme</button>
+                            <button type="button" class="csg-chip-btn" onclick="agregarObsRapidaViaje('Entrega puntual y sin novedades en ruta.')">Entrega puntual</button>
+                            <button type="button" class="csg-chip-btn" onclick="agregarObsRapidaViaje('Botella rota en ruta por frenazo brusco.')">Botella rota por frenazo</button>
+                            <button type="button" class="csg-chip-btn" onclick="agregarObsRapidaViaje('Caja golpeada durante la descarga en el salón.')">Caja golpeada en descarga</button>
+                            <button type="button" class="csg-chip-btn" onclick="agregarObsRapidaViaje('Demora en recepción del salón del evento.')">Demora en recepción</button>
+                            <button type="button" class="csg-chip-btn" onclick="agregarObsRapidaViaje('Retorno revisado y botellas selladas en perfecto estado.')">Retorno sellado OK</button>
                         </div>
                     </div>
 

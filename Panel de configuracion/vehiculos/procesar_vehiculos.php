@@ -82,7 +82,7 @@ try {
         }
 
         if ($id) {
-            $stAct = $pdo->prepare("SELECT estado, activo FROM ventas.vehiculos WHERE id = ? LIMIT 1");
+            $stAct = $pdo->prepare("SELECT estado FROM ventas.vehiculos WHERE id = ? LIMIT 1");
             $stAct->execute([$id]);
             $actual = $stAct->fetch(PDO::FETCH_ASSOC);
             if (!$actual) {
@@ -95,37 +95,31 @@ try {
                 $estado = $actual['estado'];
             }
 
-            $activoNuevo = ($estado === 'INACTIVO') ? false : (bool) ($actual['activo'] === true || $actual['activo'] === 't' || $actual['activo'] == 1);
-            if ($estado === 'DISPONIBLE' || $estado === 'MANTENIMIENTO') {
-                $activoNuevo = true;
-            }
-
             $stUpd = $pdo->prepare("
                 UPDATE ventas.vehiculos
                 SET tipo_vehiculo = ?, marca = ?, modelo = ?, anio = ?, placa = ?,
-                    color = ?, capacidad_max_unidades = ?, tipo_uso = ?, estado = ?, activo = ?
+                    color = ?, capacidad_max_unidades = ?, tipo_uso = ?, estado = ?
                 WHERE id = ?
             ");
             $stUpd->execute([
                 $tipoVehiculo, $marca, $modelo, $anio, $placa,
-                $color, $capacidad, $tipoUso, $estado, $activoNuevo ? 'true' : 'false', $id
+                $color, $capacidad, $tipoUso, $estado, $id
             ]);
             $msg = "Vehículo con placa '{$placa}' actualizado correctamente.";
         } else {
             if ($estado === 'EN_RUTA') {
                 $estado = 'DISPONIBLE';
             }
-            $activoNuevo = ($estado !== 'INACTIVO');
             $stIns = $pdo->prepare("
                 INSERT INTO ventas.vehiculos (
                     tipo_vehiculo, marca, modelo, anio, placa, color,
-                    capacidad_max_unidades, tipo_uso, estado, activo
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    capacidad_max_unidades, tipo_uso, estado
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
             ");
             $stIns->execute([
                 $tipoVehiculo, $marca, $modelo, $anio, $placa, $color,
-                $capacidad, $tipoUso, $estado, $activoNuevo ? 'true' : 'false'
+                $capacidad, $tipoUso, $estado
             ]);
             $id = (int) $stIns->fetchColumn();
             $msg = "Vehículo '{$marca} {$modelo}' ({$placa}) registrado exitosamente.";
@@ -133,7 +127,7 @@ try {
 
         $stRow = $pdo->prepare("
             SELECT v.id, v.tipo_vehiculo, v.marca, v.modelo, v.anio, v.placa, v.color,
-                   v.capacidad_max_unidades, v.tipo_uso, v.estado, v.activo,
+                   v.capacidad_max_unidades, v.tipo_uso, v.estado,
                    (SELECT COUNT(*) FROM identidad.repartidores r WHERE r.vehiculo_id = v.id) AS repartidores_asignados
             FROM ventas.vehiculos v
             WHERE v.id = ?
@@ -153,7 +147,7 @@ try {
             throw new Exception('Parámetros de estado no válidos.');
         }
 
-        $stChk = $pdo->prepare("SELECT placa, estado, activo FROM ventas.vehiculos WHERE id = ? LIMIT 1");
+        $stChk = $pdo->prepare("SELECT placa, estado FROM ventas.vehiculos WHERE id = ? LIMIT 1");
         $stChk->execute([$id]);
         $veh = $stChk->fetch(PDO::FETCH_ASSOC);
         if (!$veh) {
@@ -169,49 +163,12 @@ try {
             throw new Exception("El vehículo {$veh['placa']} tiene un viaje activo EN RUTA.");
         }
 
-        $nuevoActivo = ($nuevoEstado !== 'INACTIVO');
-        $pdo->prepare("UPDATE ventas.vehiculos SET estado = ?, activo = ? WHERE id = ?")
-            ->execute([$nuevoEstado, $nuevoActivo ? 'true' : 'false', $id]);
+        $pdo->prepare("UPDATE ventas.vehiculos SET estado = ? WHERE id = ?")
+            ->execute([$nuevoEstado, $id]);
 
         echo json_encode([
             'status' => 'success',
             'message' => "Estado del vehículo {$veh['placa']} cambiado a {$nuevoEstado}.",
-            'estado' => $nuevoEstado,
-            'activo' => $nuevoActivo
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-
-    if ($action === 'toggle_activo') {
-        $id = (int) ($_POST['id'] ?? 0);
-        $activo = filter_var($_POST['activo'] ?? false, FILTER_VALIDATE_BOOLEAN);
-
-        if ($id <= 0) {
-            throw new Exception('Identificador de vehículo no válido.');
-        }
-
-        $stChk = $pdo->prepare("SELECT placa, estado FROM ventas.vehiculos WHERE id = ? LIMIT 1");
-        $stChk->execute([$id]);
-        $veh = $stChk->fetch(PDO::FETCH_ASSOC);
-        if (!$veh) {
-            throw new Exception('Vehículo no encontrado.');
-        }
-
-        if (!$activo && $veh['estado'] === 'EN_RUTA') {
-            throw new Exception("No se puede desactivar el vehículo {$veh['placa']} mientras está EN RUTA.");
-        }
-
-        $nuevoEstado = $activo
-            ? ($veh['estado'] === 'INACTIVO' ? 'DISPONIBLE' : $veh['estado'])
-            : 'INACTIVO';
-
-        $pdo->prepare("UPDATE ventas.vehiculos SET activo = ?, estado = ? WHERE id = ?")
-            ->execute([$activo ? 'true' : 'false', $nuevoEstado, $id]);
-
-        echo json_encode([
-            'status' => 'success',
-            'message' => $activo ? "Vehículo {$veh['placa']} activado." : "Vehículo {$veh['placa']} desactivado.",
-            'activo' => $activo,
             'estado' => $nuevoEstado
         ], JSON_UNESCAPED_UNICODE);
         exit;
