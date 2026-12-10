@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * LÓGICA FRONTEND: DESPACHO DELIVERY (PEDIDOS EN VIVO, ACTA DE ENTREGA, HORARIOS Y ZONAS)
+ * LÓGICA FRONTEND: DESPACHO DELIVERY (PEDIDOS EN VIVO, ACTA, RETORNO/MERMA, HORARIOS Y ZONAS)
  * Archivo: Ventas y Facturacion/Delivery/delivery.js
  * House & Ice • Sistema Administrativo (ERP Licorero)
  * ============================================================================
@@ -8,12 +8,16 @@
 
 const _datosDelivery = document.getElementById("datosDelivery");
 const puedeConfig = _datosDelivery ? (_datosDelivery.dataset.puedeConfig === "1") : false;
+const puedeDevoluciones = _datosDelivery ? (_datosDelivery.dataset.puedeDevoluciones === "1") : false;
 let pedidosData = _datosDelivery ? JSON.parse(_datosDelivery.dataset.pedidos || "[]") : [];
 let horariosData = _datosDelivery ? JSON.parse(_datosDelivery.dataset.horarios || "[]") : [];
 let zonasAsignadasData = _datosDelivery ? JSON.parse(_datosDelivery.dataset.zonasAsignadas || "[]") : [];
 
 let pestanaActiva = "pedidos"; // 'pedidos' | 'horarios' | 'zonas'
 let pedidoEntregaActual = null;
+let pedidoRetornoActual = null;
+let retornoItemsEstado = [];
+let procesandoRetorno = false;
 
 const DIAS_SEMANA = {
   1: "Lunes", 2: "Martes", 3: "Miércoles", 4: "Jueves",
@@ -34,6 +38,9 @@ const ETIQUETAS_INCIDENCIA = {
   PRODUCTO_DANADO: "Producto dañado / incompleto",
   DIFERENCIA_PAGO: "Diferencia de pago",
   DIRECCION_INCORRECTA: "Dirección incorrecta",
+  ACCIDENTE_RUTA: "Accidente en ruta",
+  RECHAZO_CLIENTE: "Rechazo del cliente",
+  CLIENTE_AUSENTE: "Cliente ausente",
   OTRO: "Otro inconveniente"
 };
 
@@ -100,6 +107,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") {
       cerrarModalDetallePedido();
       cerrarModalConfirmarEntrega();
+      cerrarModalRetornoPedido();
     }
   });
 });
@@ -125,7 +133,7 @@ function cambiarPestana(pestana) {
     if (filtroEstadoPedido) filtroEstadoPedido.style.display = "";
     cardTitle.textContent = "Monitor de Pedidos a Domicilio";
     inputBuscar.placeholder = "Buscar por factura, cliente, zona, dirección, motorista o novedad...";
-    footerSchema.innerHTML = "House &amp; Ice • Despacho en Puerta, Acta de Entrega e Incidencias";
+    footerSchema.innerHTML = "House &amp; Ice • Despacho en Puerta, Acta de Entrega, Retornos e Incidencias";
   } else if (pestana === "horarios") {
     if (tabHorarios) tabHorarios.classList.add("active");
     if (btnNuevo) {
@@ -156,10 +164,41 @@ function cambiarPestana(pestana) {
 
 function pedidoTieneIncidencia(p) {
   const est = String(p.estado_delivery || "").toUpperCase();
-  if (est !== "ENTREGADO") return false;
   const resEnt = String(p.resultado_entrega || "").toUpperCase();
   const estCob = String(p.estado_cobro || "").toUpperCase();
-  return resEnt === "CON_INCIDENCIA" || estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO";
+  if (est === "ENTREGADO") {
+    return resEnt === "CON_INCIDENCIA" || estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO";
+  }
+  if (est === "CANCELADO") {
+    return resEnt === "CON_INCIDENCIA";
+  }
+  return false;
+}
+
+function pedidoAdmiteDevolucionB04(p) {
+  if (!puedeDevoluciones || !p) return false;
+  const estDel = String(p.estado_delivery || "").toUpperCase();
+  const estFac = String(p.estado_factura || "").toUpperCase();
+  const tipoNcf = String(p.tipo_ncf || "").toUpperCase();
+  return (
+    estDel === "ENTREGADO" &&
+    estFac !== "ANULADA" &&
+    (tipoNcf === "B01" || tipoNcf === "B02")
+  );
+}
+
+function irADevolucionB04(facturaId, numFactura = "", tipoIncidencia = "", observaciones = "") {
+  const lblInc = ETIQUETAS_INCIDENCIA[String(tipoIncidencia || "").toUpperCase()] || "Incidencia Delivery";
+  const obsLimpia = String(observaciones || "").trim();
+  const motivo = obsLimpia
+    ? `Delivery ${numFactura} (${lblInc}): ${obsLimpia}`.slice(0, 250)
+    : `Devolución por incidencia en Delivery ${numFactura} (${lblInc})`;
+
+  const params = new URLSearchParams({
+    factura_id: String(facturaId),
+    motivo: motivo
+  });
+  window.location.href = `../Devoluciones/devoluciones.php?${params.toString()}`;
 }
 
 function actualizarBadgesYKpis() {
@@ -180,6 +219,8 @@ function actualizarBadgesYKpis() {
       if (pedidoTieneIncidencia(p)) {
         inc++;
       }
+    } else if (e === "CANCELADO" && pedidoTieneIncidencia(p)) {
+      inc++;
     }
   });
 
@@ -287,6 +328,13 @@ function renderTablaPedidos(q) {
         </span>
         <div style="font-size:0.71rem; color:#8a7b70; margin-top:2px;">Entregó: ${escapeHtml(p.hora_entrega_fmt || "")}</div>
       `;
+    } else if (est === "CANCELADO") {
+      tiempoHtml = `
+        <span style="display:inline-block; padding:2px 8px; border-radius:99px; font-size:0.73rem; font-weight:700; background:#ffebee; color:#c62828;">
+          ↩️ Retornado al local
+        </span>
+        ${p.hora_entrega_fmt ? `<div style="font-size:0.71rem; color:#8a7b70; margin-top:2px;">Cierre: ${escapeHtml(p.hora_entrega_fmt)}</div>` : ""}
+      `;
     } else if (est === "PENDIENTE") {
       tiempoHtml = `
         <div style="font-size:0.78rem; color:#e65100; font-weight:600;">Esperando salida</div>
@@ -294,15 +342,15 @@ function renderTablaPedidos(q) {
       `;
     }
 
-    // Insignias del acta de cierre (cobro e incidencias) para pedidos entregados
+    // Insignias del acta de cierre (cobro e incidencias) para entregados y retornos cancelados
     let cierreBadgesHtml = "";
-    if (est === "ENTREGADO") {
+    if (est === "ENTREGADO" || est === "CANCELADO") {
       const estCob = String(p.estado_cobro || "").toUpperCase();
       const resEnt = String(p.resultado_entrega || "").toUpperCase();
       const tipInc = String(p.tipo_incidencia || "").toUpperCase();
       const difCob = Number(p.diferencia_cobro || 0);
 
-      if (estCob) {
+      if (est === "ENTREGADO" && estCob) {
         const lblCob = ETIQUETAS_COBRO[estCob] || estCob;
         if (estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO") {
           const difTxt = difCob < 0 ? ` (${formatMoney(difCob)})` : "";
@@ -335,6 +383,20 @@ function renderTablaPedidos(q) {
                 onclick="abrirModalConfirmarEntrega(${Number(p.id)})">
           ✅ Registrar Entrega
         </button>
+        <button type="button" class="btn-sm btn-danger"
+                onclick="abrirModalRetornoPedido(${Number(p.id)})"
+                title="Accidente en ruta o rechazo total: anula factura, reingresa sanas y registra merma por rotas">
+          ↩️ Retorno / Cancelar
+        </button>
+      `;
+    } else if (pedidoAdmiteDevolucionB04(p) && pedidoTieneIncidencia(p)) {
+      accionesHtml += `
+        <button type="button" class="btn-sm btn-outline"
+                style="border-color:#a66e2e; color:#794a15; background:#fdf8ee; font-weight:700;"
+                onclick="irADevolucionB04(${Number(p.factura_id)}, '${escapeJs(p.numero_factura)}', '${escapeJs(p.tipo_incidencia || '')}', '${escapeJs(p.observaciones_entrega || '')}')"
+                title="Emitir Nota de Crédito B04 parcial por las unidades devueltas o dañadas">
+          🔄 Devolución B04
+        </button>
       `;
     }
 
@@ -354,7 +416,7 @@ function renderTablaPedidos(q) {
         <div style="font-weight: 700; color: var(--text-dark);">${escapeHtml(p.cliente_nombre)}</div>
         ${p.cliente_telefono ? `<div style="font-size:0.74rem; color:#794a15; font-weight:600;">📞 ${escapeHtml(p.cliente_telefono)}</div>` : ""}
         <div style="font-size: 0.78rem; color: #555; max-width: 280px;">📍 ${escapeHtml(p.direccion_destino)}</div>
-        ${p.recibido_por ? `<div style="font-size:0.72rem; color:#2e7d32; margin-top:2px;">👤 Recibió: <strong>${escapeHtml(p.recibido_por)}</strong></div>` : ""}
+        ${p.recibido_por ? `<div style="font-size:0.72rem; color:${est === "CANCELADO" ? "#c62828" : "#2e7d32"}; margin-top:2px;">👤 ${est === "CANCELADO" ? "Estado" : "Recibió"}: <strong>${escapeHtml(p.recibido_por)}</strong></div>` : ""}
       </td>
       <td>
         <div style="font-weight: 700; color: var(--text-dark); font-size: 0.85rem;">🗺️ ${escapeHtml(p.zona_nombre)}</div>
@@ -451,12 +513,10 @@ function abrirModalConfirmarEntrega(pedidoId) {
     </div>
   `;
 
-  // Sugerir receptor si no es Consumidor Final genérico
   const inpRec = document.getElementById("entRecibidoPor");
   const nomCli = String(p.cliente_nombre || "").trim();
   inpRec.value = (nomCli && nomCli.toLowerCase() !== "consumidor final") ? nomCli : "";
 
-  // Sugerir estado de cobro inteligente según condición y método de pago registrado
   const selCobro = document.getElementById("entEstadoCobro");
   const tieneEfectivo = metodos.includes("EFECTIVO");
   const tieneElectronico = /(TARJETA|TRANSFERENCIA|CHEQUE|SALDO_FAVOR)/.test(metodos);
@@ -471,7 +531,7 @@ function abrirModalConfirmarEntrega(pedidoId) {
 
   document.getElementById("entMontoCobrado").value = totalFac.toFixed(2);
   document.getElementById("entResultadoEntrega").value = "CONFORME";
-  document.getElementById("entTipoIncidencia").value = "DISGUSTO_CLIENTE";
+  document.getElementById("entTipoIncidencia").value = "PRODUCTO_DANADO";
   document.getElementById("entObservaciones").value = "";
 
   alCambiarEstadoCobroEntrega(true);
@@ -518,7 +578,6 @@ function alCambiarEstadoCobroEntrega(esInicial = false) {
     }
   }
 
-  // Si hay faltante o no se cobró, activar automáticamente reporte de incidencia por diferencia de pago
   if (!esInicial && (estado === "COBRADO_PARCIAL" || estado === "NO_COBRADO")) {
     const selRes = document.getElementById("entResultadoEntrega");
     const selInc = document.getElementById("entTipoIncidencia");
@@ -581,7 +640,6 @@ function actualizarDiferenciaCobroEntrega() {
       box.textContent = `✅ Monto exacto verificado (${formatMoney(totalFac)}).`;
     }
   } else {
-    // COBRADO_PARCIAL
     if (cobrado <= 0 || cobrado >= totalFac) {
       box.style.background = "#fff3e0";
       box.style.color = "#b25e09";
@@ -692,15 +750,235 @@ async function enviarConfirmacionEntrega(e) {
   }
 }
 
+// ============================================================================
+// MODAL RETORNO FALLIDO / CANCELAR EN RUTA (SANAS VS. ROTAS + PIN SUPERVISOR)
+// ============================================================================
+async function abrirModalRetornoPedido(pedidoId) {
+  const p = pedidosData.find((x) => Number(x.id) === Number(pedidoId));
+  if (!p) {
+    showToast("No se encontró el pedido seleccionado.", true);
+    return;
+  }
+
+  pedidoRetornoActual = p;
+  retornoItemsEstado = [];
+
+  document.getElementById("formRetornoPedido")?.reset();
+  document.getElementById("retPedidoId").value = String(p.id);
+  document.getElementById("retTituloModal").textContent = `↩️ Retorno / Cancelar en Ruta • ${p.numero_factura}`;
+  document.getElementById("retSubtituloModal").textContent = `Motorista: ${p.repartidor_nombre} (${p.repartidor_codigo}) • Zona: ${p.zona_nombre}`;
+
+  const resumenBox = document.getElementById("retResumenPedidoBox");
+  resumenBox.innerHTML = `
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+      <div><strong>Cliente:</strong> ${escapeHtml(p.cliente_nombre)}</div>
+      <div><strong>Total Factura:</strong> <span style="font-family:monospace; font-weight:800; color:#b71c1c;">${formatMoney(p.monto_total)}</span> (${escapeHtml(p.condicion_pago)})</div>
+      <div style="grid-column:1 / -1;"><strong>Dirección:</strong> ${escapeHtml(p.direccion_destino)}</div>
+    </div>
+  `;
+
+  const tbody = document.getElementById("retTablaProductosBody");
+  tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:16px; color:#888;">Cargando artículos despachados...</td></tr>';
+  document.getElementById("retResumenUnidades").innerHTML = "<span>Consultando artículos...</span>";
+  document.getElementById("modalRetornoPedido")?.classList.add("open");
+
+  try {
+    const res = await fetch(`procesar_delivery.php?action=detalle_pedido&pedido_id=${encodeURIComponent(pedidoId)}`);
+    const data = await res.json();
+    if (data.status !== "success" || !Array.isArray(data.detalles)) {
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:16px; color:#c62828;">${escapeHtml(data.message || "No se pudieron cargar los productos.")}</td></tr>`;
+      return;
+    }
+
+    retornoItemsEstado = data.detalles.map((d) => ({
+      producto_maestro_id: Number(d.producto_maestro_id || 0),
+      sku: d.sku || "",
+      producto_nombre: d.producto_nombre || "",
+      presentacion: d.presentacion || "Unidad Base (x1)",
+      cantidad_unidades: Number(d.cantidad_unidades || 0),
+      cantidad_danada: 0
+    }));
+
+    renderTablaRetornoProductos();
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:16px; color:#c62828;">Error de red al consultar artículos del pedido.</td></tr>';
+  }
+}
+
+function cerrarModalRetornoPedido() {
+  document.getElementById("modalRetornoPedido")?.classList.remove("open");
+  pedidoRetornoActual = null;
+  retornoItemsEstado = [];
+}
+
+function renderTablaRetornoProductos() {
+  const tbody = document.getElementById("retTablaProductosBody");
+  if (!tbody) return;
+
+  if (!retornoItemsEstado.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:16px; color:#888;">Sin productos registrados en esta factura.</td></tr>';
+    actualizarResumenRetorno();
+    return;
+  }
+
+  tbody.innerHTML = retornoItemsEstado.map((it, idx) => {
+    const sanas = Math.max(0, it.cantidad_unidades - it.cantidad_danada);
+    return `
+      <tr style="${it.cantidad_danada > 0 ? "background:#fff8f7;" : ""}">
+        <td>
+          <strong>${escapeHtml(it.sku)}</strong> — ${escapeHtml(it.producto_nombre)}
+          <div style="font-size:0.72rem; color:#7a6b5d;">${escapeHtml(it.presentacion)}</div>
+        </td>
+        <td style="text-align:center; font-family:monospace; font-weight:700;">${it.cantidad_unidades} uds.</td>
+        <td style="text-align:center;">
+          <div style="display:inline-flex; align-items:center; gap:4px;">
+            <button type="button" class="btn-sm btn-outline" style="padding:2px 7px;" onclick="ajustarDanadasRetorno(${idx}, -1)">−</button>
+            <input type="number" min="0" max="${it.cantidad_unidades}" step="1" value="${it.cantidad_danada}"
+                   style="width:52px; height:28px; text-align:center; font-family:monospace; font-weight:800; border:1px solid #d4c4b0; border-radius:5px;"
+                   oninput="fijarDanadasRetorno(${idx}, this.value)" />
+            <button type="button" class="btn-sm btn-outline" style="padding:2px 7px;" onclick="ajustarDanadasRetorno(${idx}, 1)">+</button>
+          </div>
+        </td>
+        <td style="text-align:center; font-family:monospace; font-weight:800; color:${sanas > 0 ? "#2e7d32" : "#8a7b70"};">
+          +${sanas} uds.
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  actualizarResumenRetorno();
+}
+
+function ajustarDanadasRetorno(idx, delta) {
+  const it = retornoItemsEstado[idx];
+  if (!it) return;
+  it.cantidad_danada = Math.max(0, Math.min(it.cantidad_unidades, it.cantidad_danada + delta));
+  renderTablaRetornoProductos();
+}
+
+function fijarDanadasRetorno(idx, val) {
+  const it = retornoItemsEstado[idx];
+  if (!it) return;
+  let num = parseInt(val, 10);
+  if (isNaN(num) || num < 0) num = 0;
+  if (num > it.cantidad_unidades) num = it.cantidad_unidades;
+  it.cantidad_danada = num;
+  actualizarResumenRetorno();
+
+  const filas = document.querySelectorAll("#retTablaProductosBody tr");
+  if (filas[idx]) {
+    const sanas = Math.max(0, it.cantidad_unidades - num);
+    const lastTd = filas[idx].querySelector("td:last-child");
+    if (lastTd) {
+      lastTd.textContent = `+${sanas} uds.`;
+      lastTd.style.color = sanas > 0 ? "#2e7d32" : "#8a7b70";
+    }
+  }
+}
+
+function marcarTodasRetorno(todasRotas) {
+  retornoItemsEstado.forEach((it) => {
+    it.cantidad_danada = todasRotas ? it.cantidad_unidades : 0;
+  });
+  renderTablaRetornoProductos();
+}
+
+function actualizarResumenRetorno() {
+  const el = document.getElementById("retResumenUnidades");
+  if (!el) return;
+  const totDesp = retornoItemsEstado.reduce((acc, it) => acc + it.cantidad_unidades, 0);
+  const totRotas = retornoItemsEstado.reduce((acc, it) => acc + it.cantidad_danada, 0);
+  const totSanas = Math.max(0, totDesp - totRotas);
+
+  el.innerHTML = `
+    <span style="color:#2e7d32;">✅ Reingresan sanas al stock: <strong>+${totSanas} uds.</strong></span>
+    <span style="color:${totRotas > 0 ? "#c62828" : "#7a6b5d"};">💥 Baja por Merma / Rotura: <strong>${totRotas} uds.</strong></span>
+  `;
+}
+
+function agregarObsRetorno(texto) {
+  const txt = document.getElementById("retObservaciones");
+  if (!txt) return;
+  const actual = txt.value.trim();
+  txt.value = actual ? `${actual} ${texto}` : texto;
+  txt.focus();
+}
+
+async function enviarRetornoPedido(e) {
+  e.preventDefault();
+  if (procesandoRetorno || !pedidoRetornoActual) return;
+
+  const pedidoId = parseInt(document.getElementById("retPedidoId").value || "0", 10);
+  const tipoInc = document.getElementById("retTipoIncidencia").value;
+  const obs = document.getElementById("retObservaciones").value.trim();
+  const supId = document.getElementById("retSupervisorId").value.trim();
+  const pin = document.getElementById("retPinSupervisor").value.trim();
+
+  if (obs.length < 8) {
+    showToast("Detalla qué ocurrió en el recorrido (mínimo 8 caracteres).", true);
+    document.getElementById("retObservaciones")?.focus();
+    return;
+  }
+  if (!supId || !/^\d{4,6}$/.test(pin)) {
+    showToast("Selecciona un supervisor e ingresa un PIN válido de 4 a 6 dígitos.", true);
+    return;
+  }
+
+  const danadosPayload = retornoItemsEstado
+    .filter((it) => it.cantidad_danada > 0)
+    .map((it) => ({
+      producto_maestro_id: it.producto_maestro_id,
+      cantidad_danada: it.cantidad_danada
+    }));
+
+  const btn = document.getElementById("btnConfirmarRetornoFinal");
+  const txtOrig = btn.textContent;
+  procesandoRetorno = true;
+  btn.disabled = true;
+  btn.textContent = "Procesando retorno...";
+
+  const fd = new FormData();
+  fd.append("action", "cancelar_retorno_pedido");
+  fd.append("pedido_id", String(pedidoId));
+  fd.append("tipo_incidencia", tipoInc);
+  fd.append("observaciones_entrega", obs);
+  fd.append("supervisor_id", supId);
+  fd.append("pin_supervisor", pin);
+  fd.append("danados_json", JSON.stringify(danadosPayload));
+
+  try {
+    const res = await fetch("procesar_delivery.php", { method: "POST", body: fd });
+    const data = await res.json();
+    if (data.status === "success") {
+      if (Array.isArray(data.pedidos)) pedidosData = data.pedidos;
+      cerrarModalRetornoPedido();
+      showToast(data.message || "Retorno procesado e inventario actualizado.");
+      renderTabla(inputBuscar ? inputBuscar.value : "");
+    } else {
+      showToast(data.message || "No se pudo procesar el retorno.", true);
+    }
+  } catch (err) {
+    showToast("Error de conexión al procesar el retorno.", true);
+  } finally {
+    procesandoRetorno = false;
+    btn.disabled = false;
+    btn.textContent = txtOrig;
+  }
+}
+
 async function verDetallePedido(pedidoId) {
   const modal = document.getElementById("modalDetallePedido");
   const tit = document.getElementById("detPedTitulo");
   const sub = document.getElementById("detPedSub");
   const body = document.getElementById("detPedBody");
+  const footer = document.getElementById("detPedFooter");
 
   tit.textContent = "Detalle del Pedido Delivery";
   sub.textContent = "Consultando hoja de ruta...";
   body.innerHTML = '<p style="color:#888;">Cargando información...</p>';
+  if (footer) {
+    footer.innerHTML = '<button type="button" class="btn btn-secondary" onclick="cerrarModalDetallePedido()">Cerrar</button>';
+  }
   modal.classList.add("open");
 
   try {
@@ -713,37 +991,44 @@ async function verDetallePedido(pedidoId) {
 
     const p = data.pedido;
     const dets = Array.isArray(data.detalles) ? data.detalles : [];
+    const estDel = String(p.estado_delivery || "").toUpperCase();
     tit.textContent = `Pedido • ${p.numero_factura} (${p.ncf})`;
     sub.textContent = `Estado Delivery: ${p.estado_delivery} • Factura: ${p.estado_factura}`;
 
     let actaHtml = "";
-    if (String(p.estado_delivery || "").toUpperCase() === "ENTREGADO") {
+    if (estDel === "ENTREGADO" || (estDel === "CANCELADO" && (p.observaciones_entrega || p.tipo_incidencia))) {
       const resEnt = String(p.resultado_entrega || "CONFORME").toUpperCase();
       const tipInc = String(p.tipo_incidencia || "NINGUNA").toUpperCase();
       const estCob = String(p.estado_cobro || "").toUpperCase();
       const montoCob = Number(p.monto_cobrado || 0);
       const difCob = Number(p.diferencia_cobro || 0);
-      const esInc = (resEnt === "CON_INCIDENCIA" || estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO");
+      const esCancel = estDel === "CANCELADO";
+      const esInc = (esCancel || resEnt === "CON_INCIDENCIA" || estCob === "COBRADO_PARCIAL" || estCob === "NO_COBRADO");
 
-      const bgActa = esInc ? "#fff8eb" : "#edf7ed";
-      const bdActa = esInc ? "#ffcc80" : "#b7dfb9";
-      const clrTit = esInc ? "#b25e09" : "#1b5e20";
-      const lblRes = resEnt === "CON_INCIDENCIA"
-        ? `⚠️ Con Incidencia (${ETIQUETAS_INCIDENCIA[tipInc] || tipInc})`
-        : "✅ Entrega Conforme (Sin novedades)";
+      const bgActa = esCancel ? "#ffebee" : (esInc ? "#fff8eb" : "#edf7ed");
+      const bdActa = esCancel ? "#ef9a9a" : (esInc ? "#ffcc80" : "#b7dfb9");
+      const clrTit = esCancel ? "#b71c1c" : (esInc ? "#b25e09" : "#1b5e20");
+      const tituloActa = esCancel
+        ? "↩️ Acta de Retorno Fallido / Cancelación en Ruta"
+        : "📋 Acta de Cierre de Entrega";
+      const lblRes = esCancel
+        ? `❌ Retornado al local (${ETIQUETAS_INCIDENCIA[tipInc] || tipInc})`
+        : (resEnt === "CON_INCIDENCIA"
+          ? `⚠️ Con Incidencia (${ETIQUETAS_INCIDENCIA[tipInc] || tipInc})`
+          : "✅ Entrega Conforme (Sin novedades)");
       const lblCob = estCob ? (ETIQUETAS_COBRO[estCob] || estCob) : "No registrado (entrega previa)";
 
-      const montoDetalle = (estCob === "COBRADO_COMPLETO" || estCob === "COBRADO_PARCIAL")
+      const montoDetalle = (!esCancel && (estCob === "COBRADO_COMPLETO" || estCob === "COBRADO_PARCIAL"))
         ? ` • <strong>Recibido:</strong> ${formatMoney(montoCob)}${difCob !== 0 ? ` • <strong>Diferencia:</strong> <span style="color:${difCob < 0 ? "#c62828" : "#1b5e20"};">${formatMoney(difCob)}</span>` : ""}`
-        : (estCob === "NO_COBRADO" ? ` • <strong style="color:#c62828;">Pendiente: ${formatMoney(difCob)}</strong>` : "");
+        : (!esCancel && estCob === "NO_COBRADO" ? ` • <strong style="color:#c62828;">Pendiente: ${formatMoney(difCob)}</strong>` : "");
 
       actaHtml = `
         <div style="background:${bgActa}; border:1px solid ${bdActa}; border-radius:8px; padding:12px 14px; margin-bottom:14px; font-size:0.85rem;">
-          <div style="font-weight:800; color:${clrTit}; margin-bottom:6px;">📋 Acta de Cierre de Entrega</div>
+          <div style="font-weight:800; color:${clrTit}; margin-bottom:6px;">${tituloActa}</div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
             <div><strong>Resultado:</strong> ${escapeHtml(lblRes)}</div>
-            <div><strong>Recibido por:</strong> ${escapeHtml(p.recibido_por || "No especificado")}</div>
-            <div style="grid-column:1 / -1;"><strong>Verificación de cobro:</strong> ${escapeHtml(lblCob)}${montoDetalle}</div>
+            <div><strong>${esCancel ? "Resolución" : "Recibido por"}:</strong> ${escapeHtml(p.recibido_por || "No especificado")}</div>
+            ${!esCancel ? `<div style="grid-column:1 / -1;"><strong>Verificación de cobro:</strong> ${escapeHtml(lblCob)}${montoDetalle}</div>` : ""}
             ${p.usuario_cierre_nombre ? `<div><strong>Registrado por:</strong> ${escapeHtml(p.usuario_cierre_nombre)}</div>` : ""}
             ${p.hora_entrega_fmt ? `<div><strong>Fecha cierre:</strong> ${escapeHtml(p.hora_entrega_fmt)}</div>` : ""}
             <div style="grid-column:1 / -1;"><strong>Observaciones:</strong> ${escapeHtml(p.observaciones_entrega || "Sin observaciones adicionales.")}</div>
@@ -771,7 +1056,7 @@ async function verDetallePedido(pedidoId) {
         <div><strong>Motorista:</strong> ${escapeHtml(p.repartidor_nombre)} (${escapeHtml(p.repartidor_codigo)})</div>
         <div><strong>Vehículo:</strong> ${escapeHtml(p.tipo_vehiculo)} ${p.placa_vehiculo ? `[${escapeHtml(p.placa_vehiculo)}]` : ""}</div>
         <div><strong>Hora Despacho:</strong> ${escapeHtml(p.hora_despacho_fmt || "Pendiente")}</div>
-        <div><strong>Hora Entrega:</strong> ${escapeHtml(p.hora_entrega_fmt || "Pendiente")}</div>
+        <div><strong>Hora Cierre:</strong> ${escapeHtml(p.hora_entrega_fmt || "Pendiente")}</div>
         <div><strong>Total Factura:</strong> <strong>RD$ ${Number(p.monto_total || 0).toFixed(2)}</strong> (${escapeHtml(p.condicion_pago)}${p.metodos_pago_resumen ? ` • ${escapeHtml(p.metodos_pago_resumen)}` : ""})</div>
         <div><strong>Tiempo Real:</strong> ${p.minutos_viaje !== null ? `<strong>${p.minutos_viaje} min</strong>` : "—"}</div>
       </div>
@@ -792,6 +1077,16 @@ async function verDetallePedido(pedidoId) {
         </tbody>
       </table>
     `;
+
+    if (footer && pedidoAdmiteDevolucionB04(p)) {
+      footer.innerHTML = `
+        <button type="button" class="btn btn-gold"
+                onclick="irADevolucionB04(${Number(p.factura_id)}, '${escapeJs(p.numero_factura)}', '${escapeJs(p.tipo_incidencia || '')}', '${escapeJs(p.observaciones_entrega || '')}')">
+          🔄 Emitir Devolución Parcial (B04)
+        </button>
+        <button type="button" class="btn btn-secondary" onclick="cerrarModalDetallePedido()">Cerrar</button>
+      `;
+    }
   } catch (err) {
     body.innerHTML = '<p style="color:#c62828;">Error de conexión al consultar detalle del pedido.</p>';
   }

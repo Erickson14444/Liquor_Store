@@ -1,12 +1,13 @@
 <?php
 /**
  * ============================================================================
- * CONTROLADOR BACKEND: PROCESO DE DELIVERY (PEDIDOS EN VIVO, HORARIOS Y ZONAS)
+ * CONTROLADOR BACKEND: PROCESO DE DELIVERY (PEDIDOS EN VIVO, RETORNO/MERMA, HORARIOS Y ZONAS)
  * Archivo: Ventas y Facturacion/Delivery/procesar_delivery.php
  * House & Ice • Sistema Administrativo (ERP Licorero)
  * Tablas afectadas:
- *   - ventas.pedidos_delivery    (Fases 3 y 4: Despacho, Acta de Entrega, Cobro e Incidencias)
- *   - ventas.facturas            (EMITIDA -> EN_TRANSITO -> ENTREGADA)
+ *   - ventas.pedidos_delivery    (Fases 3 y 4: Despacho, Acta de Entrega, Retorno Fallido e Incidencias)
+ *   - ventas.facturas            (EMITIDA -> EN_TRANSITO -> ENTREGADA | ANULADA)
+ *   - inventario.movimientos_inventario / inventario_stock / lotes (AJUSTE_ENTRADA + MERMA_ROTURA)
  *   - identidad.repartidores     (estado_logistico: BASE / EN_RUTA_CON_ESPACIO)
  *   - ventas.repartidor_horarios (Horarios de trabajo)
  *   - ventas.repartidor_zonas    (Asignación de zonas de cobertura)
@@ -164,6 +165,7 @@ function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoI
                    ELSE NULL
                END AS minutos_viaje,
                f.numero_factura,
+               f.tipo_ncf,
                COALESCE(f.ncf, 'S/C') AS ncf,
                f.condicion_pago,
                f.monto_total,
@@ -262,7 +264,7 @@ try {
                            THEN ROUND(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - pd.hora_despacho)) / 60.0, 1)
                        ELSE NULL
                    END AS minutos_viaje,
-                   f.numero_factura, COALESCE(f.ncf, 'S/C') AS ncf, f.condicion_pago, f.monto_total, f.estado AS estado_factura,
+                   f.numero_factura, f.tipo_ncf, COALESCE(f.ncf, 'S/C') AS ncf, f.condicion_pago, f.monto_total, f.estado AS estado_factura,
                    TO_CHAR(f.fecha_emision, 'DD/MM/YYYY HH12:MI AM') AS fecha_factura_fmt,
                    COALESCE((
                        SELECT STRING_AGG(DISTINCT mp.codigo, ', ')
@@ -306,7 +308,8 @@ try {
         }
 
         $stmtDet = $pdo->prepare("
-            SELECT fd.cantidad_presentacion, fd.factor_conversion, fd.cantidad_unidades,
+            SELECT fd.producto_maestro_id,
+                   fd.cantidad_presentacion, fd.factor_conversion, fd.cantidad_unidades,
                    fd.precio_unitario_his, fd.monto_total,
                    pm.sku,
                    COALESCE(NULLIF(TRIM(pm.nombre), ''), pcb.descripcion_presentacion, pm.sku) AS producto_nombre,
@@ -379,7 +382,6 @@ try {
             exit;
         }
 
-        // 1. Marcar pedido EN_CAMINO y sellar hora_despacho
         $pdo->prepare("
             UPDATE ventas.pedidos_delivery
             SET estado_delivery = 'EN_CAMINO',
@@ -387,14 +389,12 @@ try {
             WHERE id = ?
         ")->execute([$pedidoId]);
 
-        // 2. Pasar factura asociada a EN_TRANSITO (bloquea anulaciones mientras está en la calle)
         $pdo->prepare("
             UPDATE ventas.facturas
             SET estado = 'EN_TRANSITO'
             WHERE id = ?
         ")->execute([intval($pd['factura_id'])]);
 
-        // 3. Actualizar estado logístico del motorista
         $estadoRepNuevo = sincronizarEstadoLogisticoRepartidor($pdo, (string) $pd['repartidor_id']);
 
         registrarAuditoria(
@@ -451,7 +451,18 @@ try {
             exit;
         }
 
-        $tiposIncValidos = ['NINGUNA', 'DISGUSTO_CLIENTE', 'RETRASO_ENTREGA', 'PRODUCTO_DANADO', 'DIFERENCIA_PAGO', 'DIRECCION_INCORRECTA', 'OTRO'];
+        $tiposIncValidos = [
+            'NINGUNA',
+            'DISGUSTO_CLIENTE',
+            'RETRASO_ENTREGA',
+            'PRODUCTO_DANADO',
+            'DIFERENCIA_PAGO',
+            'DIRECCION_INCORRECTA',
+            'ACCIDENTE_RUTA',
+            'RECHAZO_CLIENTE',
+            'CLIENTE_AUSENTE',
+            'OTRO'
+        ];
         if (!in_array($tipoIncidencia, $tiposIncValidos, true)) {
             $tipoIncidencia = ($resultadoEntrega === 'CON_INCIDENCIA') ? 'OTRO' : 'NINGUNA';
         }
@@ -559,12 +570,10 @@ try {
                 $tipoIncidencia = 'DIFERENCIA_PAGO';
             }
         } else {
-            // PAGADO_EN_CAJA o CREDITO_CXC: no había efectivo pendiente por cobrar en puerta
             $montoCobradoFinal = 0.00;
             $diferenciaCobro = 0.00;
         }
 
-        // 1. Sellar hora_entrega, guardar acta detallada y calcular minutos reales en PostgreSQL
         $colsPd = obtenerColumnasTabla($pdo, 'ventas', 'pedidos_delivery');
         $tieneActa = isset($colsPd['resultado_entrega'], $colsPd['estado_cobro'], $colsPd['observaciones_entrega']);
 
@@ -618,17 +627,14 @@ try {
         $cumplioMeta = ($minutosReales <= $metaMin);
         $estadoEfic = $cumplioMeta ? 'A_TIEMPO' : 'RETRASO';
 
-        // 2. Pasar factura asociada a ENTREGADA
         $pdo->prepare("
             UPDATE ventas.facturas
             SET estado = 'ENTREGADA'
             WHERE id = ?
         ")->execute([intval($pd['factura_id'])]);
 
-        // 3. Liberar espacio de carga en el repartidor
         $estadoRepNuevo = sincronizarEstadoLogisticoRepartidor($pdo, (string) $pd['repartidor_id']);
 
-        // 4. Auditoría Forense (distingue entregas con incidencia/faltante vs normales)
         $accionAud = ($resultadoEntrega === 'CON_INCIDENCIA' || $huboProblemaCobro)
             ? 'DELIVERY_ENTREGA_CON_INCIDENCIA'
             : ($cumplioMeta ? 'DELIVERY_ENTREGA_A_TIEMPO' : 'DELIVERY_ENTREGA_CON_RETRASO');
@@ -681,6 +687,491 @@ try {
         echo json_encode([
             'status' => 'success',
             'message' => "Entrega de {$pd['numero_factura']} cerrada.{$msgNovedad} {$msgEficiencia}",
+            'pedidos' => $pedidosActualizados,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    // =========================================================================
+    // FASE 4B: RETORNO FALLIDO / CANCELAR EN RUTA (ACCIDENTE O RECHAZO TOTAL)
+    //   1) Valida PIN de Supervisor
+    //   2) Reintegra 100% de los lotes despachados (AJUSTE_ENTRADA)
+    //   3) Da de baja definitiva solo las unidades rotas/dañadas (MERMA_ROTURA)
+    //   4) Anula la factura y revierte caja / CxC / B04 / banco / cupones
+    //   5) Marca pedido CANCELADO, libera al repartidor y audita en JSONB
+    // =========================================================================
+    if ($action === 'cancelar_retorno_pedido') {
+        $pedidoId = intval($_POST['pedido_id'] ?? 0);
+        $tipoIncidencia = strtoupper(trim((string) ($_POST['tipo_incidencia'] ?? 'ACCIDENTE_RUTA')));
+        $observaciones = trim((string) ($_POST['observaciones_entrega'] ?? ''));
+        $supervisorIn = trim((string) ($_POST['supervisor_id'] ?? ''));
+        $pinIngresado = trim((string) ($_POST['pin_supervisor'] ?? ''));
+        $danadosJson = (string) ($_POST['danados_json'] ?? '[]');
+
+        if ($pedidoId <= 0) {
+            throw new Exception('Pedido de delivery inválido.');
+        }
+
+        $tiposRetornoValidos = [
+            'ACCIDENTE_RUTA',
+            'PRODUCTO_DANADO',
+            'RECHAZO_CLIENTE',
+            'CLIENTE_AUSENTE',
+            'DIRECCION_INCORRECTA',
+            'OTRO'
+        ];
+        if (!in_array($tipoIncidencia, $tiposRetornoValidos, true)) {
+            $tipoIncidencia = 'OTRO';
+        }
+        if (mb_strlen($observaciones, 'UTF-8') < 8) {
+            throw new Exception('Debes detallar qué ocurrió durante el recorrido o el motivo del retorno (mínimo 8 caracteres).');
+        }
+        if ($pinIngresado === '') {
+            throw new Exception('El PIN de supervisor es obligatorio para cancelar un pedido en ruta y reingresar inventario.');
+        }
+
+        $supInfo = validarPinSupervisor($pdo, $supervisorIn, $pinIngresado);
+        $supervisorId = $supInfo['usuario_id'];
+
+        $danadosRaw = json_decode($danadosJson, true);
+        $danadosPorProd = [];
+        if (is_array($danadosRaw)) {
+            foreach ($danadosRaw as $itemD) {
+                $pmId = intval($itemD['producto_maestro_id'] ?? 0);
+                $cantD = intval($itemD['cantidad_danada'] ?? 0);
+                if ($pmId > 0 && $cantD > 0) {
+                    $danadosPorProd[$pmId] = ($danadosPorProd[$pmId] ?? 0) + $cantD;
+                }
+            }
+        }
+
+        $miEmp = obtenerMiEmpleadoId($pdo, $usuarioSesionId);
+
+        $pdo->beginTransaction();
+
+        // 1. Bloquear pedido y factura
+        $stmtPd = $pdo->prepare("
+            SELECT pd.id, pd.factura_id, pd.repartidor_id, pd.estado_delivery, pd.hora_despacho,
+                   f.numero_factura, f.estado AS estado_factura, f.condicion_pago, f.monto_total,
+                   f.cupon_aplicado_id, f.moneda_id, f.tasa_cambio,
+                   z.nombre AS zona_nombre
+            FROM ventas.pedidos_delivery pd
+            JOIN ventas.facturas f       ON f.id = pd.factura_id
+            JOIN ventas.zonas_delivery z ON z.id = pd.zona_id
+            WHERE pd.id = ?
+            FOR UPDATE OF pd, f
+        ");
+        $stmtPd->execute([$pedidoId]);
+        $pd = $stmtPd->fetch(PDO::FETCH_ASSOC);
+
+        if (!$pd) {
+            throw new Exception('Pedido de delivery no encontrado.');
+        }
+        if (!$puedeVerTodosPedidos && ($miEmp === null || $miEmp !== (string) $pd['repartidor_id'])) {
+            throw new Exception('Solo el repartidor asignado, cajero o supervisor puede registrar el retorno de este pedido.');
+        }
+        if (strtoupper((string) $pd['estado_delivery']) !== 'EN_CAMINO') {
+            throw new Exception("Solo se puede registrar retorno fallido para pedidos EN_CAMINO (estado actual: {$pd['estado_delivery']}).");
+        }
+        if (strtoupper((string) $pd['estado_factura']) === 'ANULADA') {
+            throw new Exception("La factura {$pd['numero_factura']} ya se encuentra ANULADA.");
+        }
+
+        $facturaId = intval($pd['factura_id']);
+        $montoFactura = round(floatval($pd['monto_total'] ?? 0), 2);
+
+        $chkDev = $pdo->prepare("SELECT 1 FROM ventas.devoluciones WHERE factura_id = ? LIMIT 1");
+        $chkDev->execute([$facturaId]);
+        if ($chkDev->fetchColumn()) {
+            throw new Exception("La factura {$pd['numero_factura']} ya posee una Nota de Crédito B04 asociada y no puede cancelarse por retorno.");
+        }
+
+        // 2. Recuperar movimiento SALIDA_VENTA original y almacén exacto desde auditoría
+        $stmtOrigMov = $pdo->prepare("
+            SELECT id
+            FROM inventario.movimientos_inventario
+            WHERE tipo_movimiento = 'SALIDA_VENTA' AND documento_referencia_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+        ");
+        $stmtOrigMov->execute([$facturaId]);
+        $origMovId = intval($stmtOrigMov->fetchColumn() ?: 0);
+
+        $stAlmAud = $pdo->prepare("
+            SELECT (datos_nuevos->>'almacen_id')::int
+            FROM seguridad.auditoria
+            WHERE accion = 'POS_EMITIR_FACTURA'
+              AND (datos_nuevos->>'factura_id')::int = ?
+            ORDER BY auditoria_id DESC
+            LIMIT 1
+        ");
+        $stAlmAud->execute([$facturaId]);
+        $almacenRest = intval($stAlmAud->fetchColumn() ?: 0);
+
+        if ($almacenRest <= 0) {
+            $almacenRest = (int) $pdo->query("
+                SELECT id FROM inventario.almacenes
+                WHERE activo = TRUE
+                ORDER BY CASE WHEN LOWER(nombre) LIKE '%mostrador%' THEN 0 ELSE 1 END, id ASC
+                LIMIT 1
+            ")->fetchColumn();
+        }
+
+        $detsOrig = [];
+        if ($origMovId > 0) {
+            $stmtOrigDets = $pdo->prepare("
+                SELECT d.producto_maestro_id, d.lote_id, d.cantidad_unidades, d.costo_unitario_referencia,
+                       pm.sku, COALESCE(NULLIF(TRIM(pm.nombre), ''), pm.sku) AS producto_nombre
+                FROM inventario.movimiento_inventario_detalles d
+                JOIN inventario.productos_maestro pm ON pm.id = d.producto_maestro_id
+                WHERE d.movimiento_id = ?
+                ORDER BY d.producto_maestro_id ASC, d.lote_id ASC
+            ");
+            $stmtOrigDets->execute([$origMovId]);
+            $detsOrig = $stmtOrigDets->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
+
+        // Validar cantidades dañadas contra el total despachado por producto
+        $despachadoPorProd = [];
+        foreach ($detsOrig as $d) {
+            $pmId = intval($d['producto_maestro_id']);
+            $despachadoPorProd[$pmId] = ($despachadoPorProd[$pmId] ?? 0) + intval($d['cantidad_unidades']);
+        }
+        foreach ($danadosPorProd as $pmId => $cantD) {
+            $maxUds = $despachadoPorProd[$pmId] ?? 0;
+            if ($cantD > $maxUds) {
+                throw new Exception("Las unidades dañadas ({$cantD}) superan las unidades despachadas ({$maxUds}) para el producto #{$pmId}.");
+            }
+        }
+
+        // 3. Reintegrar 100% del despacho original (AJUSTE_ENTRADA) + dar de baja rotas/dañadas (MERMA_ROTURA)
+        $revMovId = null;
+        $mermaMovId = null;
+        $totalDespachadas = 0;
+        $totalDanadas = 0;
+        $detalleUnidadesAud = [];
+
+        if (!empty($detsOrig) && $almacenRest > 0) {
+            $stRevCab = $pdo->prepare("
+                INSERT INTO inventario.movimientos_inventario
+                    (tipo_movimiento, justificacion, supervisor_id, documento_referencia_id)
+                VALUES ('AJUSTE_ENTRADA', ?, ?, ?)
+                RETURNING id
+            ");
+            $stRevCab->execute([
+                "Reintegro por retorno delivery fallido {$pd['numero_factura']} ({$tipoIncidencia}): {$observaciones}",
+                $supervisorId,
+                $facturaId
+            ]);
+            $revMovId = intval($stRevCab->fetchColumn());
+
+            $stInsMovDet = $pdo->prepare("
+                INSERT INTO inventario.movimiento_inventario_detalles
+                    (movimiento_id, producto_maestro_id, lote_id, cantidad_unidades, costo_unitario_referencia)
+                VALUES (?, ?, ?, ?, ?)
+            ");
+            $stSumLote = $pdo->prepare("UPDATE inventario.lotes SET cantidad_actual = cantidad_actual + ? WHERE id = ?");
+            $stRestarLote = $pdo->prepare("UPDATE inventario.lotes SET cantidad_actual = GREATEST(0, cantidad_actual - ?) WHERE id = ?");
+            $stUpStock = $pdo->prepare("
+                INSERT INTO inventario.inventario_stock
+                    (almacen_id, producto_maestro_id, lote_id, stock_fisico_unidades, stock_comprometido)
+                VALUES (?, ?, ?, ?, 0)
+                ON CONFLICT (almacen_id, producto_maestro_id, lote_id)
+                DO UPDATE SET stock_fisico_unidades = inventario.inventario_stock.stock_fisico_unidades + EXCLUDED.stock_fisico_unidades
+            ");
+            $stRestarStock = $pdo->prepare("
+                UPDATE inventario.inventario_stock
+                SET stock_fisico_unidades = GREATEST(0, stock_fisico_unidades - ?)
+                WHERE almacen_id = ? AND producto_maestro_id = ? AND lote_id = ?
+            ");
+
+            // 3A. Reintegro completo de los lotes originales
+            foreach ($detsOrig as $d) {
+                $pmId = intval($d['producto_maestro_id']);
+                $loteId = intval($d['lote_id']);
+                $qty = intval($d['cantidad_unidades']);
+                $costo = floatval($d['costo_unitario_referencia']);
+
+                $stInsMovDet->execute([$revMovId, $pmId, $loteId, $qty, $costo]);
+                if ($loteId > 0) {
+                    $stSumLote->execute([$qty, $loteId]);
+                }
+                $stUpStock->execute([$almacenRest, $pmId, $loteId, $qty]);
+                $totalDespachadas += $qty;
+            }
+
+            // 3B. Si hubo unidades rotas/dañadas, asentar MERMA_ROTURA sobre esos mismos lotes
+            $pendDanadoPorProd = $danadosPorProd;
+            $lineasMerma = [];
+
+            foreach ($detsOrig as $d) {
+                $pmId = intval($d['producto_maestro_id']);
+                $loteId = intval($d['lote_id']);
+                $qty = intval($d['cantidad_unidades']);
+                $costo = floatval($d['costo_unitario_referencia']);
+                $pendD = intval($pendDanadoPorProd[$pmId] ?? 0);
+
+                $tomarMerma = min($qty, $pendD);
+                if ($tomarMerma > 0) {
+                    $lineasMerma[] = [
+                        'producto_maestro_id' => $pmId,
+                        'lote_id' => $loteId,
+                        'cantidad' => $tomarMerma,
+                        'costo' => $costo,
+                    ];
+                    $pendDanadoPorProd[$pmId] = $pendD - $tomarMerma;
+                    $totalDanadas += $tomarMerma;
+                }
+
+                $detalleUnidadesAud[] = [
+                    'producto_maestro_id' => $pmId,
+                    'sku' => $d['sku'],
+                    'producto' => $d['producto_nombre'],
+                    'lote_id' => $loteId,
+                    'despachadas' => $qty,
+                    'reintegradas_sanas' => $qty - $tomarMerma,
+                    'merma_rotura' => $tomarMerma,
+                ];
+            }
+
+            if (!empty($lineasMerma)) {
+                $stMermaCab = $pdo->prepare("
+                    INSERT INTO inventario.movimientos_inventario
+                        (tipo_movimiento, justificacion, supervisor_id, documento_referencia_id)
+                    VALUES ('MERMA_ROTURA', ?, ?, ?)
+                    RETURNING id
+                ");
+                $stMermaCab->execute([
+                    "Merma por {$tipoIncidencia} en retorno delivery {$pd['numero_factura']}: {$observaciones}",
+                    $supervisorId,
+                    $facturaId
+                ]);
+                $mermaMovId = intval($stMermaCab->fetchColumn());
+
+                foreach ($lineasMerma as $lm) {
+                    $stInsMovDet->execute([$mermaMovId, $lm['producto_maestro_id'], $lm['lote_id'], $lm['cantidad'], $lm['costo']]);
+                    $stRestarStock->execute([$lm['cantidad'], $almacenRest, $lm['producto_maestro_id'], $lm['lote_id']]);
+                    if ($lm['lote_id'] > 0) {
+                        $stRestarLote->execute([$lm['cantidad'], $lm['lote_id']]);
+                    }
+                }
+            }
+        }
+
+        $totalSanas = max(0, $totalDespachadas - $totalDanadas);
+
+        // 4. Anular la factura y revertir CxC / Caja / B04 / Banco / Cupones
+        $pdo->prepare("
+            UPDATE ventas.facturas
+            SET estado = 'ANULADA', supervisor_anulacion_id = ?
+            WHERE id = ?
+        ")->execute([$supervisorId, $facturaId]);
+
+        if (strtoupper((string) $pd['condicion_pago']) === 'CREDITO') {
+            $stCxc = $pdo->prepare("SELECT id, monto_original, saldo_pendiente, estado FROM ventas.cuentas_por_cobrar WHERE factura_id = ? FOR UPDATE");
+            $stCxc->execute([$facturaId]);
+            $cxc = $stCxc->fetch(PDO::FETCH_ASSOC);
+            if ($cxc) {
+                if (floatval($cxc['saldo_pendiente']) < floatval($cxc['monto_original'])) {
+                    throw new Exception('No se puede cancelar una factura a crédito que ya posee abonos registrados en CxC.');
+                }
+                $pdo->prepare("
+                    INSERT INTO ventas.ajustes_cxc
+                        (cuenta_por_cobrar_id, tipo_ajuste, moneda_id, tasa_cambio, monto_ajuste, saldo_anterior, saldo_restante, justificacion, supervisor_id)
+                    VALUES (?, 'ANULACION_FACTURA', ?, ?, ?, ?, 0.00, ?, ?)
+                ")->execute([
+                            $cxc['id'],
+                            intval($pd['moneda_id'] ?? 1),
+                            floatval($pd['tasa_cambio'] ?? 1.0),
+                            $cxc['saldo_pendiente'],
+                            $cxc['saldo_pendiente'],
+                            "Retorno delivery fallido {$pd['numero_factura']} ({$tipoIncidencia}): {$observaciones}",
+                            $supervisorId,
+                        ]);
+                $stCxcVerif = $pdo->prepare("SELECT estado FROM ventas.cuentas_por_cobrar WHERE id = ?");
+                $stCxcVerif->execute([$cxc['id']]);
+                if (strtoupper((string) $stCxcVerif->fetchColumn()) !== 'ANULADA') {
+                    $pdo->prepare("UPDATE ventas.cuentas_por_cobrar SET saldo_pendiente = 0.00, estado = 'ANULADA' WHERE id = ?")
+                        ->execute([$cxc['id']]);
+                }
+            }
+        } else {
+            $stPags = $pdo->prepare("
+                SELECT dp.id, mp.codigo, dp.monto_pagado, dp.monto_devuelta, dp.tasa_cambio, dp.sesion_caja_id,
+                       psf.origen_saldo, psf.documento_origen_id
+                FROM ventas.factura_pagos fp
+                JOIN tesoreria.detalles_pago dp ON dp.id = fp.detalle_pago_id
+                JOIN ventas.metodos_pago mp ON mp.id = dp.metodo_pago_id
+                LEFT JOIN tesoreria.pago_saldo_favor psf ON psf.detalle_pago_id = dp.id
+                WHERE fp.factura_id = ?
+            ");
+            $stPags->execute([$facturaId]);
+            foreach ($stPags->fetchAll(PDO::FETCH_ASSOC) ?: [] as $pg) {
+                $netoPag = round((floatval($pg['monto_pagado']) - floatval($pg['monto_devuelta'])) * floatval($pg['tasa_cambio']), 2);
+                if ($pg['codigo'] === 'EFECTIVO' && !empty($pg['sesion_caja_id']) && $netoPag > 0) {
+                    $stSesEst = $pdo->prepare("SELECT estado FROM ventas.sesiones_caja WHERE id = ?");
+                    $stSesEst->execute([$pg['sesion_caja_id']]);
+                    if ($stSesEst->fetchColumn() === 'ABIERTA') {
+                        $pdo->prepare("
+                            INSERT INTO ventas.movimiento_caja (sesion_caja_id, tipo_movimiento, monto, concepto, supervisor_id)
+                            VALUES (?, 'EGRESO', ?, ?, ?)
+                        ")->execute([
+                                    $pg['sesion_caja_id'],
+                                    $netoPag,
+                                    "Reversión efectivo por retorno delivery {$pd['numero_factura']} ({$tipoIncidencia}): {$observaciones}",
+                                    $supervisorId,
+                                ]);
+                    }
+                } elseif ($pg['codigo'] === 'SALDO_FAVOR' && $pg['origen_saldo'] === 'DEVOLUCION_B04' && !empty($pg['documento_origen_id'])) {
+                    $montoRestaurar = round(floatval($pg['monto_pagado']), 2);
+                    $pdo->prepare("
+                        UPDATE ventas.devoluciones
+                        SET saldo_disponible = LEAST(monto_total, saldo_disponible + ?),
+                            estado_saldo = CASE
+                                WHEN fecha_vencimiento_saldo < CURRENT_DATE THEN 'VENCIDO'
+                                WHEN (saldo_disponible + ?) >= monto_total THEN 'DISPONIBLE'
+                                ELSE 'USADO_PARCIAL'
+                            END
+                        WHERE id = ?
+                    ")->execute([$montoRestaurar, $montoRestaurar, intval($pg['documento_origen_id'])]);
+                } elseif (in_array($pg['codigo'], ['TRANSFERENCIA', 'CHEQUE'], true)) {
+                    // Contra-asiento bancario si existe movimiento espejo y REVERSION_ENTRADA está habilitado
+                    $stMovB = $pdo->prepare("
+                        SELECT id, cuenta_bancaria_id, monto, referencia
+                        FROM tesoreria.movimientos_bancarios
+                        WHERE detalle_pago_id = ?
+                          AND tipo_movimiento IN ('TRANSFERENCIA_ENTRADA', 'CHEQUE_ENTRADA')
+                        LIMIT 1
+                    ");
+                    $stMovB->execute([intval($pg['id'])]);
+                    $movB = $stMovB->fetch(PDO::FETCH_ASSOC);
+                    if ($movB) {
+                        $pdo->exec("SAVEPOINT sp_rev_banco_deliv");
+                        try {
+                            $refRev = mb_substr('REV-' . $movB['id'] . '-' . $movB['referencia'], 0, 100, 'UTF-8');
+                            $concRev = mb_substr("Reversión por retorno delivery {$pd['numero_factura']} ({$tipoIncidencia})", 0, 255, 'UTF-8');
+                            $colsMb = obtenerColumnasTabla($pdo, 'tesoreria', 'movimientos_bancarios');
+                            if (isset($colsMb['movimiento_origen_id'])) {
+                                $pdo->prepare("
+                                    INSERT INTO tesoreria.movimientos_bancarios
+                                        (cuenta_bancaria_id, tipo_movimiento, monto, referencia, concepto, fecha_movimiento, usuario_id, detalle_pago_id, movimiento_origen_id)
+                                    VALUES (?, 'REVERSION_ENTRADA', ?, ?, ?, CURRENT_DATE, ?, NULL, ?)
+                                ")->execute([
+                                            intval($movB['cuenta_bancaria_id']),
+                                            $movB['monto'],
+                                            $refRev,
+                                            $concRev,
+                                            $supervisorId,
+                                            intval($movB['id']),
+                                        ]);
+                            }
+                            $pdo->exec("RELEASE SAVEPOINT sp_rev_banco_deliv");
+                        } catch (Throwable $eRevB) {
+                            $pdo->exec("ROLLBACK TO SAVEPOINT sp_rev_banco_deliv");
+                        }
+                    }
+                }
+            }
+        }
+
+        // Restaurar cupón redimido y anular cupón cashback generado por esta factura
+        if (!empty($pd['cupon_aplicado_id'])) {
+            $pdo->prepare("
+                UPDATE promociones.cupones_descuento
+                SET estado = CASE WHEN fecha_vencimiento < CURRENT_DATE THEN 'VENCIDO' ELSE 'DISPONIBLE' END,
+                    factura_canje_id = NULL
+                WHERE id = ?
+            ")->execute([intval($pd['cupon_aplicado_id'])]);
+        }
+        $pdo->prepare("
+            UPDATE promociones.cupones_descuento
+            SET estado = 'ANULADO'
+            WHERE factura_origen_id = ? AND estado = 'DISPONIBLE'
+        ")->execute([$facturaId]);
+
+        // 5. Marcar pedido_delivery como CANCELADO con registro completo del incidente
+        $colsPd = obtenerColumnasTabla($pdo, 'ventas', 'pedidos_delivery');
+        $tieneActa = isset($colsPd['resultado_entrega'], $colsPd['estado_cobro'], $colsPd['observaciones_entrega']);
+
+        if ($tieneActa) {
+            $sqlCan = "
+                UPDATE ventas.pedidos_delivery
+                SET estado_delivery       = 'CANCELADO',
+                    hora_despacho         = COALESCE(hora_despacho, CURRENT_TIMESTAMP),
+                    hora_entrega          = CURRENT_TIMESTAMP,
+                    resultado_entrega     = 'CON_INCIDENCIA',
+                    tipo_incidencia       = ?,
+                    estado_cobro          = 'NO_COBRADO',
+                    monto_cobrado         = 0.00,
+                    diferencia_cobro      = ?,
+                    recibido_por          = 'Retorno a Local (Cancelado)',
+                    observaciones_entrega = ?" .
+                (isset($colsPd['usuario_cierre_id']) ? ", usuario_cierre_id = ?" : "") . "
+                WHERE id = ?
+            ";
+            $paramsCan = [$tipoIncidencia, round(-$montoFactura, 2), $observaciones];
+            if (isset($colsPd['usuario_cierre_id'])) {
+                $paramsCan[] = $usuarioSesionId;
+            }
+            $paramsCan[] = $pedidoId;
+            $pdo->prepare($sqlCan)->execute($paramsCan);
+        } else {
+            $pdo->prepare("
+                UPDATE ventas.pedidos_delivery
+                SET estado_delivery = 'CANCELADO',
+                    hora_despacho   = COALESCE(hora_despacho, CURRENT_TIMESTAMP),
+                    hora_entrega    = CURRENT_TIMESTAMP
+                WHERE id = ?
+            ")->execute([$pedidoId]);
+        }
+
+        // 6. Liberar al repartidor
+        $estadoRepNuevo = sincronizarEstadoLogisticoRepartidor($pdo, (string) $pd['repartidor_id']);
+
+        // 7. Auditoría forense JSONB
+        registrarAuditoria(
+            $pdo,
+            $usuarioSesionId,
+            $supervisorId,
+            'DELIVERY_RETORNO_CANCELADO',
+            'ventas.pedidos_delivery',
+            [
+                'estado_delivery' => 'EN_CAMINO',
+                'estado_factura' => $pd['estado_factura'],
+                'monto_factura' => $montoFactura,
+            ],
+            [
+                'pedido_id' => $pedidoId,
+                'factura_id' => $facturaId,
+                'numero_factura' => $pd['numero_factura'],
+                'repartidor_id' => $pd['repartidor_id'],
+                'zona_nombre' => $pd['zona_nombre'],
+                'estado_delivery' => 'CANCELADO',
+                'estado_factura' => 'ANULADA',
+                'estado_logistico' => $estadoRepNuevo,
+                'tipo_incidencia' => $tipoIncidencia,
+                'observaciones_entrega' => $observaciones,
+                'supervisor_nombre' => $supInfo['nombre_completo'],
+                'almacen_id' => $almacenRest,
+                'movimiento_reintegro_id' => $revMovId,
+                'movimiento_merma_id' => $mermaMovId,
+                'total_unidades_despachadas' => $totalDespachadas,
+                'total_unidades_sanas' => $totalSanas,
+                'total_unidades_danadas' => $totalDanadas,
+                'detalle_unidades' => $detalleUnidadesAud,
+            ]
+        );
+
+        $pdo->commit();
+
+        $pedidosActualizados = consultarPedidosDelivery($pdo, $puedeVerTodosPedidos, $miEmp);
+        $msgMerma = ($totalDanadas > 0)
+            ? " {$totalSanas} ud(s). reintegradas sanas y {$totalDanadas} ud(s). registradas como MERMA_ROTURA."
+            : " {$totalSanas} ud(s). reintegradas sanas a inventario.";
+
+        echo json_encode([
+            'status' => 'success',
+            'message' => "Retorno de {$pd['numero_factura']} procesado por {$supInfo['nombre_completo']}. Factura anulada.{$msgMerma}",
             'pedidos' => $pedidosActualizados,
         ], JSON_UNESCAPED_UNICODE);
         exit;
@@ -1091,5 +1582,5 @@ try {
     if ($pdo && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    echo json_encode(['status' => 'error', 'message' => 'Error en PostgreSQL: ' . $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['status' => 'error', 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
 }
