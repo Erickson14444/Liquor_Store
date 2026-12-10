@@ -22,6 +22,7 @@ $isSubdir = in_array($currentDir, [
   'metodos-pago',
   'monedas',
   'personal',
+  'conductores',
   'horarios',
   'presentaciones',
   'productos',
@@ -31,6 +32,7 @@ $isSubdir = in_array($currentDir, [
   'secuencias-dgii',
   'usuarios',
   'zonas-delivery',
+  'vehiculos',
   'configuracion-ticket',
   'Delivery',
   'Facturacion',
@@ -177,11 +179,12 @@ $configPages = [
   'impuestos.php',
   'retenciones.php',
   'zonas-delivery.php',
+  'vehiculos.php',
   'configuracion-ticket.php'
 ];
 
 // Detección de módulo activo para abrir el acordeón correspondiente
-$isIdentidadActive = in_array($currentPage, ['clientes.php', 'proveedores.php', 'personal.php', 'horarios.php', 'usuarios.php']);
+$isIdentidadActive = in_array($currentPage, ['clientes.php', 'proveedores.php', 'personal.php', 'conductores.php', 'horarios.php', 'usuarios.php']);
 $isSeguridadActive = in_array($currentPage, ['roles.php']);
 $isInventarioActive = in_array($currentPage, ['movimientos.php', 'traslados.php', 'lotes.php']);
 $isVentasActive = in_array($currentPage, ['delivery.php', 'facturacion.php', 'control_caja.php', 'cotizaciones.php', 'devoluciones.php', 'historial_ventas.php', 'cuentas_por_cobrar.php', 'consignaciones.php']);
@@ -228,8 +231,11 @@ $isConfigActive = $isConfigOnlyActive;
           <?php endif; ?>
           <?php if ($pPersonal): ?>
             <li><a href="<?= $identidadPfx ?>personal/personal.php"
-                class="sidebar-sublink <?= ($currentPage === 'personal.php') ? 'active' : '' ?>"><span>👔</span> Personal y
-                Repartidores</a></li>
+                class="sidebar-sublink <?= ($currentPage === 'personal.php') ? 'active' : '' ?>"><span>👔</span>
+                Personal</a></li>
+            <li><a href="<?= $identidadPfx ?>conductores/conductores.php"
+                class="sidebar-sublink <?= ($currentPage === 'conductores.php') ? 'active' : '' ?>"><span>🚚</span>
+                Conductores</a></li>
           <?php endif; ?>
           <?php if ($pHorarios): ?>
             <li><a href="<?= $identidadPfx ?>horarios/horarios.php"
@@ -495,7 +501,10 @@ $isConfigActive = $isConfigOnlyActive;
           <?php if ($pCfgInfra): ?>
             <li><a href="<?= $cfgPfx ?>zonas-delivery/zonas-delivery.php"
                 class="sidebar-sublink <?= ($currentPage === 'zonas-delivery.php') ? 'active' : '' ?>"><span>📍</span> Zonas
-                Delivery</a></li>
+                de Envío</a></li>
+            <li><a href="<?= $cfgPfx ?>vehiculos/vehiculos.php"
+                class="sidebar-sublink <?= ($currentPage === 'vehiculos.php') ? 'active' : '' ?>"><span>🚚</span>
+                Vehículos</a></li>
           <?php endif; ?>
           <?php if ($pCfgTicket): ?>
             <li><a href="<?= $cfgPfx ?>configuracion-ticket/configuracion-ticket.php"
@@ -565,7 +574,11 @@ $isConfigActive = $isConfigOnlyActive;
     ]);
 
     const phoneIds = new Set([
-      'telefono_principal', 'emp_telefono_principal', 'rep_telefono_principal', 'cliRapidoTelefono'
+      'telefono_principal', 'emp_telefono_principal', 'rep_telefono_principal', 'cho_telefono_movil', 'cliRapidoTelefono'
+    ]);
+
+    const noDigitsIds = new Set([
+      'veh_color'
     ]);
 
     const docIds = new Set([
@@ -593,8 +606,15 @@ $isConfigActive = $isConfigOnlyActive;
 
       const id = el.id || '';
 
-      if (integerIds.has(id) || phoneIds.has(id) || id === 'rep_numero_licencia' || el.classList.contains('pos-qty-input')) {
+      if (integerIds.has(id) || phoneIds.has(id) || id === 'rep_numero_licencia' || id === 'cho_numero_licencia' || el.classList.contains('pos-qty-input')) {
         if (!/^[0-9]$/.test(e.key)) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (noDigitsIds.has(id)) {
+        if (/^[0-9]$/.test(e.key)) {
           e.preventDefault();
         }
         return;
@@ -646,6 +666,11 @@ $isConfigActive = $isConfigOnlyActive;
         const limpio = el.value.replace(/[^0-9]/g, '').slice(0, maxLen);
         if (el.value !== limpio) el.value = limpio;
         return;
+      }
+
+      if (noDigitsIds.has(id)) {
+        const limpio = el.value.replace(/[0-9]/g, '');
+        if (el.value !== limpio) el.value = limpio;
       }
 
       if (codeDashIds.has(id)) {
@@ -837,7 +862,7 @@ $isConfigActive = $isConfigOnlyActive;
 
     // Capitalización automática global: primera letra en mayúscula en campos de nombre y descripción
     const RE_CAMPO_EXCLUIDO = /(buscar|search|filtro|username|usuario|email|correo|pass|clave|pin|sku|codigo|barra|ncf|rnc|cedula|tel|url|cuenta|referencia)/i;
-    const RE_CAMPO_CAPITALIZAR = /(nombre|descripcion|razon|apellido|equipo|zona|sector|campana|promocion|contacto|concepto|ubicacion|direccion|evento|motivo|observacion|justificacion|banco)/i;
+    const RE_CAMPO_CAPITALIZAR = /(nombre|descripcion|razon|apellido|equipo|zona|sector|campana|promocion|contacto|concepto|ubicacion|direccion|evento|motivo|observacion|justificacion|banco|marca|modelo|color)/i;
 
     function debeCapitalizarCampo(el) {
       if (!el || el.readOnly || el.disabled) return false;

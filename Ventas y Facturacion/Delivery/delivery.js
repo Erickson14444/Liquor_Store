@@ -810,24 +810,45 @@ function renderTablaHorarios(q) {
     <tr>
       <th>REPARTIDOR / EMPLEADO</th>
       <th>VEHÍCULO / ESTADO</th>
-      <th class="text-center">DÍA DE LA SEMANA</th>
+      <th>DÍAS DE LA SEMANA</th>
       <th class="text-center">HORA DE INICIO</th>
       <th class="text-center">HORA DE FIN</th>
       <th style="text-align: right;">ACCIONES</th>
     </tr>
   `;
 
-  const filtrados = horariosData.filter((item) => {
-    const diaNombre = (DIAS_SEMANA[Number(item.dia_semana)] || "").toLowerCase();
-    return (
-      (item.nombre_razon_social || "").toLowerCase().includes(q) ||
-      (item.codigo_empleado || "").toLowerCase().includes(q) ||
-      (item.tipo_vehiculo || "").toLowerCase().includes(q) ||
-      (item.placa_vehiculo || "").toLowerCase().includes(q) ||
-      diaNombre.includes(q) ||
-      (item.hora_inicio || "").includes(q) ||
-      (item.hora_fin || "").includes(q)
-    );
+  // Agrupar filas de ventas.repartidor_horarios por (repartidor_id, hora_inicio, hora_fin)
+  const gruposMap = new Map();
+  horariosData.forEach((item) => {
+    const key = `${item.repartidor_id}|${item.hora_inicio}|${item.hora_fin}`;
+    if (!gruposMap.has(key)) {
+      gruposMap.set(key, {
+        repartidor_id: item.repartidor_id,
+        nombre_razon_social: item.nombre_razon_social || "",
+        codigo_empleado: item.codigo_empleado || "",
+        tipo_vehiculo: item.tipo_vehiculo || "",
+        placa_vehiculo: item.placa_vehiculo || "",
+        estado_logistico: item.estado_logistico || "BASE",
+        hora_inicio: item.hora_inicio || "",
+        hora_fin: item.hora_fin || "",
+        dias: [],
+      });
+    }
+    const diaNum = Number(item.dia_semana);
+    if (!gruposMap.get(key).dias.includes(diaNum)) {
+      gruposMap.get(key).dias.push(diaNum);
+    }
+  });
+
+  const gruposTodos = Array.from(gruposMap.values());
+  gruposTodos.forEach((g) => g.dias.sort((a, b) => a - b));
+  gruposTodos.sort((a, b) => a.nombre_razon_social.localeCompare(b.nombre_razon_social) || a.hora_inicio.localeCompare(b.hora_inicio));
+
+  const filtrados = gruposTodos.filter((g) => {
+    if (!q) return true;
+    const diasNombres = g.dias.map((d) => DIAS_SEMANA[d] || "").join(" ");
+    const txt = `${g.nombre_razon_social} ${g.codigo_empleado} ${g.tipo_vehiculo} ${g.placa_vehiculo} ${diasNombres} ${g.hora_inicio} ${g.hora_fin}`.toLowerCase();
+    return txt.includes(q);
   });
 
   tablaBody.innerHTML = "";
@@ -838,34 +859,39 @@ function renderTablaHorarios(q) {
     return;
   }
 
-  filtrados.forEach((item) => {
-    const diaNum = Number(item.dia_semana);
-    const diaTexto = DIAS_SEMANA[diaNum] || `Día ${diaNum}`;
+  filtrados.forEach((g) => {
+    const diasCsv = g.dias.join(",");
+    const diasChipsHtml = g.dias
+      .map((d) => `<span class="deliv-zone-chip">${escapeHtml(DIAS_SEMANA[d] || `Día ${d}`)}</span>`)
+      .join("");
+
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>
-        <div style="font-weight:700; color:var(--text-dark);">${escapeHtml(item.nombre_razon_social)}</div>
-        <div style="font-size:0.78rem; color:var(--text-muted);"><span class="code-inline">${escapeHtml(item.codigo_empleado)}</span></div>
+        <div style="font-weight:700; color:var(--text-dark);">${escapeHtml(g.nombre_razon_social)}</div>
+        <div style="font-size:0.78rem; color:var(--text-muted);"><span class="code-inline">${escapeHtml(g.codigo_empleado)}</span></div>
       </td>
       <td>
-        <div style="font-weight:600; font-size:0.85rem;">🛵 ${escapeHtml(item.tipo_vehiculo || "MOTOCICLETA")} ${item.placa_vehiculo ? `<span class="code-inline">[${escapeHtml(item.placa_vehiculo)}]</span>` : ""}</div>
-        <div style="font-size:0.75rem; color:var(--text-muted);">Estado: <strong>${escapeHtml(item.estado_logistico || "BASE")}</strong></div>
+        <div style="font-weight:600; font-size:0.85rem;">🛵 ${escapeHtml(g.tipo_vehiculo || "SIN VEHÍCULO")} ${g.placa_vehiculo ? `<span class="code-inline">[${escapeHtml(g.placa_vehiculo)}]</span>` : ""}</div>
+        <div style="font-size:0.75rem; color:var(--text-muted);">Estado: <strong>${escapeHtml(g.estado_logistico)}</strong></div>
       </td>
-      <td class="text-center"><span class="badge-pill" style="background:var(--bg-badge); border:1px solid var(--border-badge); font-weight:600; padding:4px 10px; border-radius:999px;">${escapeHtml(diaTexto)}</span></td>
-      <td class="text-center"><span class="code-inline" style="font-weight:600;">🕒 ${escapeHtml(item.hora_inicio)}</span></td>
-      <td class="text-center"><span class="code-inline" style="font-weight:600;">🏁 ${escapeHtml(item.hora_fin)}</span></td>
+      <td>
+        <div style="display:flex; flex-wrap:wrap; gap:2px;">${diasChipsHtml}</div>
+      </td>
+      <td class="text-center"><span class="code-inline" style="font-weight:600;">🕒 ${escapeHtml(g.hora_inicio)}</span></td>
+      <td class="text-center"><span class="code-inline" style="font-weight:600;">🏁 ${escapeHtml(g.hora_fin)}</span></td>
       <td style="text-align:right; white-space:nowrap;">
         <div class="action-btns">
-          <button type="button" class="link-edit" onclick="abrirEditarHorario('${escapeJs(item.repartidor_id)}', ${diaNum}, '${escapeJs(item.hora_inicio)}')">Editar</button>
-          <button type="button" class="btn-sm btn-danger" onclick="eliminarHorario('${escapeJs(item.repartidor_id)}', ${diaNum}, '${escapeJs(item.hora_inicio)}')">Eliminar</button>
+          <button type="button" class="link-edit" onclick="abrirEditarHorario('${escapeJs(g.repartidor_id)}', '${diasCsv}', '${escapeJs(g.hora_inicio)}', '${escapeJs(g.hora_fin)}')">Editar</button>
+          <button type="button" class="btn-sm btn-danger" onclick="eliminarHorario('${escapeJs(g.repartidor_id)}', '${diasCsv}', '${escapeJs(g.hora_inicio)}', '${escapeJs(g.hora_fin)}')">Eliminar</button>
         </div>
       </td>
     `;
     tablaBody.appendChild(tr);
   });
 
-  badgeCount.textContent = `${filtrados.length} horarios`;
-  footerCount.textContent = `Mostrando ${filtrados.length} de ${horariosData.length} horarios asignados`;
+  badgeCount.textContent = `${filtrados.length} turnos • ${horariosData.length} días`;
+  footerCount.textContent = `Mostrando ${filtrados.length} de ${gruposTodos.length} turnos (${horariosData.length} días asignados)`;
 }
 
 function renderTablaZonas(q) {
@@ -873,67 +899,84 @@ function renderTablaZonas(q) {
     <tr>
       <th>REPARTIDOR / MOTORISTA</th>
       <th>VEHÍCULO Y CAPACIDAD</th>
-      <th>ZONA DE DELIVERY ASIGNADA</th>
-      <th class="text-center">TARIFA / TIEMPO</th>
-      <th class="text-center">¿RUTA PRINCIPAL?</th>
-      <th style="text-align: right;">ACCIONES</th>
+      <th>ZONAS DE DELIVERY ASIGNADAS</th>
+      <th style="text-align: right; width: 120px;">ACCIONES</th>
     </tr>
   `;
 
-  const filtrados = zonasAsignadasData.filter((item) =>
-    (item.nombre_razon_social || "").toLowerCase().includes(q) ||
-    (item.codigo_empleado || "").toLowerCase().includes(q) ||
-    (item.zona_nombre || "").toLowerCase().includes(q) ||
-    (item.tipo_vehiculo || "").toLowerCase().includes(q)
-  );
+  // Agrupar filas de ventas.repartidor_zonas por repartidor (1 fila visual por repartidor)
+  const gruposMap = new Map();
+  zonasAsignadasData.forEach((item) => {
+    const key = String(item.repartidor_id);
+    if (!gruposMap.has(key)) {
+      gruposMap.set(key, {
+        repartidor_id: item.repartidor_id,
+        nombre_razon_social: item.nombre_razon_social || "",
+        codigo_empleado: item.codigo_empleado || "",
+        tipo_vehiculo: item.tipo_vehiculo || "",
+        placa_vehiculo: item.placa_vehiculo || "",
+        capacidad_pedidos: item.capacidad_pedidos || 1,
+        zonas: [],
+      });
+    }
+    const esPrincipal = item.es_ruta_principal === true || item.es_ruta_principal === "t" || item.es_ruta_principal === 1 || item.es_ruta_principal === "1";
+    gruposMap.get(key).zonas.push({
+      zona_id: Number(item.zona_id),
+      zona_nombre: item.zona_nombre || "",
+      zona_tarifa: Number(item.zona_tarifa || 0),
+      zona_tiempo: Number(item.zona_tiempo || 30),
+      es_ruta_principal: esPrincipal,
+    });
+  });
+
+  const gruposTodos = Array.from(gruposMap.values());
+  const filtrados = gruposTodos.filter((g) => {
+    if (!q) return true;
+    const nombresZonas = g.zonas.map((z) => z.zona_nombre).join(" ");
+    const txt = `${g.nombre_razon_social} ${g.codigo_empleado} ${g.tipo_vehiculo} ${g.placa_vehiculo} ${nombresZonas}`.toLowerCase();
+    return txt.includes(q);
+  });
 
   tablaBody.innerHTML = "";
   if (filtrados.length === 0) {
-    tablaBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">No hay zonas asignadas a repartidores.</td></tr>`;
-    badgeCount.textContent = "0 asignaciones";
-    footerCount.textContent = "Mostrando 0 zonas asignadas";
+    tablaBody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:30px; color:var(--text-muted);">No hay zonas asignadas a repartidores.</td></tr>`;
+    badgeCount.textContent = "0 repartidores";
+    footerCount.textContent = "Mostrando 0 repartidores con zonas";
     return;
   }
 
-  filtrados.forEach((item) => {
-    const esPrincipal = item.es_ruta_principal === true || item.es_ruta_principal === "t" || item.es_ruta_principal === 1 || item.es_ruta_principal === "1";
-    const zonaIdNum = Number(item.zona_id);
-    const tarifaFmt = Number(item.zona_tarifa || 0).toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  filtrados.forEach((g) => {
+    g.zonas.sort((a, b) => Number(b.es_ruta_principal) - Number(a.es_ruta_principal) || a.zona_nombre.localeCompare(b.zona_nombre));
+    const chipsHtml = g.zonas.map((z) => {
+      const tarifaFmt = z.zona_tarifa.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const titleTxt = `${z.es_ruta_principal ? "Ruta Principal" : "Zona Secundaria"} • RD$ ${tarifaFmt} • ~${z.zona_tiempo} min`;
+      return `<span class="deliv-zone-chip ${z.es_ruta_principal ? "principal" : ""}" title="${escapeHtml(titleTxt)}">${z.es_ruta_principal ? "★" : "📍"} ${escapeHtml(z.zona_nombre)}</span>`;
+    }).join("");
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>
-        <div style="font-weight:700; color:var(--text-dark);">${escapeHtml(item.nombre_razon_social)}</div>
-        <div style="font-size:0.78rem; color:var(--text-muted);"><span class="code-inline">${escapeHtml(item.codigo_empleado)}</span></div>
+        <div style="font-weight:700; color:var(--text-dark);">${escapeHtml(g.nombre_razon_social)}</div>
+        <div style="font-size:0.78rem; color:var(--text-muted);"><span class="code-inline">${escapeHtml(g.codigo_empleado)}</span></div>
       </td>
       <td>
-        <div style="font-weight:600; font-size:0.85rem;">🛵 ${escapeHtml(item.tipo_vehiculo || "MOTOCICLETA")} ${item.placa_vehiculo ? `<span class="code-inline">[${escapeHtml(item.placa_vehiculo)}]</span>` : ""}</div>
-        <div style="font-size:0.75rem; color:var(--text-muted);">Capacidad: <strong>${Number(item.capacidad_pedidos || 1)} pedido(s)</strong></div>
+        <div style="font-weight:600; font-size:0.85rem;">🛵 ${escapeHtml(g.tipo_vehiculo || "SIN VEHÍCULO")} ${g.placa_vehiculo ? `<span class="code-inline">[${escapeHtml(g.placa_vehiculo)}]</span>` : ""}</div>
+        <div style="font-size:0.75rem; color:var(--text-muted);">Capacidad: <strong>${Number(g.capacidad_pedidos || 1)} pedido(s)</strong></div>
       </td>
-      <td><strong style="color:var(--text-dark);">📍 ${escapeHtml(item.zona_nombre)}</strong></td>
-      <td class="text-center">
-        <div style="font-weight:700; color:var(--accent-gold);">RD$ ${tarifaFmt}</div>
-        <div style="font-size:0.76rem; color:var(--text-muted);">⏱️ ~${Number(item.zona_tiempo || 30)} min</div>
-      </td>
-      <td class="text-center">
-        <label class="toggle-wrap" title="Cambiar prioridad de ruta">
-          <input type="checkbox" ${esPrincipal ? "checked" : ""} onchange="toggleRutaPrincipal('${escapeJs(item.repartidor_id)}', ${zonaIdNum}, this.checked)" />
-          <span class="toggle-slider"></span>
-          <span class="toggle-text">${esPrincipal ? "★ Principal" : "Secundaria"}</span>
-        </label>
+      <td>
+        <div style="display:flex; flex-wrap:wrap; gap:2px;">${chipsHtml}</div>
       </td>
       <td style="text-align:right; white-space:nowrap;">
         <div class="action-btns">
-          <button type="button" class="link-edit" onclick="abrirEditarZona('${escapeJs(item.repartidor_id)}', ${zonaIdNum})">Editar</button>
-          <button type="button" class="btn-sm btn-danger" onclick="eliminarZonaAsignada('${escapeJs(item.repartidor_id)}', ${zonaIdNum})">Eliminar</button>
+          <button type="button" class="link-edit" onclick="abrirEditarZona('${escapeJs(g.repartidor_id)}', 0)">Editar</button>
         </div>
       </td>
     `;
     tablaBody.appendChild(tr);
   });
 
-  badgeCount.textContent = `${filtrados.length} asignaciones`;
-  footerCount.textContent = `Mostrando ${filtrados.length} de ${zonasAsignadasData.length} zonas asignadas`;
+  badgeCount.textContent = `${filtrados.length} repartidores • ${zonasAsignadasData.length} zonas`;
+  footerCount.textContent = `Mostrando ${filtrados.length} de ${gruposTodos.length} repartidores (${zonasAsignadasData.length} asignaciones)`;
 }
 
 // ============================================================================
@@ -981,27 +1024,33 @@ function abrirModalNuevo() {
     formZonaAsignacion.reset();
     zonOrigRepartidorId.value = "";
     zonOrigZonaId.value = "";
-    zonEsRutaPrincipal.value = "false";
-    modalZonaTitle.textContent = "Asignar Zona de Delivery";
-    btnGuardarZona.textContent = "Guardar Asignación";
+    cargarZonasEnMatrizDelivery("");
+    modalZonaTitle.textContent = "Asignar Zonas de Delivery";
+    btnGuardarZona.textContent = "Guardar Zonas";
     modalZonaAsignacion.classList.add("open");
     zonRepartidorId.focus();
   }
 }
 
-function abrirEditarHorario(repartidorId, diaSemana, horaInicio) {
+function abrirEditarHorario(repartidorId, diasParam, horaInicio, horaFin = "") {
+  const diasArr = String(diasParam || "")
+    .split(",")
+    .map((d) => Number(d.trim()))
+    .filter((d) => d >= 1 && d <= 7);
+  if (diasArr.length === 0) return;
+
   const item = horariosData.find(
-    (h) => String(h.repartidor_id) === String(repartidorId) && Number(h.dia_semana) === Number(diaSemana) && String(h.hora_inicio) === String(horaInicio)
+    (h) => String(h.repartidor_id) === String(repartidorId) && diasArr.includes(Number(h.dia_semana)) && String(h.hora_inicio) === String(horaInicio)
   );
   if (!item) return;
 
   horOrigRepartidorId.value = item.repartidor_id;
-  horOrigDiaSemana.value = item.dia_semana;
+  horOrigDiaSemana.value = diasArr.join(",");
   horOrigHoraInicio.value = item.hora_inicio;
   horRepartidorId.value = item.repartidor_id;
-  seleccionarDiasPreset([Number(item.dia_semana)]);
+  seleccionarDiasPreset(diasArr);
   horHoraInicio.value = item.hora_inicio;
-  horHoraFin.value = item.hora_fin;
+  horHoraFin.value = horaFin || item.hora_fin;
   modalHorarioTitle.textContent = "Editar Horario de Trabajo";
   btnGuardarHorario.textContent = "Actualizar Horario";
   modalHorario.classList.add("open");
@@ -1012,20 +1061,121 @@ async function cerrarModalHorario(forzar = false) {
   if (modalHorario) modalHorario.classList.remove("open");
 }
 
-function abrirEditarZona(repartidorId, zonaId) {
-  const item = zonasAsignadasData.find(
-    (z) => String(z.repartidor_id) === String(repartidorId) && Number(z.zona_id) === Number(zonaId)
-  );
-  if (!item) return;
+function cargarZonasEnMatrizDelivery(repartidorId) {
+  const mapa = new Map();
+  if (repartidorId) {
+    zonasAsignadasData.forEach((z) => {
+      if (String(z.repartidor_id) === String(repartidorId)) {
+        const esPrin = z.es_ruta_principal === true || z.es_ruta_principal === "t" || z.es_ruta_principal === 1 || z.es_ruta_principal === "1";
+        mapa.set(Number(z.zona_id), esPrin);
+      }
+    });
+  }
 
-  const esPrincipal = item.es_ruta_principal === true || item.es_ruta_principal === "t" || item.es_ruta_principal === 1 || item.es_ruta_principal === "1";
-  zonOrigRepartidorId.value = item.repartidor_id;
-  zonOrigZonaId.value = item.zona_id;
-  zonRepartidorId.value = item.repartidor_id;
-  zonZonaId.value = String(item.zona_id);
-  zonEsRutaPrincipal.value = esPrincipal ? "true" : "false";
-  modalZonaTitle.textContent = "Editar Asignación de Zona";
-  btnGuardarZona.textContent = "Actualizar Asignación";
+  document.querySelectorAll("#matrizZonasDeliveryForm .deliv-zona-card").forEach((card) => {
+    const zId = Number(card.getAttribute("data-zona-id"));
+    const chk = card.querySelector(".chk-deliv-zona");
+    const btnStar = card.querySelector(".deliv-btn-star-principal");
+    const activa = mapa.has(zId);
+    const esPrin = activa && Boolean(mapa.get(zId));
+
+    if (chk) chk.checked = activa;
+    if (btnStar) btnStar.classList.toggle("activa", esPrin);
+    card.classList.toggle("activa", activa);
+    card.classList.toggle("es-principal", esPrin);
+  });
+
+  actualizarResumenMatrizDelivery();
+}
+
+function alCambiarRepartidorMatrizZonas() {
+  const repId = zonRepartidorId ? zonRepartidorId.value.trim() : "";
+  cargarZonasEnMatrizDelivery(repId);
+}
+
+function alCambiarCheckMatrizDelivery(chk) {
+  const card = chk.closest(".deliv-zona-card");
+  if (!card) return;
+  const btnStar = card.querySelector(".deliv-btn-star-principal");
+
+  if (chk.checked) {
+    card.classList.add("activa");
+    const hayPrincipal = document.querySelector("#matrizZonasDeliveryForm .deliv-btn-star-principal.activa");
+    if (!hayPrincipal && btnStar) {
+      btnStar.classList.add("activa");
+      card.classList.add("es-principal");
+    }
+  } else {
+    card.classList.remove("activa", "es-principal");
+    const eraPrincipal = btnStar && btnStar.classList.contains("activa");
+    if (btnStar) btnStar.classList.remove("activa");
+    if (eraPrincipal) {
+      const primeraActiva = document.querySelector("#matrizZonasDeliveryForm .deliv-zona-card.activa");
+      if (primeraActiva) {
+        primeraActiva.classList.add("es-principal");
+        primeraActiva.querySelector(".deliv-btn-star-principal")?.classList.add("activa");
+      }
+    }
+  }
+
+  actualizarResumenMatrizDelivery();
+}
+
+function marcarZonaPrincipalMatrizDelivery(zonaId) {
+  document.querySelectorAll("#matrizZonasDeliveryForm .deliv-zona-card").forEach((card) => {
+    const zId = Number(card.getAttribute("data-zona-id"));
+    const chk = card.querySelector(".chk-deliv-zona");
+    const btnStar = card.querySelector(".deliv-btn-star-principal");
+
+    if (zId === Number(zonaId)) {
+      if (chk && !chk.checked) chk.checked = true;
+      card.classList.add("activa", "es-principal");
+      if (btnStar) btnStar.classList.add("activa");
+    } else {
+      card.classList.remove("es-principal");
+      if (btnStar) btnStar.classList.remove("activa");
+    }
+  });
+
+  actualizarResumenMatrizDelivery();
+}
+
+function recolectarZonasMatrizDelivery() {
+  const lista = [];
+  document.querySelectorAll("#matrizZonasDeliveryForm .deliv-zona-card").forEach((card) => {
+    const chk = card.querySelector(".chk-deliv-zona");
+    const btnStar = card.querySelector(".deliv-btn-star-principal");
+    if (chk && chk.checked) {
+      lista.push({
+        zona_id: Number(chk.value),
+        es_ruta_principal: Boolean(btnStar && btnStar.classList.contains("activa")),
+      });
+    }
+  });
+  return lista;
+}
+
+function actualizarResumenMatrizDelivery() {
+  const lbl = document.getElementById("resumenZonasDeliveryModal");
+  if (!lbl) return;
+  const seleccionadas = recolectarZonasMatrizDelivery();
+  if (seleccionadas.length === 0) {
+    lbl.style.color = "#7a6b5d";
+    lbl.textContent = "Selecciona su zona principal (★) y zonas adicionales";
+    return;
+  }
+  const prin = seleccionadas.find((z) => z.es_ruta_principal);
+  lbl.style.color = "#2e7d52";
+  lbl.textContent = `${seleccionadas.length} zona(s) seleccionada(s)${prin ? " • 1 Ruta Principal ★" : ""}`;
+}
+
+function abrirEditarZona(repartidorId, zonaId) {
+  zonOrigRepartidorId.value = repartidorId;
+  zonOrigZonaId.value = zonaId || "";
+  zonRepartidorId.value = repartidorId;
+  cargarZonasEnMatrizDelivery(repartidorId);
+  modalZonaTitle.textContent = "Editar Zonas del Repartidor";
+  btnGuardarZona.textContent = "Actualizar Zonas";
   modalZonaAsignacion.classList.add("open");
 }
 
@@ -1058,7 +1208,7 @@ async function guardarHorario(e) {
   fd.append("hora_fin", horaFin);
   if (horOrigRepartidorId.value) {
     fd.append("orig_repartidor_id", horOrigRepartidorId.value);
-    fd.append("orig_dia_semana", horOrigDiaSemana.value);
+    fd.append("orig_dias_semana", horOrigDiaSemana.value);
     fd.append("orig_hora_inicio", horOrigHoraInicio.value);
   }
 
@@ -1085,14 +1235,21 @@ async function guardarHorario(e) {
   }
 }
 
-async function eliminarHorario(repartidorId, diaSemana, horaInicio) {
-  const diaTexto = DIAS_SEMANA[Number(diaSemana)] || `Día ${diaSemana}`;
-  if (typeof confirmarAccionSistema === "function" && !(await confirmarAccionSistema({ titulo: "¿Eliminar Horario?", mensaje: `¿Eliminar el horario del ${diaTexto} (${horaInicio})?`, textoConfirmar: "Sí, Eliminar", textoCancelar: "Cancelar", tipo: "peligro" }))) return;
+async function eliminarHorario(repartidorId, diasParam, horaInicio, horaFin = "") {
+  const diasArr = String(diasParam || "")
+    .split(",")
+    .map((d) => Number(d.trim()))
+    .filter((d) => d >= 1 && d <= 7);
+  if (diasArr.length === 0) return;
+
+  const diasTexto = diasArr.map((d) => DIAS_SEMANA[d] || `Día ${d}`).join(", ");
+  const rango = horaFin ? `${horaInicio} - ${horaFin}` : horaInicio;
+  if (typeof confirmarAccionSistema === "function" && !(await confirmarAccionSistema({ titulo: "¿Eliminar Horario?", mensaje: `¿Eliminar el turno (${rango}) de los días: ${diasTexto}?`, textoConfirmar: "Sí, Eliminar", textoCancelar: "Cancelar", tipo: "peligro" }))) return;
 
   const fd = new FormData();
   fd.append("action", "eliminar_horario");
   fd.append("repartidor_id", repartidorId);
-  fd.append("dia_semana", diaSemana);
+  fd.append("dias_semana", diasArr.join(","));
   fd.append("hora_inicio", horaInicio);
 
   try {
@@ -1100,7 +1257,7 @@ async function eliminarHorario(repartidorId, diaSemana, horaInicio) {
     const data = await res.json();
     if (data.status === "success") {
       horariosData = horariosData.filter(
-        (h) => !(String(h.repartidor_id) === String(repartidorId) && Number(h.dia_semana) === Number(diaSemana) && String(h.hora_inicio) === String(horaInicio))
+        (h) => !(String(h.repartidor_id) === String(repartidorId) && diasArr.includes(Number(h.dia_semana)) && String(h.hora_inicio) === String(horaInicio))
       );
       showToast(data.message || "Horario eliminado.");
       renderTabla(inputBuscar.value);
@@ -1115,23 +1272,17 @@ async function eliminarHorario(repartidorId, diaSemana, horaInicio) {
 async function guardarZonaAsignacion(e) {
   e.preventDefault();
   const repartidorId = zonRepartidorId.value.trim();
-  const zonaId = parseInt(zonZonaId.value, 10);
-  const esRutaPrincipal = zonEsRutaPrincipal.value === "true";
+  const zonasSeleccionadas = recolectarZonasMatrizDelivery();
 
-  if (!repartidorId || !zonaId || zonaId <= 0) {
-    showToast("Seleccione tanto el Repartidor como la Zona de Delivery.", true);
+  if (!repartidorId) {
+    showToast("Seleccione un Repartidor.", true);
     return;
   }
 
   const fd = new FormData();
-  fd.append("action", "guardar_zona");
+  fd.append("action", "guardar_zonas_matriz");
   fd.append("repartidor_id", repartidorId);
-  fd.append("zona_id", zonaId);
-  fd.append("es_ruta_principal", esRutaPrincipal ? "true" : "false");
-  if (zonOrigRepartidorId.value && zonOrigZonaId.value) {
-    fd.append("orig_repartidor_id", zonOrigRepartidorId.value);
-    fd.append("orig_zona_id", zonOrigZonaId.value);
-  }
+  fd.append("zonas_json", JSON.stringify(zonasSeleccionadas));
 
   btnGuardarZona.disabled = true;
   const txtOrig = btnGuardarZona.textContent;
@@ -1140,17 +1291,9 @@ async function guardarZonaAsignacion(e) {
   try {
     const res = await fetch("procesar_delivery.php", { method: "POST", body: fd });
     const data = await res.json();
-    if (data.status === "success" && data.registro) {
-      if (zonOrigRepartidorId.value && zonOrigZonaId.value) {
-        const idx = zonasAsignadasData.findIndex(
-          (z) => String(z.repartidor_id) === String(zonOrigRepartidorId.value) && Number(z.zona_id) === Number(zonOrigZonaId.value)
-        );
-        if (idx !== -1) zonasAsignadasData[idx] = data.registro;
-        else zonasAsignadasData.push(data.registro);
-      } else {
-        zonasAsignadasData.push(data.registro);
-      }
-      showToast(data.message || "Zona asignada.");
+    if (data.status === "success" && Array.isArray(data.zonas_asignadas)) {
+      zonasAsignadasData = data.zonas_asignadas;
+      showToast(data.message || "Zonas actualizadas correctamente.");
       cerrarModalZona(true);
       renderTabla(inputBuscar.value);
     } else {

@@ -183,14 +183,15 @@ function consultarPedidosDelivery(PDO $pdo, bool $verTodos, ?string $miEmpleadoI
                z.tiempo_promedio_min,
                e.codigo_empleado AS repartidor_codigo,
                pr.nombre_razon_social AS repartidor_nombre,
-               r.tipo_vehiculo,
-               COALESCE(r.placa_vehiculo, '') AS placa_vehiculo,
+               COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+               COALESCE(v.placa, '') AS placa_vehiculo,
                r.estado_logistico
         FROM ventas.pedidos_delivery pd
         JOIN ventas.facturas f          ON f.id = pd.factura_id
         LEFT JOIN identidad.personas pc ON pc.persona_id = f.cliente_id
         JOIN ventas.zonas_delivery z    ON z.id = pd.zona_id
         JOIN identidad.repartidores r   ON r.empleado_id = pd.repartidor_id
+        LEFT JOIN ventas.vehiculos v    ON v.id = r.vehiculo_id
         JOIN identidad.empleados e      ON e.empleado_id = r.empleado_id
         JOIN identidad.personas pr      ON pr.persona_id = e.persona_id
         {$where}
@@ -274,12 +275,13 @@ try {
                    COALESCE(pc.telefono_principal, 'No registrado') AS cliente_telefono,
                    z.nombre AS zona_nombre, z.tarifa_envio, z.tiempo_promedio_min,
                    e.codigo_empleado AS repartidor_codigo, pr.nombre_razon_social AS repartidor_nombre,
-                   r.tipo_vehiculo, COALESCE(r.placa_vehiculo, '') AS placa_vehiculo
+                   COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo, COALESCE(v.placa, '') AS placa_vehiculo
             FROM ventas.pedidos_delivery pd
             JOIN ventas.facturas f          ON f.id = pd.factura_id
             LEFT JOIN identidad.personas pc ON pc.persona_id = f.cliente_id
             JOIN ventas.zonas_delivery z    ON z.id = pd.zona_id
             JOIN identidad.repartidores r   ON r.empleado_id = pd.repartidor_id
+            LEFT JOIN ventas.vehiculos v    ON v.id = r.vehiculo_id
             JOIN identidad.empleados e      ON e.empleado_id = r.empleado_id
             JOIN identidad.personas pr      ON pr.persona_id = e.persona_id
             {$joinCierre}
@@ -715,7 +717,20 @@ try {
 
         $origRepartidorId = trim($_POST['orig_repartidor_id'] ?? '');
         $origDiaSemana = intval($_POST['orig_dia_semana'] ?? 0);
+        $origDiasRaw = trim($_POST['orig_dias_semana'] ?? '');
         $origHoraInicio = trim($_POST['orig_hora_inicio'] ?? '');
+
+        $origDias = [];
+        if ($origDiasRaw !== '') {
+            foreach (explode(',', $origDiasRaw) as $od) {
+                $odNum = intval(trim($od));
+                if ($odNum >= 1 && $odNum <= 7 && !in_array($odNum, $origDias, true)) {
+                    $origDias[] = $odNum;
+                }
+            }
+        } elseif ($origDiaSemana >= 1 && $origDiaSemana <= 7) {
+            $origDias[] = $origDiaSemana;
+        }
 
         if ($repartidorId === '' || empty($diasSeleccionados) || $horaInicio === '' || $horaFin === '') {
             echo json_encode(['status' => 'error', 'message' => 'Seleccione el Repartidor, al menos un Día de la semana, la Hora de Inicio y la Hora de Fin.'], JSON_UNESCAPED_UNICODE);
@@ -726,7 +741,7 @@ try {
             exit;
         }
 
-        $esEdicion = ($origRepartidorId !== '' && $origDiaSemana >= 1 && $origDiaSemana <= 7 && $origHoraInicio !== '');
+        $esEdicion = ($origRepartidorId !== '' && !empty($origDias) && $origHoraInicio !== '');
         $diasNombres = [1 => 'Lunes', 2 => 'Martes', 3 => 'Miércoles', 4 => 'Jueves', 5 => 'Viernes', 6 => 'Sábado', 7 => 'Domingo'];
         $conflictos = [];
 
@@ -738,10 +753,10 @@ try {
             ";
             $paramsCheck = [':rep' => $repartidorId, ':dia' => $dia];
 
-            if ($esEdicion) {
+            if ($esEdicion && in_array($dia, $origDias, true)) {
                 $sqlCheck .= " AND NOT (repartidor_id = :orig_rep AND dia_semana = :orig_dia AND TO_CHAR(hora_inicio, 'HH24:MI') = :orig_ini)";
                 $paramsCheck[':orig_rep'] = $origRepartidorId;
-                $paramsCheck[':orig_dia'] = $origDiaSemana;
+                $paramsCheck[':orig_dia'] = $dia;
                 $paramsCheck[':orig_ini'] = substr($origHoraInicio, 0, 5);
             }
 
@@ -764,16 +779,19 @@ try {
         $pdo->beginTransaction();
 
         if ($esEdicion) {
-            $pdo->prepare("
+            $stmtDelOrig = $pdo->prepare("
                 DELETE FROM ventas.repartidor_horarios
                 WHERE repartidor_id = :orig_rep
                   AND dia_semana    = :orig_dia
                   AND TO_CHAR(hora_inicio, 'HH24:MI') = :orig_ini
-            ")->execute([
-                        ':orig_rep' => $origRepartidorId,
-                        ':orig_dia' => $origDiaSemana,
-                        ':orig_ini' => substr($origHoraInicio, 0, 5),
-                    ]);
+            ");
+            foreach ($origDias as $od) {
+                $stmtDelOrig->execute([
+                    ':orig_rep' => $origRepartidorId,
+                    ':orig_dia' => $od,
+                    ':orig_ini' => substr($origHoraInicio, 0, 5),
+                ]);
+            }
         }
 
         $stmtIns = $pdo->prepare("
@@ -791,13 +809,14 @@ try {
                    h.dia_semana,
                    TO_CHAR(h.hora_inicio, 'HH24:MI') AS hora_inicio,
                    TO_CHAR(h.hora_fin, 'HH24:MI')    AS hora_fin,
-                   r.tipo_vehiculo,
-                   r.placa_vehiculo,
+                   COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                   COALESCE(v.placa, '') AS placa_vehiculo,
                    r.estado_logistico,
                    e.codigo_empleado,
                    p.nombre_razon_social
             FROM ventas.repartidor_horarios h
             JOIN identidad.repartidores r ON r.empleado_id = h.repartidor_id
+            LEFT JOIN ventas.vehiculos v  ON v.id = r.vehiculo_id
             JOIN identidad.empleados e    ON e.empleado_id = r.empleado_id
             JOIN identidad.personas p     ON p.persona_id = e.persona_id
             ORDER BY h.dia_semana ASC, h.hora_inicio ASC, p.nombre_razon_social ASC
@@ -820,19 +839,118 @@ try {
     if ($action === 'eliminar_horario') {
         $repartidorId = trim($_POST['repartidor_id'] ?? '');
         $diaSemana = intval($_POST['dia_semana'] ?? 0);
+        $diasRaw = trim($_POST['dias_semana'] ?? '');
         $horaInicio = trim($_POST['hora_inicio'] ?? '');
 
-        if ($repartidorId === '' || $diaSemana < 1 || $diaSemana > 7 || $horaInicio === '') {
+        $diasEliminar = [];
+        if ($diasRaw !== '') {
+            foreach (explode(',', $diasRaw) as $d) {
+                $dn = intval(trim($d));
+                if ($dn >= 1 && $dn <= 7 && !in_array($dn, $diasEliminar, true)) {
+                    $diasEliminar[] = $dn;
+                }
+            }
+        } elseif ($diaSemana >= 1 && $diaSemana <= 7) {
+            $diasEliminar[] = $diaSemana;
+        }
+
+        if ($repartidorId === '' || empty($diasEliminar) || $horaInicio === '') {
             echo json_encode(['status' => 'error', 'message' => 'Parámetros incompletos para eliminar el horario.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
-        $pdo->prepare("
+        $stmtDel = $pdo->prepare("
             DELETE FROM ventas.repartidor_horarios
             WHERE repartidor_id = :rep AND dia_semana = :dia AND TO_CHAR(hora_inicio, 'HH24:MI') = :ini
-        ")->execute([':rep' => $repartidorId, ':dia' => $diaSemana, ':ini' => substr($horaInicio, 0, 5)]);
+        ");
+        foreach ($diasEliminar as $dn) {
+            $stmtDel->execute([':rep' => $repartidorId, ':dia' => $dn, ':ini' => substr($horaInicio, 0, 5)]);
+        }
 
         echo json_encode(['status' => 'success', 'message' => 'Horario eliminado correctamente.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    // -------------------------------------------------------------------------
+    // 3B. GUARDAR MATRIZ COMPLETA DE ZONAS PARA UN REPARTIDOR
+    // -------------------------------------------------------------------------
+    if ($action === 'guardar_zonas_matriz') {
+        $repartidorId = trim((string) ($_POST['repartidor_id'] ?? ''));
+        $zonasRaw = json_decode((string) ($_POST['zonas_json'] ?? '[]'), true);
+        if (!is_array($zonasRaw)) {
+            $zonasRaw = [];
+        }
+
+        if ($repartidorId === '') {
+            echo json_encode(['status' => 'error', 'message' => 'Seleccione un repartidor válido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $stRep = $pdo->prepare("SELECT 1 FROM identidad.repartidores WHERE empleado_id = ? LIMIT 1");
+        $stRep->execute([$repartidorId]);
+        if (!$stRep->fetchColumn()) {
+            echo json_encode(['status' => 'error', 'message' => 'El repartidor seleccionado no existe.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $limpias = [];
+        $tienePrincipal = false;
+        foreach ($zonasRaw as $item) {
+            $zId = intval($item['zona_id'] ?? 0);
+            if ($zId <= 0 || isset($limpias[$zId])) continue;
+            $esPrin = !empty($item['es_ruta_principal']);
+            if ($esPrin && $tienePrincipal) {
+                $esPrin = false;
+            } elseif ($esPrin) {
+                $tienePrincipal = true;
+            }
+            $limpias[$zId] = $esPrin;
+        }
+        if (!empty($limpias) && !$tienePrincipal) {
+            $primerId = array_key_first($limpias);
+            $limpias[$primerId] = true;
+        }
+
+        $pdo->beginTransaction();
+        $pdo->prepare("DELETE FROM ventas.repartidor_zonas WHERE repartidor_id = ?")->execute([$repartidorId]);
+
+        if (!empty($limpias)) {
+            $stIns = $pdo->prepare("INSERT INTO ventas.repartidor_zonas (repartidor_id, zona_id, es_ruta_principal) VALUES (:rep, :zon, :prin)");
+            foreach ($limpias as $zId => $esPrin) {
+                $stIns->bindValue(':rep', $repartidorId, PDO::PARAM_STR);
+                $stIns->bindValue(':zon', (int) $zId, PDO::PARAM_INT);
+                $stIns->bindValue(':prin', (bool) $esPrin, PDO::PARAM_BOOL);
+                $stIns->execute();
+            }
+        }
+
+        $zonasActualizadas = $pdo->query("
+            SELECT rz.repartidor_id, rz.zona_id, rz.es_ruta_principal,
+                   COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                   COALESCE(v.placa, '') AS placa_vehiculo,
+                   r.estado_logistico, r.capacidad_pedidos,
+                   e.codigo_empleado, p.nombre_razon_social,
+                   z.nombre AS zona_nombre, z.tarifa_envio AS zona_tarifa,
+                   z.tiempo_promedio_min AS zona_tiempo, z.activa AS zona_activa
+            FROM ventas.repartidor_zonas rz
+            JOIN identidad.repartidores r ON r.empleado_id = rz.repartidor_id
+            LEFT JOIN ventas.vehiculos v  ON v.id = r.vehiculo_id
+            JOIN identidad.empleados e    ON e.empleado_id = r.empleado_id
+            JOIN identidad.personas p     ON p.persona_id = e.persona_id
+            JOIN ventas.zonas_delivery z  ON z.id = rz.zona_id
+            ORDER BY p.nombre_razon_social ASC, rz.es_ruta_principal DESC, z.nombre ASC
+        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $pdo->commit();
+
+        $cant = count($limpias);
+        echo json_encode([
+            'status' => 'success',
+            'message' => $cant > 0
+                ? "Se actualizaron {$cant} zona(s) asignada(s) al repartidor."
+                : 'Se removieron todas las zonas asignadas del repartidor.',
+            'zonas_asignadas' => $zonasActualizadas,
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -894,12 +1012,15 @@ try {
 
         $stmtRow = $pdo->prepare("
             SELECT rz.repartidor_id, rz.zona_id, rz.es_ruta_principal,
-                   r.tipo_vehiculo, r.placa_vehiculo, r.estado_logistico, r.capacidad_pedidos,
+                   COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                   COALESCE(v.placa, '') AS placa_vehiculo,
+                   r.estado_logistico, r.capacidad_pedidos,
                    e.codigo_empleado, p.nombre_razon_social,
                    z.nombre AS zona_nombre, z.tarifa_envio AS zona_tarifa,
                    z.tiempo_promedio_min AS zona_tiempo, z.activa AS zona_activa
             FROM ventas.repartidor_zonas rz
             JOIN identidad.repartidores r ON r.empleado_id = rz.repartidor_id
+            LEFT JOIN ventas.vehiculos v  ON v.id = r.vehiculo_id
             JOIN identidad.empleados e    ON e.empleado_id = r.empleado_id
             JOIN identidad.personas p     ON p.persona_id = e.persona_id
             JOIN ventas.zonas_delivery z  ON z.id = rz.zona_id

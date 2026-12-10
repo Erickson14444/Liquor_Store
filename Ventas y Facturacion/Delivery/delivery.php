@@ -104,14 +104,15 @@ if ($pdo) {
                    z.tiempo_promedio_min,
                    e.codigo_empleado AS repartidor_codigo,
                    pr.nombre_razon_social AS repartidor_nombre,
-                   r.tipo_vehiculo,
-                   COALESCE(r.placa_vehiculo, '') AS placa_vehiculo,
+                   COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                   COALESCE(v.placa, '') AS placa_vehiculo,
                    r.estado_logistico
             FROM ventas.pedidos_delivery pd
             JOIN ventas.facturas f          ON f.id = pd.factura_id
             LEFT JOIN identidad.personas pc ON pc.persona_id = f.cliente_id
             JOIN ventas.zonas_delivery z    ON z.id = pd.zona_id
             JOIN identidad.repartidores r   ON r.empleado_id = pd.repartidor_id
+            LEFT JOIN ventas.vehiculos v    ON v.id = r.vehiculo_id
             JOIN identidad.empleados e      ON e.empleado_id = r.empleado_id
             JOIN identidad.personas pr      ON pr.persona_id = e.persona_id
             {$wherePed}
@@ -132,12 +133,15 @@ if ($pdo) {
   if ($puedeGestionarConfig) {
     try {
       $repartidores = $pdo->query("
-                SELECT r.empleado_id, r.numero_licencia, r.tipo_vehiculo, r.placa_vehiculo,
+                SELECT r.empleado_id, r.numero_licencia,
+                       COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                       COALESCE(v.placa, '') AS placa_vehiculo,
                        r.estado_logistico, r.capacidad_pedidos, e.codigo_empleado, e.cargo,
                        e.estado_laboral, p.nombre_razon_social, p.documento_identidad, p.telefono_principal
                 FROM identidad.repartidores r
-                JOIN identidad.empleados e ON e.empleado_id = r.empleado_id
-                JOIN identidad.personas p  ON p.persona_id = e.persona_id
+                LEFT JOIN ventas.vehiculos v ON v.id = r.vehiculo_id
+                JOIN identidad.empleados e   ON e.empleado_id = r.empleado_id
+                JOIN identidad.personas p    ON p.persona_id = e.persona_id
                 ORDER BY p.nombre_razon_social ASC
             ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Throwable $e) {
@@ -157,10 +161,13 @@ if ($pdo) {
                 SELECT h.repartidor_id, h.dia_semana,
                        TO_CHAR(h.hora_inicio, 'HH24:MI') AS hora_inicio,
                        TO_CHAR(h.hora_fin, 'HH24:MI')    AS hora_fin,
-                       r.tipo_vehiculo, r.placa_vehiculo, r.estado_logistico,
+                       COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                       COALESCE(v.placa, '') AS placa_vehiculo,
+                       r.estado_logistico,
                        e.codigo_empleado, p.nombre_razon_social
                 FROM ventas.repartidor_horarios h
                 JOIN identidad.repartidores r ON r.empleado_id = h.repartidor_id
+                LEFT JOIN ventas.vehiculos v  ON v.id = r.vehiculo_id
                 JOIN identidad.empleados e    ON e.empleado_id = r.empleado_id
                 JOIN identidad.personas p     ON p.persona_id = e.persona_id
                 ORDER BY h.dia_semana ASC, h.hora_inicio ASC, p.nombre_razon_social ASC
@@ -171,12 +178,15 @@ if ($pdo) {
     try {
       $zonasAsignadas = $pdo->query("
                 SELECT rz.repartidor_id, rz.zona_id, rz.es_ruta_principal,
-                       r.tipo_vehiculo, r.placa_vehiculo, r.estado_logistico, r.capacidad_pedidos,
+                       COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+                       COALESCE(v.placa, '') AS placa_vehiculo,
+                       r.estado_logistico, r.capacidad_pedidos,
                        e.codigo_empleado, p.nombre_razon_social,
                        z.nombre AS zona_nombre, z.tarifa_envio AS zona_tarifa,
                        z.tiempo_promedio_min AS zona_tiempo, z.activa AS zona_activa
                 FROM ventas.repartidor_zonas rz
                 JOIN identidad.repartidores r ON r.empleado_id = rz.repartidor_id
+                LEFT JOIN ventas.vehiculos v  ON v.id = r.vehiculo_id
                 JOIN identidad.empleados e    ON e.empleado_id = r.empleado_id
                 JOIN identidad.personas p     ON p.persona_id = e.persona_id
                 JOIN ventas.zonas_delivery z  ON z.id = rz.zona_id
@@ -219,7 +229,7 @@ foreach ($pedidos as $p) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Despacho Delivery • Pedidos, Horarios y Zonas | House &amp; Ice</title>
-  <link rel="stylesheet" href="../styles.css?v=17" />
+  <link rel="stylesheet" href="../styles.css?v=18" />
   <style>
     .deliv-chip-btn {
       padding: 3px 9px;
@@ -653,15 +663,14 @@ foreach ($pedidos as $p) {
       </div>
 
       <!-- ========================================================================= -->
-      <!-- MODAL 2: ASIGNAR / EDITAR ZONA DE DELIVERY                                -->
+      <!-- MODAL 2: ASIGNAR / EDITAR ZONAS DE DELIVERY (MATRIZ INTERACTIVA)          -->
       <!-- ========================================================================= -->
       <div class="modal-overlay" id="modalZonaAsignacion">
-        <div class="modal-box" style="max-width: 560px;">
+        <div class="modal-box" style="max-width: 660px;">
           <div class="modal-header">
             <div>
-              <h2 class="modal-title" id="modalZonaTitle">Asignar Zona de Delivery</h2>
-              <p class="modal-subtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Vincula un
-                sector de entrega al repartidor y define la prioridad de la ruta</p>
+              <h2 class="modal-title" id="modalZonaTitle">Asignar Zonas de Delivery</h2>
+              <p class="modal-subtitle" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 2px;">Selecciona el repartidor y marca sus zonas cubiertas junto a su ruta principal (★)</p>
             </div>
           </div>
 
@@ -672,7 +681,7 @@ foreach ($pedidos as $p) {
 
               <div class="form-group">
                 <label class="form-label" for="zonRepartidorId">REPARTIDOR *</label>
-                <select id="zonRepartidorId" class="form-control" required>
+                <select id="zonRepartidorId" class="form-control" required onchange="alCambiarRepartidorMatrizZonas()">
                   <option value="">-- Seleccione el Repartidor --</option>
                   <?php foreach ($repartidores as $rep): ?>
                       <option value="<?= htmlspecialchars($rep['empleado_id']) ?>">
@@ -683,33 +692,47 @@ foreach ($pedidos as $p) {
                 </select>
               </div>
 
-              <div class="form-group">
-                <label class="form-label" for="zonZonaId">ZONA DE DELIVERY *</label>
-                <select id="zonZonaId" class="form-control" required>
-                  <option value="">-- Seleccione la Zona Geográfica --</option>
-                  <?php foreach ($zonasDelivery as $z):
-                    $esActivaZ = ($z['activa'] === true || $z['activa'] === 't' || $z['activa'] === 1 || $z['activa'] === '1');
-                    ?>
-                      <option value="<?= intval($z['id']) ?>">
-                        <?= htmlspecialchars($z['nombre']) ?> (RD$ <?= number_format((float) $z['tarifa_envio'], 2) ?> •
-                        ~<?= intval($z['tiempo_promedio_min']) ?> min<?= !$esActivaZ ? ' [INACTIVA]' : '' ?>)
-                      </option>
-                  <?php endforeach; ?>
-                </select>
-              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                  <label class="form-label" style="margin: 0; color: #7c4d15; font-weight: 700;">📍 Matriz de Zonas de Delivery y Ruta Principal *</label>
+                  <span id="resumenZonasDeliveryModal" style="font-size: 0.73rem; color: #7a6b5d; font-weight: 600;">Selecciona su zona principal (★) y zonas adicionales</span>
+                </div>
 
-              <div class="form-group">
-                <label class="form-label" for="zonEsRutaPrincipal">¿ES RUTA PRINCIPAL? *</label>
-                <select id="zonEsRutaPrincipal" class="form-control" required>
-                  <option value="false">No • Ruta Secundaria / Cobertura de Apoyo</option>
-                  <option value="true">Sí • Ruta Principal Prioritaria del Repartidor</option>
-                </select>
+                <div class="deliv-zonas-matrix" id="matrizZonasDeliveryForm">
+                  <?php if (empty($zonasDelivery)): ?>
+                    <div style="grid-column: 1 / -1; padding: 14px; text-align: center; color: #8e8071; font-size: 0.82rem;">
+                      No hay Zonas de Envío configuradas.
+                    </div>
+                  <?php else: ?>
+                    <?php foreach ($zonasDelivery as $z):
+                      $esActivaZ = ($z['activa'] === true || $z['activa'] === 't' || $z['activa'] === 1 || $z['activa'] === '1');
+                      if (!$esActivaZ) continue;
+                      ?>
+                      <div class="deliv-zona-card" data-zona-id="<?= intval($z['id']) ?>">
+                        <label style="display: flex; align-items: center; gap: 7px; cursor: pointer; flex: 1; min-width: 0; margin: 0;">
+                          <input type="checkbox" class="chk-deliv-zona" value="<?= intval($z['id']) ?>" onchange="alCambiarCheckMatrizDelivery(this)" />
+                          <div style="min-width: 0;">
+                            <div style="font-size: 0.82rem; font-weight: 700; color: #2b1f18; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="<?= htmlspecialchars($z['nombre']) ?>">
+                              <?= htmlspecialchars($z['nombre']) ?>
+                            </div>
+                            <div style="font-size: 0.70rem; color: #7a6b5d;">
+                              RD$ <?= number_format((float) $z['tarifa_envio'], 2) ?> • ~<?= intval($z['tiempo_promedio_min']) ?> min
+                            </div>
+                          </div>
+                        </label>
+                        <button type="button" class="deliv-btn-star-principal" data-zona-id="<?= intval($z['id']) ?>" onclick="marcarZonaPrincipalMatrizDelivery(<?= intval($z['id']) ?>)" title="Definir como Ruta Principal">
+                          ★ Principal
+                        </button>
+                      </div>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </div>
               </div>
             </div>
 
             <div class="modal-footer">
               <button type="button" class="btn btn-secondary" onclick="cerrarModalZona()">Cancelar</button>
-              <button type="submit" class="btn btn-gold" id="btnGuardarZona">Guardar Asignación</button>
+              <button type="submit" class="btn btn-gold" id="btnGuardarZona">Guardar Zonas</button>
             </div>
           </form>
         </div>

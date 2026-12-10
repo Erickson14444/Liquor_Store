@@ -13,12 +13,30 @@ let CONSIGNACION_ACTUAL = null;
 let LIQ_PAGOS_SPLIT = [];
 let LIQ_DIFERENCIA_OBJETIVO = 0.00;
 let procesandoAccionCsg = false;
+let DOMICILIO_CSG_CONFIG = {
+    activo: false,
+    zona_id: 0,
+    zona_nombre: '',
+    direccion: ''
+};
+let VIAJE_OPCIONES_ACTUAL = null;
+let PENDIENTE_RECARGA_TRAS_MODAL_LIQ = false;
 
 document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            ['modalNuevaConsignacion', 'modalRetornoFisico', 'modalLiquidacionFinanciera', 'modalDetalleConsignacion']
-                .forEach(cerrarModal);
+            if (document.getElementById('modalDomicilioConsignacion')?.classList.contains('active')) {
+                cerrarModal('modalDomicilioConsignacion');
+                return;
+            }
+            [
+                'modalProgramarViaje',
+                'modalConfirmarViaje',
+                'modalNuevaConsignacion',
+                'modalRetornoFisico',
+                'modalLiquidacionFinanciera',
+                'modalDetalleConsignacion'
+            ].forEach(cerrarModal);
         }
     });
 
@@ -77,6 +95,32 @@ function cambiarTabConsignacion(tabId, btn) {
     if (btn) btn.classList.add('active');
     const target = document.getElementById(`tab-${tabId}`);
     if (target) target.classList.add('active');
+
+    try {
+        const url = new URL(window.location);
+        url.searchParams.set('tab', tabId);
+        window.history.replaceState({}, '', url);
+    } catch (_) {}
+}
+
+function filtrarTablaSeguimiento() {
+    const est = document.getElementById('filtroEstadoViaje')?.value || '';
+    const tipo = document.getElementById('filtroTipoViaje')?.value || '';
+    const q = (document.getElementById('filtroTextoSeguimiento')?.value || '').toLowerCase().trim();
+    const filas = document.querySelectorAll('#tablaSeguimiento .fila-seguimiento');
+    let visibles = 0;
+
+    filas.forEach(f => {
+        const fEst = f.getAttribute('data-estado') || '';
+        const fTip = f.getAttribute('data-tipo') || '';
+        const fBus = f.getAttribute('data-busqueda') || '';
+        const ok = (!est || fEst === est) && (!tipo || fTip === tipo) && (!q || fBus.includes(q));
+        f.style.display = ok ? '' : 'none';
+        if (ok) visibles++;
+    });
+
+    const b = document.getElementById('badgeTotalSeguimiento');
+    if (b) b.textContent = `${visibles} viaje(s)`;
 }
 
 function filtrarTablaActivas() {
@@ -101,10 +145,19 @@ function filtrarTablaActivas() {
 }
 
 function abrirModal(modalId) { document.getElementById(modalId)?.classList.add('active'); }
-function cerrarModal(modalId) { document.getElementById(modalId)?.classList.remove('active'); }
+function cerrarModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (!el) return;
+    const estabaActivo = el.classList.contains('active');
+    el.classList.remove('active');
+    if (modalId === 'modalLiquidacionFinanciera' && estabaActivo && PENDIENTE_RECARGA_TRAS_MODAL_LIQ) {
+        PENDIENTE_RECARGA_TRAS_MODAL_LIQ = false;
+        window.location.href = 'consignaciones.php?tab=seguimiento';
+    }
+}
 
 // ============================================================================
-// FASE 1: NUEVA CONSIGNACIÓN, FIANZA Y DESPACHO
+// FASE 1: NUEVA CONSIGNACIÓN, ENTREGA A DOMICILIO, FIANZA Y DESPACHO
 // ============================================================================
 function abrirModalNuevaConsignacion() {
     document.getElementById('formNuevaConsignacion').reset();
@@ -112,12 +165,130 @@ function abrirModalNuevaConsignacion() {
     CARRITO_DESPACHO = [];
     renderizarCarritoDespacho();
 
+    DOMICILIO_CSG_CONFIG = { activo: false, zona_id: 0, zona_nombre: '', direccion: '' };
+    actualizarVistaDomicilioCsg();
+
     document.getElementById('csgMontoFianza').value = '0.00';
     document.getElementById('csgFechaRetorno').value = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
 
     actualizarSubpanelFianza();
     cargarCatalogoAlmacenCsg();
     abrirModal('modalNuevaConsignacion');
+}
+
+function abrirModalDomicilioCsg() {
+    const chk = document.getElementById('chkSwitchDomicilioModal');
+    const inpBuscar = document.getElementById('inputBuscarZonaCsg');
+    const inpZonaId = document.getElementById('domZonaIdSeleccionada');
+    const inpDir = document.getElementById('domDireccionEntregaInput');
+
+    // Si aún no estaba activo, lo pre-activamos al abrir el modal para configurar rápido
+    if (chk) chk.checked = DOMICILIO_CSG_CONFIG.activo ? true : true;
+    if (inpBuscar) inpBuscar.value = '';
+    if (inpZonaId) inpZonaId.value = DOMICILIO_CSG_CONFIG.zona_id ? String(DOMICILIO_CSG_CONFIG.zona_id) : '';
+    if (inpDir) inpDir.value = DOMICILIO_CSG_CONFIG.direccion || '';
+
+    filtrarZonasModalCsg();
+    resaltarZonaSeleccionadaCsg(DOMICILIO_CSG_CONFIG.zona_id || 0);
+    alAlternarSwitchDomicilioModal();
+    abrirModal('modalDomicilioConsignacion');
+}
+
+function alAlternarSwitchDomicilioModal() {
+    const activo = Boolean(document.getElementById('chkSwitchDomicilioModal')?.checked);
+    const wrap = document.getElementById('camposDomicilioModalWrap');
+    if (wrap) {
+        wrap.style.opacity = activo ? '1' : '0.45';
+        wrap.style.pointerEvents = activo ? 'auto' : 'none';
+    }
+}
+
+function filtrarZonasModalCsg() {
+    const q = (document.getElementById('inputBuscarZonaCsg')?.value || '').toLowerCase().trim();
+    document.querySelectorAll('#gridZonasDomicilioCsg .csg-zona-pick-btn').forEach(btn => {
+        const bus = btn.getAttribute('data-zona-buscar') || '';
+        btn.style.display = (!q || bus.includes(q)) ? 'flex' : 'none';
+    });
+}
+
+function resaltarZonaSeleccionadaCsg(zonaId) {
+    document.querySelectorAll('#gridZonasDomicilioCsg .csg-zona-pick-btn').forEach(btn => {
+        btn.classList.toggle('selected', Number(btn.getAttribute('data-zona-id')) === Number(zonaId));
+    });
+}
+
+function seleccionarZonaDomicilioCsg(zonaId, zonaNombre) {
+    document.getElementById('domZonaIdSeleccionada').value = String(zonaId);
+    document.getElementById('domZonaIdSeleccionada').dataset.nombre = zonaNombre || '';
+    resaltarZonaSeleccionadaCsg(zonaId);
+}
+
+function confirmarModalDomicilioCsg(e) {
+    e.preventDefault();
+    const activo = Boolean(document.getElementById('chkSwitchDomicilioModal')?.checked);
+    if (!activo) {
+        quitarConfiguracionDomicilioCsg();
+        cerrarModal('modalDomicilioConsignacion');
+        return;
+    }
+
+    const zonaId = parseInt(document.getElementById('domZonaIdSeleccionada')?.value || '0', 10);
+    const dir = (document.getElementById('domDireccionEntregaInput')?.value || '').trim();
+
+    if (!zonaId || zonaId <= 0) {
+        mostrarToast('Seleccione una Zona de Envío para la entrega a domicilio.');
+        return;
+    }
+    if (!dir) {
+        mostrarToast('Ingrese la Dirección de Entrega del evento.');
+        document.getElementById('domDireccionEntregaInput')?.focus();
+        return;
+    }
+
+    const zObj = (Array.isArray(ZONAS_ENVIO_LISTA) ? ZONAS_ENVIO_LISTA : []).find(z => Number(z.id) === zonaId);
+    DOMICILIO_CSG_CONFIG = {
+        activo: true,
+        zona_id: zonaId,
+        zona_nombre: zObj ? zObj.nombre : (document.getElementById('domZonaIdSeleccionada')?.dataset.nombre || `Zona #${zonaId}`),
+        direccion: dir
+    };
+
+    actualizarVistaDomicilioCsg();
+    cerrarModal('modalDomicilioConsignacion');
+}
+
+function quitarConfiguracionDomicilioCsg() {
+    DOMICILIO_CSG_CONFIG = { activo: false, zona_id: 0, zona_nombre: '', direccion: '' };
+    actualizarVistaDomicilioCsg();
+}
+
+function actualizarVistaDomicilioCsg() {
+    const btn = document.getElementById('btnToggleModalDomicilioCsg');
+    const pill = document.getElementById('pillEstadoDomBtn');
+    const banner = document.getElementById('bannerDomicilioActivoCsg');
+    const txtBanner = document.getElementById('textoResumenDomicilioCsg');
+    const btnSubmit = document.getElementById('btnGuardarNuevaConsignacion');
+
+    if (DOMICILIO_CSG_CONFIG.activo) {
+        if (btn) btn.classList.add('activo');
+        if (pill) pill.textContent = 'SÍ';
+        if (banner) banner.style.display = 'flex';
+        if (txtBanner) {
+            txtBanner.title = `Zona: ${DOMICILIO_CSG_CONFIG.zona_nombre} • Dirección: ${DOMICILIO_CSG_CONFIG.direccion}`;
+            txtBanner.innerHTML = `<strong style="color:#15496e;">Entrega a Domicilio:</strong> 📍 Zona <strong>${escHtml(DOMICILIO_CSG_CONFIG.zona_nombre)}</strong> &nbsp;•&nbsp; 🏠 ${escHtml(DOMICILIO_CSG_CONFIG.direccion)}`;
+        }
+        if (btnSubmit && !procesandoAccionCsg) {
+            btnSubmit.textContent = '🚚 Guardar Consignación a Domicilio (Pendiente Despacho)';
+        }
+    } else {
+        if (btn) btn.classList.remove('activo');
+        if (pill) pill.textContent = 'NO';
+        if (banner) banner.style.display = 'none';
+        if (txtBanner) txtBanner.innerHTML = '';
+        if (btnSubmit && !procesandoAccionCsg) {
+            btnSubmit.textContent = '📦 Despachar y Reservar Stock';
+        }
+    }
 }
 
 function actualizarSubpanelFianza() {
@@ -527,6 +698,12 @@ async function guardarNuevaConsignacion(e) {
         return;
     }
 
+    if (DOMICILIO_CSG_CONFIG.activo && (!DOMICILIO_CSG_CONFIG.zona_id || !DOMICILIO_CSG_CONFIG.direccion)) {
+        mostrarToast('Complete la Zona de Envío y la Dirección de Entrega a domicilio.');
+        abrirModalDomicilioCsg();
+        return;
+    }
+
     const fianzaDatos = {};
     if (montoFianza > 0) {
         if (codFianza === 'TRANSFERENCIA') {
@@ -566,6 +743,9 @@ async function guardarNuevaConsignacion(e) {
                 fianza_datos: fianzaDatos,
                 supervisor_id: supervisorId,
                 pin_autorizacion: pin,
+                es_a_domicilio: DOMICILIO_CSG_CONFIG.activo,
+                zona_id: DOMICILIO_CSG_CONFIG.activo ? DOMICILIO_CSG_CONFIG.zona_id : null,
+                direccion_entrega: DOMICILIO_CSG_CONFIG.activo ? DOMICILIO_CSG_CONFIG.direccion : '',
                 items: CARRITO_DESPACHO.map(i => {
                     const factor = Math.max(1, parseInt(i.factor || 1, 10));
                     const udsBase = i.cantidad * factor;
@@ -595,7 +775,516 @@ async function guardarNuevaConsignacion(e) {
     } finally {
         procesandoAccionCsg = false;
         btn.disabled = false;
-        btn.textContent = '📦 Despachar y Reservar Stock';
+        btn.textContent = DOMICILIO_CSG_CONFIG.activo
+            ? '🚚 Guardar Consignación a Domicilio (Pendiente Despacho)'
+            : '📦 Despachar y Reservar Stock';
+    }
+}
+
+// ============================================================================
+// FASE 3 Y 5: PROGRAMAR VIAJES (DESPACHO Y RETORNO) + SEGUIMIENTO EN VIVO
+// ============================================================================
+async function abrirModalProgramarViaje(csgId, tipoViaje = 'DESPACHO', iniciarRetorno = false) {
+    try {
+        const url = `procesar_consignaciones.php?accion=obtener_opciones_viaje&consignacion_id=${encodeURIComponent(csgId)}&tipo_viaje=${encodeURIComponent(tipoViaje)}&iniciar_retorno=${iniciarRetorno ? '1' : '0'}`;
+        const resp = await fetch(url);
+        const res = await leerJsonSeguro(resp);
+        if (!res.ok) {
+            mostrarToast(res.mensaje);
+            return;
+        }
+
+        VIAJE_OPCIONES_ACTUAL = res.data;
+        const csg = res.data.consignacion;
+        const choferes = res.data.choferes || [];
+        const vehiculos = res.data.vehiculos || [];
+        const items = res.data.items || [];
+        const numViaje = res.data.siguiente_numero_viaje || 1;
+        const esRetorno = (tipoViaje === 'RETORNO');
+
+        document.getElementById('formProgramarViaje').reset();
+        document.getElementById('viajeConsignacionId').value = csg.id;
+        document.getElementById('viajeTipoInput').value = tipoViaje;
+
+        document.getElementById('tituloModalProgramarViaje').innerHTML = esRetorno
+            ? `<span>🔄</span> Programar Viaje de Retorno #${numViaje} (Recogida Post-Evento)`
+            : `<span>🚚</span> Programar Viaje de Despacho #${numViaje}`;
+
+        document.getElementById('viajeBannerInfo').innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div>
+                    <strong style="color: #251c16; font-size: 0.92rem;">${escHtml(csg.numero_consignacion)}</strong> •
+                    <strong>${escHtml(csg.cliente_nombre)}</strong> (${escHtml(csg.nombre_evento)})
+                    <div style="color: #1e6091; font-weight: 600; margin-top: 2px;">
+                        📍 Zona: <strong>${escHtml(csg.zona_nombre || 'Sin zona')}</strong> &nbsp;•&nbsp; 🏠 ${escHtml(csg.direccion_entrega || '')}
+                    </div>
+                </div>
+                <span class="viaje-tipo-pill viaje-tipo-${escHtml(tipoViaje)}">
+                    ${esRetorno ? `🔄 RETORNO #${numViaje}` : `🚚 DESPACHO #${numViaje}`}
+                </span>
+            </div>`;
+
+        const secSelectores = document.getElementById('viajeSeccionSelectores');
+        const panelSinSaldo = document.getElementById('viajePanelSinSaldoRetorno');
+        const btnSubmit = document.getElementById('btnConfirmarSalidaViaje');
+
+        if (esRetorno && items.length === 0) {
+            secSelectores.style.display = 'none';
+            panelSinSaldo.style.display = 'block';
+            btnSubmit.style.display = 'none';
+            abrirModal('modalProgramarViaje');
+            return;
+        }
+
+        secSelectores.style.display = 'block';
+        panelSinSaldo.style.display = 'none';
+        btnSubmit.style.display = 'inline-flex';
+        btnSubmit.textContent = esRetorno
+            ? `🔄 Despachar Unidad de Retorno #${numViaje} (EN RUTA)`
+            : `🚚 Confirmar Salida Viaje #${numViaje} (EN RUTA)`;
+
+        // 1. Choferes disponibles asignados a la zona
+        const selChofer = document.getElementById('viajeChoferId');
+        const avisoChofer = document.getElementById('viajeAvisoChofer');
+        if (choferes.length === 0) {
+            selChofer.innerHTML = `<option value="">-- Sin choferes DISPONIBLES en zona ${escHtml(csg.zona_nombre || '')} --</option>`;
+            avisoChofer.innerHTML = `<span style="color:#c62828; font-weight:700;">⚠️ No hay choferes activos en DISPONIBLE con la zona «${escHtml(csg.zona_nombre || '')}» asignada.</span>`;
+        } else {
+            selChofer.innerHTML = choferes.map(ch => {
+                const esPrin = (ch.es_ruta_principal === true || ch.es_ruta_principal === 't' || ch.es_ruta_principal == 1);
+                return `<option value="${escHtml(ch.empleado_id)}">${esPrin ? '★ ' : ''}${escHtml(ch.nombre_razon_social)} (${escHtml(ch.categoria_licencia)} • ${escHtml(ch.telefono_movil)})</option>`;
+            }).join('');
+            avisoChofer.textContent = `${choferes.length} chofer(es) disponible(s) asignado(s) a esta zona.`;
+        }
+
+        // 2. Vehículos disponibles (CONSIGNACION/AMBOS y sin turno activo de repartidor)
+        const selVeh = document.getElementById('viajeVehiculoId');
+        const avisoVeh = document.getElementById('viajeAvisoVehiculo');
+        if (vehiculos.length === 0) {
+            selVeh.innerHTML = `<option value="" data-capacidad="0">-- Sin vehículos DISPONIBLES para consignación --</option>`;
+            avisoVeh.innerHTML = `<span style="color:#c62828; font-weight:700;">⚠️ No hay vehículos CONSIGNACION/AMBOS en DISPONIBLE libres de turno delivery.</span>`;
+        } else {
+            selVeh.innerHTML = vehiculos.map(v =>
+                `<option value="${v.id}" data-capacidad="${v.capacidad_max_unidades}">${escHtml(v.placa)} • ${escHtml(v.tipo_vehiculo)} ${escHtml(v.marca)} ${escHtml(v.modelo)} (Cap. máx: ${v.capacidad_max_unidades} uds.)</option>`
+            ).join('');
+            avisoVeh.textContent = `${vehiculos.length} vehículo(s) disponible(s) fuera de turno activo de delivery.`;
+        }
+
+        // 3. Tabla de productos/lotes
+        document.getElementById('thColReferenciaViaje').textContent = esRetorno ? 'Entregadas al Cliente' : 'Total Consignación';
+        document.getElementById('thColPendienteViaje').textContent = esRetorno ? 'Máx. por Recoger' : 'Pendiente Despachar';
+
+        document.getElementById('tbodyItemsProgramarViaje').innerHTML = items.map((it, idx) => {
+            const refCant = esRetorno ? Number(it.entregado_cliente || 0) : Number(it.cantidad_despachada || 0);
+            const saldo = Number(it.saldo_disponible_viaje || 0);
+            return `
+                <tr class="fila-carga-viaje"
+                    data-prod-id="${it.producto_maestro_id}"
+                    data-lote-id="${it.lote_id}"
+                    data-saldo="${saldo}">
+                    <td>
+                        <strong>${escHtml(it.producto_nombre)}</strong>
+                        <div style="font-size: 0.73rem; color: #7a6b5d;">${escHtml(it.sku)}</div>
+                    </td>
+                    <td><span class="code-inline" style="font-size: 0.75rem;">${escHtml(it.numero_lote)}</span></td>
+                    <td class="text-center" style="font-family: var(--font-mono);">${refCant} uds</td>
+                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 800; color: #1e6091;">${saldo} uds</td>
+                    <td class="text-center">
+                        <input type="number" min="0" max="${saldo}" value="0"
+                            class="form-control input-carga-viaje"
+                            data-idx="${idx}"
+                            style="width: 92px; height: 30px; margin: 0 auto; text-align: center; font-weight: 700; font-family: var(--font-mono);"
+                            oninput="alEditarInputCargaViaje(this)" />
+                    </td>
+                </tr>`;
+        }).join('');
+
+        autoCargarHastaCapacidadViaje();
+        abrirModal('modalProgramarViaje');
+    } catch (err) {
+        mostrarToast('No se pudo abrir la programación del viaje: ' + err.message);
+    }
+}
+
+function obtenerCapacidadVehiculoSeleccionado() {
+    const sel = document.getElementById('viajeVehiculoId');
+    const opt = sel?.options[sel.selectedIndex];
+    return parseInt(opt?.getAttribute('data-capacidad') || '0', 10) || 0;
+}
+
+function autoCargarHastaCapacidadViaje() {
+    let capRestante = obtenerCapacidadVehiculoSeleccionado();
+    document.querySelectorAll('#tbodyItemsProgramarViaje .fila-carga-viaje').forEach(fila => {
+        const saldo = parseInt(fila.getAttribute('data-saldo') || '0', 10) || 0;
+        const inp = fila.querySelector('.input-carga-viaje');
+        if (!inp) return;
+        if (capRestante <= 0) {
+            inp.value = '0';
+        } else {
+            const asig = Math.min(saldo, capRestante);
+            inp.value = String(asig);
+            capRestante -= asig;
+        }
+    });
+    recalcularCapacidadViaje();
+}
+
+function limpiarCargaViaje() {
+    document.querySelectorAll('#tbodyItemsProgramarViaje .input-carga-viaje').forEach(inp => { inp.value = '0'; });
+    recalcularCapacidadViaje();
+}
+
+function alEditarInputCargaViaje(inp) {
+    const fila = inp.closest('.fila-carga-viaje');
+    const maxSaldo = parseInt(fila?.getAttribute('data-saldo') || '0', 10) || 0;
+    let v = parseInt(inp.value || '0', 10);
+    if (isNaN(v) || v < 0) v = 0;
+    if (v > maxSaldo) {
+        v = maxSaldo;
+        inp.value = String(maxSaldo);
+    }
+    recalcularCapacidadViaje();
+}
+
+function recalcularCapacidadViaje() {
+    const capMax = obtenerCapacidadVehiculoSeleccionado();
+    let totalCargado = 0;
+    document.querySelectorAll('#tbodyItemsProgramarViaje .input-carga-viaje').forEach(inp => {
+        totalCargado += Math.max(0, parseInt(inp.value || '0', 10) || 0);
+    });
+
+    document.getElementById('txtUnidadesCargadasViaje').textContent = String(totalCargado);
+    document.getElementById('txtCapacidadMaxViaje').textContent = String(capMax);
+
+    const barra = document.getElementById('barraCapacidadViaje');
+    const pct = capMax > 0 ? Math.min(100, Math.round((totalCargado / capMax) * 100)) : 0;
+    if (barra) {
+        barra.style.width = `${pct}%`;
+        barra.classList.remove('warn', 'over');
+        if (capMax > 0 && totalCargado > capMax) {
+            barra.classList.add('over');
+        } else if (pct >= 85) {
+            barra.classList.add('warn');
+        }
+    }
+
+    const choferOk = Boolean(document.getElementById('viajeChoferId')?.value);
+    const vehOk = Boolean(document.getElementById('viajeVehiculoId')?.value) && capMax > 0;
+    const btn = document.getElementById('btnConfirmarSalidaViaje');
+    if (btn) {
+        btn.disabled = !(choferOk && vehOk && totalCargado > 0 && totalCargado <= capMax);
+    }
+}
+
+function irDirectoALiquidarDesdeViaje() {
+    const csgId = parseInt(document.getElementById('viajeConsignacionId')?.value || '0', 10);
+    cerrarModal('modalProgramarViaje');
+    if (csgId > 0) abrirModalLiquidacion(csgId);
+}
+
+async function guardarViajeProgramado(e) {
+    e.preventDefault();
+    if (procesandoAccionCsg) return;
+
+    const csgId = parseInt(document.getElementById('viajeConsignacionId')?.value || '0', 10);
+    const tipoViaje = document.getElementById('viajeTipoInput')?.value || 'DESPACHO';
+    const choferId = document.getElementById('viajeChoferId')?.value || '';
+    const vehiculoId = parseInt(document.getElementById('viajeVehiculoId')?.value || '0', 10);
+    const capMax = obtenerCapacidadVehiculoSeleccionado();
+    const obs = (document.getElementById('viajeObservaciones')?.value || '').trim();
+
+    if (!choferId || vehiculoId <= 0) {
+        mostrarToast('Seleccione un chofer disponible y un vehículo disponible.');
+        return;
+    }
+
+    const items = [];
+    let total = 0;
+    document.querySelectorAll('#tbodyItemsProgramarViaje .fila-carga-viaje').forEach(fila => {
+        const cant = Math.max(0, parseInt(fila.querySelector('.input-carga-viaje')?.value || '0', 10) || 0);
+        if (cant > 0) {
+            items.push({
+                producto_maestro_id: parseInt(fila.getAttribute('data-prod-id'), 10),
+                lote_id: parseInt(fila.getAttribute('data-lote-id'), 10),
+                cantidad_enviada: cant
+            });
+            total += cant;
+        }
+    });
+
+    if (total <= 0) {
+        mostrarToast('Debe cargar al menos 1 unidad en el viaje.');
+        return;
+    }
+    if (total > capMax) {
+        mostrarToast(`La carga (${total} uds.) supera la capacidad máxima del vehículo (${capMax} uds.).`);
+        return;
+    }
+
+    const btn = document.getElementById('btnConfirmarSalidaViaje');
+    const txtOriginal = btn.textContent;
+    procesandoAccionCsg = true;
+    btn.disabled = true;
+    btn.textContent = 'Despachando viaje...';
+
+    try {
+        const resp = await fetch('procesar_consignaciones.php?accion=programar_viaje_consignacion', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                accion: 'programar_viaje_consignacion',
+                consignacion_id: csgId,
+                tipo_viaje: tipoViaje,
+                chofer_id: choferId,
+                vehiculo_id: vehiculoId,
+                observaciones: obs,
+                items
+            })
+        });
+        const res = await leerJsonSeguro(resp);
+        if (res.ok) {
+            mostrarToast(res.mensaje, 'exito');
+            setTimeout(() => { window.location.href = 'consignaciones.php?tab=seguimiento'; }, 850);
+        } else {
+            mostrarToast(res.mensaje);
+            btn.disabled = false;
+        }
+    } catch (err) {
+        mostrarToast('Error al programar el viaje: ' + err.message);
+        btn.disabled = false;
+    } finally {
+        procesandoAccionCsg = false;
+        btn.textContent = txtOriginal;
+    }
+}
+
+// ============================================================================
+// FASE 4 Y 5: CONFIRMAR ENTREGA / LLEGADA Y MERMA_ROTURA EN SEGUIMIENTO
+// ============================================================================
+async function abrirModalConfirmarViaje(envioId, soloLectura = false) {
+    try {
+        const resp = await fetch(`procesar_consignaciones.php?accion=obtener_detalle_viaje&envio_id=${encodeURIComponent(envioId)}`);
+        const res = await leerJsonSeguro(resp);
+        if (!res.ok) {
+            mostrarToast(res.mensaje);
+            return;
+        }
+
+        const ev = res.data.envio;
+        const items = res.data.items || [];
+        const esRetorno = (String(ev.tipo_viaje).toUpperCase() === 'RETORNO');
+        const yaConfirmado = soloLectura || !['EN_RUTA', 'PROGRAMADO'].includes(String(ev.estado).toUpperCase());
+
+        document.getElementById('confEnvioId').value = ev.id;
+        document.getElementById('confTipoViaje').value = ev.tipo_viaje;
+
+        document.getElementById('tituloModalConfirmarViaje').innerHTML = yaConfirmado
+            ? `<span>📋</span> Acta de ${esRetorno ? 'Retorno' : 'Entrega'} • Viaje #${ev.numero_viaje}`
+            : (esRetorno
+                ? `<span>🔄</span> Confirmar Llegada de Retorno al Almacén • Viaje #${ev.numero_viaje}`
+                : `<span>✅</span> Confirmar Entrega al Cliente e Incidencias • Viaje #${ev.numero_viaje}`);
+
+        document.getElementById('thConfEntregadas').textContent = esRetorno ? 'Recibidas Sanas *' : 'Entregadas Sanas *';
+
+        document.getElementById('confBannerViaje').innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div>
+                    <strong>${escHtml(ev.numero_consignacion)}</strong> • ${escHtml(ev.cliente_nombre)} (${escHtml(ev.nombre_evento)})
+                    <div style="font-size: 0.78rem; color: #5f5246; margin-top: 2px;">
+                        🚚 Chofer: <strong>${escHtml(ev.chofer_nombre)}</strong> (${escHtml(ev.categoria_licencia)}) &nbsp;•&nbsp;
+                        Placa: <strong>${escHtml(ev.vehiculo_placa)}</strong> (${escHtml(ev.vehiculo_marca)} ${escHtml(ev.vehiculo_modelo)})
+                    </div>
+                    <div style="font-size: 0.77rem; color: #1e6091; margin-top: 2px;">
+                        📍 ${escHtml(ev.zona_nombre || 'Zona')} • ${escHtml(ev.direccion_entrega || '')}
+                    </div>
+                </div>
+                <span class="viaje-est-pill viaje-est-${escHtml(ev.estado)}">${escHtml(ev.estado)}</span>
+            </div>`;
+
+        document.getElementById('tbodyConfirmarViaje').innerHTML = items.map(it => {
+            const env = parseInt(it.cantidad_enviada, 10) || 0;
+            const entInit = yaConfirmado ? (parseInt(it.cantidad_entregada, 10) || 0) : env;
+            const rotInit = yaConfirmado ? (parseInt(it.cantidad_rota_merma, 10) || 0) : 0;
+            const obsInit = it.observacion_incidencia || '';
+
+            return `
+                <tr class="fila-conf-viaje"
+                    data-prod-id="${it.producto_maestro_id}"
+                    data-lote-id="${it.lote_id}"
+                    data-enviada="${env}">
+                    <td>
+                        <strong>${escHtml(it.producto_nombre)}</strong>
+                        <div style="font-size: 0.73rem; color: #7a6b5d;">${escHtml(it.sku)} • <span class="code-inline">${escHtml(it.numero_lote)}</span></div>
+                    </td>
+                    <td class="text-center" style="font-family: var(--font-mono); font-weight: 800; color: #1e6091;">${env}</td>
+                    <td class="text-center">
+                        <input type="number" min="0" max="${env}" value="${entInit}"
+                            class="form-control inp-conf-entregada"
+                            ${yaConfirmado ? 'readonly disabled' : ''}
+                            style="width: 86px; height: 30px; margin: 0 auto; text-align: center; font-weight: 700; color: #2e7d52;"
+                            oninput="alCambiarCantConfirmacionViaje(this, 'entregada')" />
+                    </td>
+                    <td class="text-center">
+                        <input type="number" min="0" max="${env}" value="${rotInit}"
+                            class="form-control inp-conf-rota"
+                            ${yaConfirmado ? 'readonly disabled' : ''}
+                            style="width: 86px; height: 30px; margin: 0 auto; text-align: center; font-weight: 700; color: #c62828;"
+                            oninput="alCambiarCantConfirmacionViaje(this, 'rota')" />
+                    </td>
+                    <td>
+                        <input type="text" maxlength="220" value="${escHtml(obsInit)}"
+                            class="form-control inp-conf-obs"
+                            ${yaConfirmado ? 'readonly disabled' : ''}
+                            placeholder="Ej: Botella rota por frenazo en ruta..."
+                            style="height: 30px; font-size: 0.79rem;" />
+                    </td>
+                </tr>`;
+        }).join('');
+
+        const btnSave = document.getElementById('btnGuardarConfirmacionViaje');
+        const wrapIrLiq = document.getElementById('confWrapIrALiquidar');
+
+        if (yaConfirmado) {
+            btnSave.style.display = 'none';
+            wrapIrLiq.style.display = 'none';
+        } else {
+            btnSave.style.display = 'inline-flex';
+            btnSave.textContent = esRetorno
+                ? '✅ Confirmar Llegada al Almacén y Liberar Stock'
+                : '✅ Confirmar Entrega y Liberar Chofer / Vehículo';
+            wrapIrLiq.style.display = esRetorno ? 'block' : 'none';
+            if (esRetorno) {
+                document.getElementById('chkAbrirLiquidacionTrasRetorno').checked = true;
+            }
+        }
+
+        recalcularResumenConfirmacionViaje();
+        abrirModal('modalConfirmarViaje');
+    } catch (err) {
+        mostrarToast('No se pudo cargar el viaje: ' + err.message);
+    }
+}
+
+function alCambiarCantConfirmacionViaje(input, campo) {
+    const fila = input.closest('.fila-conf-viaje');
+    if (!fila) return;
+    const env = parseInt(fila.getAttribute('data-enviada') || '0', 10) || 0;
+    const inpEnt = fila.querySelector('.inp-conf-entregada');
+    const inpRot = fila.querySelector('.inp-conf-rota');
+    const inpObs = fila.querySelector('.inp-conf-obs');
+
+    let ent = parseInt(inpEnt.value || '0', 10);
+    let rot = parseInt(inpRot.value || '0', 10);
+    if (isNaN(ent) || ent < 0) ent = 0;
+    if (isNaN(rot) || rot < 0) rot = 0;
+
+    if (campo === 'rota') {
+        if (rot > env) rot = env;
+        inpRot.value = String(rot);
+        // Ajustar entregadas automáticamente al restar las rotas
+        ent = Math.max(0, env - rot);
+        inpEnt.value = String(ent);
+    } else {
+        if (ent > env) ent = env;
+        inpEnt.value = String(ent);
+        if (ent + rot > env) {
+            rot = Math.max(0, env - ent);
+            inpRot.value = String(rot);
+        }
+    }
+
+    if (inpObs) {
+        inpObs.required = (rot > 0);
+        inpObs.style.borderColor = (rot > 0 && !inpObs.value.trim()) ? '#c62828' : '';
+    }
+
+    recalcularResumenConfirmacionViaje();
+}
+
+function recalcularResumenConfirmacionViaje() {
+    let totSanas = 0;
+    let totRotas = 0;
+    document.querySelectorAll('#tbodyConfirmarViaje .fila-conf-viaje').forEach(fila => {
+        totSanas += Math.max(0, parseInt(fila.querySelector('.inp-conf-entregada')?.value || '0', 10) || 0);
+        totRotas += Math.max(0, parseInt(fila.querySelector('.inp-conf-rota')?.value || '0', 10) || 0);
+    });
+
+    document.getElementById('confTxtTotalSanas').textContent = String(totSanas);
+    document.getElementById('confTxtTotalRotas').textContent = String(totRotas);
+    const avisoMerma = document.getElementById('confAvisoMermaAuto');
+    if (avisoMerma) avisoMerma.style.display = (totRotas > 0) ? 'block' : 'none';
+}
+
+async function guardarConfirmacionViaje(e) {
+    e.preventDefault();
+    if (procesandoAccionCsg) return;
+
+    const envioId = parseInt(document.getElementById('confEnvioId')?.value || '0', 10);
+    const items = [];
+
+    for (const fila of document.querySelectorAll('#tbodyConfirmarViaje .fila-conf-viaje')) {
+        const env = parseInt(fila.getAttribute('data-enviada') || '0', 10) || 0;
+        const ent = Math.max(0, parseInt(fila.querySelector('.inp-conf-entregada')?.value || '0', 10) || 0);
+        const rot = Math.max(0, parseInt(fila.querySelector('.inp-conf-rota')?.value || '0', 10) || 0);
+        const obs = (fila.querySelector('.inp-conf-obs')?.value || '').trim();
+
+        if (ent + rot > env) {
+            mostrarToast('La suma de unidades sanas + rotas no puede superar la cantidad enviada.');
+            return;
+        }
+        if (rot > 0 && !obs) {
+            mostrarToast('Debe escribir la observación de incidencia en los productos con rotura/merma.');
+            fila.querySelector('.inp-conf-obs')?.focus();
+            return;
+        }
+
+        items.push({
+            producto_maestro_id: parseInt(fila.getAttribute('data-prod-id'), 10),
+            lote_id: parseInt(fila.getAttribute('data-lote-id'), 10),
+            cantidad_entregada: ent,
+            cantidad_rota_merma: rot,
+            observacion_incidencia: obs
+        });
+    }
+
+    const btn = document.getElementById('btnGuardarConfirmacionViaje');
+    const txtOrig = btn.textContent;
+    procesandoAccionCsg = true;
+    btn.disabled = true;
+    btn.textContent = 'Procesando confirmación...';
+
+    try {
+        const resp = await fetch('procesar_consignaciones.php?accion=confirmar_viaje_consignacion', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                accion: 'confirmar_viaje_consignacion',
+                envio_id: envioId,
+                items
+            })
+        });
+        const res = await leerJsonSeguro(resp);
+        if (res.ok) {
+            mostrarToast(res.mensaje, 'exito');
+            const abrirLiq = Boolean(document.getElementById('chkAbrirLiquidacionTrasRetorno')?.checked);
+            cerrarModal('modalConfirmarViaje');
+
+            if (res.listo_para_liquidar && abrirLiq && res.consignacion_id) {
+                PENDIENTE_RECARGA_TRAS_MODAL_LIQ = true;
+                setTimeout(() => abrirModalLiquidacion(res.consignacion_id), 350);
+            } else {
+                setTimeout(() => { window.location.href = 'consignaciones.php?tab=seguimiento'; }, 850);
+            }
+        } else {
+            mostrarToast(res.mensaje);
+            btn.disabled = false;
+        }
+    } catch (err) {
+        mostrarToast('Error al confirmar el viaje: ' + err.message);
+        btn.disabled = false;
+    } finally {
+        procesandoAccionCsg = false;
+        btn.textContent = txtOrig;
     }
 }
 
@@ -863,13 +1552,20 @@ async function abrirModalLiquidacion(csgId) {
             selNcf.value = (String(csg.cliente_tipo_doc || '').toUpperCase() === 'RNC') ? 'B01' : 'B02';
         }
 
-        // Resumen del conteo físico
+        // Resumen del conteo físico / logístico
+        const esDomLiq = Boolean(csg.es_a_domicilio);
+        const infoMermaHtml = (esDomLiq && Number(fiscal.botellas_merma_ruta || 0) > 0)
+            ? ` • Merma Ruta (No cobrada): <strong style="color: #c62828;">${fiscal.botellas_merma_ruta}</strong>`
+            : '';
         document.getElementById('liqBannerConteo').innerHTML = `
-            <div><strong>${escHtml(csg.numero_consignacion)}</strong> • ${escHtml(csg.cliente_nombre)} (${escHtml(csg.nombre_evento)})</div>
             <div>
-                Despachadas: <strong>${fiscal.botellas_despachadas}</strong> •
-                Devueltas: <strong style="color: #2e7d52;">${fiscal.botellas_devueltas}</strong> •
-                Consumidas: <strong style="color: #b53d32;">${fiscal.botellas_consumidas}</strong>
+                <strong>${escHtml(csg.numero_consignacion)}</strong> • ${escHtml(csg.cliente_nombre)} (${escHtml(csg.nombre_evento)})
+                ${esDomLiq ? `<span style="margin-left:6px; font-size:0.72rem; color:#0277bd; font-weight:700;">🚚 ${escHtml(csg.zona_nombre || 'Domicilio')}</span>` : ''}
+            </div>
+            <div>
+                ${esDomLiq ? `Entregadas al Cliente: <strong>${fiscal.botellas_entregadas_cliente}</strong>` : `Despachadas: <strong>${fiscal.botellas_despachadas}</strong>`} •
+                Retornadas: <strong style="color: #2e7d52;">${fiscal.botellas_devueltas}</strong>${infoMermaHtml} •
+                Consumidas a Facturar: <strong style="color: #b53d32;">${fiscal.botellas_consumidas}</strong>
             </div>`;
 
         const totalFacturar = Number(fiscal.total_facturar || 0);
@@ -1233,6 +1929,8 @@ async function abrirModalDetalle(csgId) {
         const det = res.data.detalles || [];
         const fiscal = res.data.resumen_fiscal || {};
         const fac = res.data.factura;
+        const envios = res.data.envios || [];
+        const esDomDet = Boolean(csg.es_a_domicilio);
 
         const itemsHtml = det.map(d => {
             const presUsada = String(d.presentacion_usada || 'Unidad (x1)').trim() || 'Unidad (x1)';
@@ -1247,11 +1945,16 @@ async function abrirModalDetalle(csgId) {
                 const txt = presLimpia.includes('+') ? `${presLimpia} → ${d.cantidad_despachada} uds` : `${cFmt} ${presLimpia} → ${d.cantidad_despachada} uds`;
                 badgePres = `<div class="pres-meta-fila"><span class="pres-badge-fila">${escHtml(txt)}</span></div>`;
             }
+            const mermaNota = (esDomDet && Number(d.merma_total || 0) > 0)
+                ? `<div style="font-size:0.70rem; color:#c62828; font-weight:700;">💔 Merma ruta: ${d.merma_total} uds</div>`
+                : '';
+            const cantBaseCol = esDomDet ? `${d.entregado_cliente} <small style="color:#8c8173;">/ ${d.cantidad_despachada}</small>` : `${d.cantidad_despachada} uds`;
+
             return `
             <tr>
-                <td><strong>${escHtml(d.producto_nombre)}</strong> (${escHtml(d.sku)})${badgePres}</td>
+                <td><strong>${escHtml(d.producto_nombre)}</strong> (${escHtml(d.sku)})${badgePres}${mermaNota}</td>
                 <td style="white-space: nowrap;"><span class="code-inline" style="font-size: 0.74rem; white-space: nowrap; display: inline-block;">${escHtml(d.numero_lote)}</span></td>
-                <td class="text-center">${d.cantidad_despachada} uds</td>
+                <td class="text-center">${cantBaseCol}</td>
                 <td class="text-center" style="color: #2e7d52; font-weight: 700;">${d.cantidad_devuelta}</td>
                 <td class="text-center" style="color: #b53d32; font-weight: 800;">${d.cantidad_consumida}</td>
                 <td class="text-right" style="font-family: var(--font-mono);">${fmtMoney(d.precio_pactado_unitario)}</td>
@@ -1270,8 +1973,33 @@ async function abrirModalDetalle(csgId) {
                 </div>
             </div>` : '';
 
+        const domInfoHtml = esDomDet ? `
+            <div style="margin-top: 6px; padding: 6px 10px; background: #eff6fd; border: 1px solid #b9d7f0; border-radius: 6px; font-size: 0.80rem; color: #15496e;">
+                <strong>🚚 Entrega a Domicilio</strong> • 📍 Zona: <strong>${escHtml(csg.zona_nombre || 'S/D')}</strong> • 🏠 ${escHtml(csg.direccion_entrega || '')}
+            </div>` : '';
+
+        let enviosHtml = '';
+        if (esDomDet && envios.length > 0) {
+            const filasEnv = envios.map(ev => `
+                <tr>
+                    <td><strong>Viaje #${ev.numero_viaje}</strong> <span class="viaje-tipo-pill viaje-tipo-${escHtml(ev.tipo_viaje)}">${escHtml(ev.tipo_viaje)}</span></td>
+                    <td>${escHtml(ev.chofer_nombre)} <small style="color:#7a6b5d;">(${escHtml(ev.categoria_licencia)})</small></td>
+                    <td><span class="code-inline">${escHtml(ev.vehiculo_placa)}</span> <small>${escHtml(ev.vehiculo_marca)} ${escHtml(ev.vehiculo_modelo)}</small></td>
+                    <td class="text-center" style="font-family:var(--font-mono);">Env: ${ev.total_enviada} • Sanas: <strong style="color:#2e7d52;">${ev.total_entregada}</strong>${Number(ev.total_merma) > 0 ? ` • <strong style="color:#c62828;">Merma: ${ev.total_merma}</strong>` : ''}</td>
+                    <td class="text-center"><span class="viaje-est-pill viaje-est-${escHtml(ev.estado)}">${escHtml(ev.estado)}</span></td>
+                </tr>`).join('');
+            enviosHtml = `
+                <h4 style="font-size: 0.88rem; font-weight: 700; margin: 14px 0 8px;">🚚 Historial de Viajes (Despachos y Retornos)</h4>
+                <div class="table-wrapper" style="max-height: 180px; overflow-y: auto;">
+                    <table class="data-table" style="font-size: 0.80rem;">
+                        <thead><tr><th>Viaje</th><th>Chofer</th><th>Vehículo</th><th class="text-center">Unidades</th><th class="text-center">Estado</th></tr></thead>
+                        <tbody>${filasEnv}</tbody>
+                    </table>
+                </div>`;
+        }
+
         document.getElementById('bodyDetalleConsignacion').innerHTML = `
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; background: #fdfaf6; border: 1px solid var(--border-light); border-radius: 8px; padding: 14px 18px; margin-bottom: 14px;">
+            <div style="display: grid; grid-template-columns: 1.3fr 0.7fr; gap: 14px; background: #fdfaf6; border: 1px solid var(--border-light); border-radius: 8px; padding: 14px 18px; margin-bottom: 14px;">
                 <div>
                     <h4 style="font-size: 1.08rem; margin-bottom: 4px; color: var(--text-dark);">${escHtml(csg.numero_consignacion)} • ${escHtml(csg.nombre_evento)}</h4>
                     <div style="font-size: 0.84rem; color: var(--text-muted);">
@@ -1279,9 +2007,10 @@ async function abrirModalDetalle(csgId) {
                         Responsable: ${escHtml(csg.responsable_evento)} • Tel: ${escHtml(csg.cliente_telefono || 'S/D')}<br />
                         Supervisor: 🛡️ ${escHtml(csg.supervisor_username)}
                     </div>
+                    ${domInfoHtml}
                 </div>
                 <div style="text-align: right;">
-                    <span class="badge ${csg.estado === 'LIQUIDADA' ? 'badge-success' : 'badge-warning'}" style="font-size: 0.82rem;">${escHtml(csg.estado)}</span>
+                    <span class="csg-state-pill csg-state-${escHtml(csg.estado)}" style="font-size: 0.80rem;">${escHtml(String(csg.estado).replace(/_/g, ' '))}</span>
                     <div style="margin-top: 8px;">
                         <span style="font-size: 0.78rem; color: var(--text-muted);">Fianza en Garantía:</span><br />
                         <strong style="font-size: 1.2rem; font-family: var(--font-mono); color: #2e7d52;">${fmtMoney(csg.monto_deposito_garantia)}</strong>
@@ -1289,13 +2018,13 @@ async function abrirModalDetalle(csgId) {
                 </div>
             </div>
             ${facHtml}
-            <h4 style="font-size: 0.88rem; font-weight: 700; margin-bottom: 8px;">Artículos Despachados, Devueltos y Consumidos</h4>
-            <div class="table-wrapper" style="max-height: 260px; overflow-y: auto;">
+            <h4 style="font-size: 0.88rem; font-weight: 700; margin-bottom: 8px;">Artículos ${esDomDet ? '(Entregados / Contratados, Retornados y Consumidos)' : 'Despachados, Devueltos y Consumidos'}</h4>
+            <div class="table-wrapper" style="max-height: 240px; overflow-y: auto;">
                 <table class="data-table" style="font-size: 0.84rem;">
                     <thead>
                         <tr>
-                            <th>Producto</th><th>Lote</th><th class="text-center">Desp.</th>
-                            <th class="text-center">Dev.</th><th class="text-center">Cons.</th>
+                            <th>Producto</th><th>Lote</th><th class="text-center">${esDomDet ? 'Ent. / Cont.' : 'Desp.'}</th>
+                            <th class="text-center">Ret.</th><th class="text-center">Cons.</th>
                             <th class="text-right">Precio Pactado</th><th class="text-right">Subtotal Base</th>
                         </tr>
                     </thead>
@@ -1303,7 +2032,7 @@ async function abrirModalDetalle(csgId) {
                     <tfoot>
                         <tr style="background: #faf7f2; font-weight: 700;">
                             <td colspan="2">Totales (Base + Imp: ${fmtMoney(fiscal.impuestos_consumo)} = ${fmtMoney(fiscal.total_facturar)})</td>
-                            <td class="text-center">${fiscal.botellas_despachadas || 0}</td>
+                            <td class="text-center">${esDomDet ? `${fiscal.botellas_entregadas_cliente || 0} / ${fiscal.botellas_despachadas || 0}` : (fiscal.botellas_despachadas || 0)}</td>
                             <td class="text-center" style="color: #2e7d52;">${fiscal.botellas_devueltas || 0}</td>
                             <td class="text-center" style="color: #b53d32;">${fiscal.botellas_consumidas || 0}</td>
                             <td></td>
@@ -1311,7 +2040,8 @@ async function abrirModalDetalle(csgId) {
                         </tr>
                     </tfoot>
                 </table>
-            </div>`;
+            </div>
+            ${enviosHtml}`;
 
         abrirModal('modalDetalleConsignacion');
     } catch (err) {

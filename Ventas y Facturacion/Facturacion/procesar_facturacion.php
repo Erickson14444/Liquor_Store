@@ -1211,8 +1211,8 @@ function consultarRepartidoresTripleFiltro(PDO $pdo, int $zonaId): array
                e.codigo_empleado,
                p.nombre_razon_social AS nombre_completo,
                p.telefono_principal,
-               r.tipo_vehiculo,
-               COALESCE(r.placa_vehiculo, '') AS placa_vehiculo,
+               COALESCE(v.tipo_vehiculo, '') AS tipo_vehiculo,
+               COALESCE(v.placa, '') AS placa_vehiculo,
                r.estado_logistico,
                r.capacidad_pedidos,
                rz.es_ruta_principal,
@@ -1231,6 +1231,7 @@ function consultarRepartidoresTripleFiltro(PDO $pdo, int $zonaId): array
                ) AS en_horario_activo
         FROM ventas.repartidor_zonas rz
         JOIN identidad.repartidores r ON r.empleado_id = rz.repartidor_id
+        LEFT JOIN ventas.vehiculos v  ON v.id = r.vehiculo_id
         JOIN identidad.empleados e    ON e.empleado_id = r.empleado_id
         JOIN identidad.personas p     ON p.persona_id = e.persona_id
         WHERE rz.zona_id = ?

@@ -240,23 +240,110 @@ function registrarMovimientoBancarioTriggerSafe(
     }
 }
 
+function esBoolPg($val): bool
+{
+    return $val === true || $val === 't' || $val === 1 || $val === '1';
+}
+
+/**
+ * Obtiene métricas logísticas acumuladas por (producto_maestro_id:lote_id) desde ventas.consignacion_envios.
+ */
+function obtenerMetricasDomicilioPorDetalle(PDO $pdo, int $csgId): array
+{
+    $st = $pdo->prepare("
+        SELECT ce.tipo_viaje, ce.estado,
+               ced.producto_maestro_id, ced.lote_id,
+               ced.cantidad_enviada, ced.cantidad_entregada, ced.cantidad_rota_merma
+        FROM ventas.consignacion_envios ce
+        JOIN ventas.consignacion_envio_detalles ced ON ced.envio_id = ce.id
+        WHERE ce.consignacion_id = ?
+          AND ce.estado <> 'CANCELADO'
+    ");
+    $st->execute([$csgId]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $mapa = [];
+    foreach ($rows as $r) {
+        $key = ((int) $r['producto_maestro_id']) . ':' . ((int) $r['lote_id']);
+        if (!isset($mapa[$key])) {
+            $mapa[$key] = [
+                'despacho_en_ruta' => 0,
+                'despacho_entregado' => 0,
+                'despacho_merma' => 0,
+                'retorno_en_ruta' => 0,
+                'retorno_sano' => 0,
+                'retorno_merma' => 0,
+            ];
+        }
+        $tipo = strtoupper((string) $r['tipo_viaje']);
+        $est = strtoupper((string) $r['estado']);
+        $env = (int) $r['cantidad_enviada'];
+        $ent = (int) $r['cantidad_entregada'];
+        $mer = (int) $r['cantidad_rota_merma'];
+
+        if ($tipo === 'DESPACHO') {
+            if (in_array($est, ['PROGRAMADO', 'EN_RUTA'], true)) {
+                $mapa[$key]['despacho_en_ruta'] += $env;
+            } elseif ($est === 'ENTREGADO') {
+                $mapa[$key]['despacho_entregado'] += $ent;
+                $mapa[$key]['despacho_merma'] += $mer;
+            }
+        } elseif ($tipo === 'RETORNO') {
+            if (in_array($est, ['PROGRAMADO', 'EN_RUTA'], true)) {
+                $mapa[$key]['retorno_en_ruta'] += $env;
+            } elseif ($est === 'ENTREGADO') {
+                $mapa[$key]['retorno_sano'] += $ent;
+                $mapa[$key]['retorno_merma'] += $mer;
+            }
+        }
+    }
+
+    return $mapa;
+}
+
 /**
  * Calcula totales fiscales dinámicos (consolidados por producto_maestro_id) a partir de las líneas de consignación.
+ * Si $esDomicilio = true, cobra exclusivamente (total entregado sano al cliente - total retornado), excluyendo mermas en ruta.
  */
-function calcularResumenFiscalConsignacion(PDO $pdo, array $detalles): array
+function calcularResumenFiscalConsignacion(PDO $pdo, array $detalles, bool $esDomicilio = false, array $metricasDom = []): array
 {
     $porProducto = [];
     $totalDesp = 0;
+    $totalEntCliente = 0;
+    $totalMermaRuta = 0;
     $totalDev = 0;
+    $totalRetSano = 0;
     $totalCons = 0;
 
     foreach ($detalles as $d) {
-        $desp = (int) $d['cantidad_despachada'];
-        $dev = (int) $d['cantidad_devuelta'];
-        $cons = max(0, $desp - $dev);
         $pmId = (int) $d['producto_maestro_id'];
+        $loteId = (int) $d['lote_id'];
+        $desp = (int) $d['cantidad_despachada'];
         $prec = round((float) $d['precio_pactado_unitario'], 2);
         $cost = round((float) ($d['costo_promedio'] ?? 0), 2);
+
+        if ($esDomicilio) {
+            $m = $metricasDom[$pmId . ':' . $loteId] ?? [
+                'despacho_entregado' => 0,
+                'despacho_merma' => 0,
+                'retorno_sano' => 0,
+                'retorno_merma' => 0,
+            ];
+            $ent = (int) $m['despacho_entregado'];
+            $retSano = (int) $m['retorno_sano'];
+            $dev = $retSano + (int) $m['retorno_merma'];
+            $merma = (int) $m['despacho_merma'] + (int) $m['retorno_merma'];
+            $cons = max(0, $ent - $dev);
+
+            $totalEntCliente += $ent;
+            $totalMermaRuta += $merma;
+            $totalRetSano += $retSano;
+        } else {
+            $dev = (int) $d['cantidad_devuelta'];
+            $cons = max(0, $desp - $dev);
+            $totalEntCliente += $desp;
+            $totalRetSano += $dev;
+        }
 
         $totalDesp += $desp;
         $totalDev += $dev;
@@ -313,8 +400,12 @@ function calcularResumenFiscalConsignacion(PDO $pdo, array $detalles): array
     }
 
     return [
+        'es_a_domicilio' => $esDomicilio,
         'botellas_despachadas' => $totalDesp,
+        'botellas_entregadas_cliente' => $totalEntCliente,
+        'botellas_merma_ruta' => $totalMermaRuta,
         'botellas_devueltas' => $totalDev,
+        'botellas_retornadas_sanas' => $totalRetSano,
         'botellas_consumidas' => $totalCons,
         'subtotal_consumo' => $subtotalTotal,
         'impuestos_consumo' => $impuestosTotal,
@@ -502,6 +593,9 @@ try {
             $items = is_array($datos['items'] ?? null) ? $datos['items'] : [];
             $supervisorId = trim((string) ($datos['supervisor_id'] ?? ''));
             $pinAutorizacion = trim((string) ($datos['pin_autorizacion'] ?? ''));
+            $esADomicilio = !empty($datos['es_a_domicilio']);
+            $zonaId = !empty($datos['zona_id']) ? (int) $datos['zona_id'] : null;
+            $direccionEntrega = trim((string) ($datos['direccion_entrega'] ?? ''));
 
             if ($clienteId === '')
                 throw new Exception('Debe seleccionar un cliente registrado para la consignación.');
@@ -516,6 +610,26 @@ try {
                 throw new Exception('El monto de depósito de garantía no puede ser negativo.');
             if (empty($items))
                 throw new Exception('Debe incluir al menos un artículo para el despacho.');
+
+            $zonaNombreLog = null;
+            if ($esADomicilio) {
+                if (!$zonaId || $zonaId <= 0) {
+                    throw new Exception('Para una consignación a domicilio debe seleccionar la Zona de Envío.');
+                }
+                if ($direccionEntrega === '') {
+                    throw new Exception('Para una consignación a domicilio debe ingresar la Dirección de Entrega.');
+                }
+                $stZona = $pdo->prepare("SELECT id, nombre FROM ventas.zonas_delivery WHERE id = ? AND activa = TRUE LIMIT 1");
+                $stZona->execute([$zonaId]);
+                $zRow = $stZona->fetch(PDO::FETCH_ASSOC);
+                if (!$zRow) {
+                    throw new Exception('La Zona de Envío seleccionada no existe o está inactiva.');
+                }
+                $zonaNombreLog = $zRow['nombre'];
+            } else {
+                $zonaId = null;
+                $direccionEntrega = null;
+            }
 
             // Validar cliente real (no Consumidor Final CLI-000)
             $stCli = $pdo->prepare("
@@ -654,7 +768,8 @@ try {
             $seqId = (int) $pdo->query("SELECT nextval('{$seqName}')")->fetchColumn();
             $numConsignacion = 'CSG-' . date('Y') . '-' . str_pad((string) $seqId, 4, '0', STR_PAD_LEFT);
 
-            // 2. Insertar cabecera (guarda almacen_id si la columna existe en el esquema)
+            // 2. Insertar cabecera (guarda almacen_id y campos de domicilio)
+            $estadoInicialCsg = $esADomicilio ? 'PENDIENTE_DESPACHO' : 'DESPACHADA';
             $colsCsg = obtenerColumnasTabla($pdo, 'ventas', 'consignaciones');
             $cCols = [
                 'id',
@@ -669,9 +784,12 @@ try {
                 'supervisor_id',
                 'sesion_caja_id',
                 'moneda_id',
-                'tasa_cambio'
+                'tasa_cambio',
+                'es_a_domicilio',
+                'zona_id',
+                'direccion_entrega'
             ];
-            $cPh = ['?', '?', '?', '?', '?', 'CURRENT_TIMESTAMP', '?', '?', "'DESPACHADA'", '?', '?', '1', '1.0000'];
+            $cPh = ['?', '?', '?', '?', '?', 'CURRENT_TIMESTAMP', '?', '?', '?', '?', '?', '1', '1.0000', '?', '?', '?'];
             $cVals = [
                 $seqId,
                 $numConsignacion,
@@ -680,8 +798,12 @@ try {
                 $nombreEvento,
                 $fechaRetorno,
                 $montoGarantia,
+                $estadoInicialCsg,
                 $supervisorIdValido,
-                $sesionCajaId
+                $sesionCajaId,
+                $esADomicilio ? 'true' : 'false',
+                $zonaId,
+                $direccionEntrega
             ];
             if (isset($colsCsg['almacen_id'])) {
                 $cCols[] = 'almacen_id';
@@ -853,15 +975,26 @@ try {
                     'monto_deposito_garantia' => $montoGarantia,
                     'metodo_fianza' => $codMetodoFianza ?: 'SIN_FIANZA',
                     'total_articulos_despachados' => $totalArticulosDespachados,
-                    'almacen_id' => $almacenId
+                    'almacen_id' => $almacenId,
+                    'es_a_domicilio' => $esADomicilio,
+                    'zona_id' => $zonaId,
+                    'zona_nombre' => $zonaNombreLog,
+                    'direccion_entrega' => $direccionEntrega,
+                    'estado_inicial' => $estadoInicialCsg
                 ]
             );
 
             $pdo->commit();
 
-            responderCsg(true, "Consignación {$numConsignacion} despachada y stock comprometido exitosamente.", [
+            $msgCreacion = $esADomicilio
+                ? "Consignación a domicilio {$numConsignacion} creada en estado PENDIENTE_DESPACHO y stock comprometido. Ya puedes programar sus viajes de despacho."
+                : "Consignación {$numConsignacion} despachada y stock comprometido exitosamente.";
+
+            responderCsg(true, $msgCreacion, [
                 'consignacion_id' => $seqId,
                 'numero_consignacion' => $numConsignacion,
+                'es_a_domicilio' => $esADomicilio,
+                'estado' => $estadoInicialCsg,
             ]);
             break;
 
@@ -881,12 +1014,15 @@ try {
                        p.tipo_documento AS cliente_tipo_doc,
                        p.telefono_principal AS cliente_telefono,
                        u.username AS supervisor_username,
-                       m.simbolo AS moneda_simbolo
+                       m.simbolo AS moneda_simbolo,
+                       zd.nombre AS zona_nombre,
+                       zd.tarifa_envio AS zona_tarifa_ref
                 FROM ventas.consignaciones c
                 JOIN identidad.clientes cl ON cl.persona_id = c.cliente_id
                 JOIN identidad.personas p ON p.persona_id = cl.persona_id
                 JOIN tesoreria.monedas m ON m.id = c.moneda_id
                 JOIN seguridad.usuarios u ON u.usuario_id = c.supervisor_id
+                LEFT JOIN ventas.zonas_delivery zd ON zd.id = c.zona_id
                 WHERE c.id = ?
             ");
             $stmtCsg->execute([$csgId]);
@@ -933,8 +1069,68 @@ try {
             $stmtDet->execute([$csgId]);
             $detalles = $stmtDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
-            $resumenFiscal = calcularResumenFiscalConsignacion($pdo, $detalles);
+            $esDomCsg = esBoolPg($consignacion['es_a_domicilio'] ?? false);
+            $consignacion['es_a_domicilio'] = $esDomCsg;
+            $metricasDom = $esDomCsg ? obtenerMetricasDomicilioPorDetalle($pdo, $csgId) : [];
+
+            foreach ($detalles as &$detRow) {
+                $keyM = ((int) $detRow['producto_maestro_id']) . ':' . ((int) $detRow['lote_id']);
+                $m = $metricasDom[$keyM] ?? [
+                    'despacho_en_ruta' => 0,
+                    'despacho_entregado' => 0,
+                    'despacho_merma' => 0,
+                    'retorno_en_ruta' => 0,
+                    'retorno_sano' => 0,
+                    'retorno_merma' => 0,
+                ];
+                $detRow['despacho_en_ruta'] = (int) $m['despacho_en_ruta'];
+                $detRow['entregado_cliente'] = $esDomCsg ? (int) $m['despacho_entregado'] : (int) $detRow['cantidad_despachada'];
+                $detRow['merma_despacho'] = (int) $m['despacho_merma'];
+                $detRow['retorno_en_ruta'] = (int) $m['retorno_en_ruta'];
+                $detRow['retorno_sano'] = $esDomCsg ? (int) $m['retorno_sano'] : (int) $detRow['cantidad_devuelta'];
+                $detRow['merma_retorno'] = (int) $m['retorno_merma'];
+                $detRow['merma_total'] = (int) $m['despacho_merma'] + (int) $m['retorno_merma'];
+
+                if ($esDomCsg) {
+                    $retTot = (int) $m['retorno_sano'] + (int) $m['retorno_merma'];
+                    $consReal = max(0, (int) $m['despacho_entregado'] - $retTot);
+                    $detRow['cantidad_devuelta'] = $retTot;
+                    $detRow['cantidad_consumida'] = $consReal;
+                    $detRow['subtotal_consumido'] = round($consReal * (float) $detRow['precio_pactado_unitario'], 2);
+                }
+            }
+            unset($detRow);
+
+            $resumenFiscal = calcularResumenFiscalConsignacion($pdo, $detalles, $esDomCsg, $metricasDom);
             $almacenOrigenId = detectarAlmacenOrigenConsignacion($pdo, $consignacion, $detalles);
+
+            // Viajes asociados si es a domicilio
+            $enviosList = [];
+            if ($esDomCsg) {
+                $stEnv = $pdo->prepare("
+                    SELECT ce.id, ce.consignacion_id, ce.numero_viaje, ce.tipo_viaje, ce.estado,
+                           ce.fecha_salida, ce.fecha_confirmacion, ce.observaciones,
+                           ce.chofer_id, p.nombre_razon_social AS chofer_nombre, e.codigo_empleado AS chofer_codigo,
+                           ch.categoria_licencia, ch.telefono_movil AS chofer_telefono,
+                           ce.vehiculo_id, v.placa AS vehiculo_placa, v.tipo_vehiculo, v.marca AS vehiculo_marca,
+                           v.modelo AS vehiculo_modelo, v.capacidad_max_unidades,
+                           COALESCE(SUM(ced.cantidad_enviada), 0) AS total_enviada,
+                           COALESCE(SUM(ced.cantidad_entregada), 0) AS total_entregada,
+                           COALESCE(SUM(ced.cantidad_rota_merma), 0) AS total_merma
+                    FROM ventas.consignacion_envios ce
+                    JOIN identidad.choferes ch ON ch.empleado_id = ce.chofer_id
+                    JOIN identidad.empleados e ON e.empleado_id = ch.empleado_id
+                    JOIN identidad.personas p ON p.persona_id = e.persona_id
+                    JOIN ventas.vehiculos v ON v.id = ce.vehiculo_id
+                    LEFT JOIN ventas.consignacion_envio_detalles ced ON ced.envio_id = ce.id
+                    WHERE ce.consignacion_id = ?
+                    GROUP BY ce.id, p.nombre_razon_social, e.codigo_empleado, ch.categoria_licencia,
+                             ch.telefono_movil, v.placa, v.tipo_vehiculo, v.marca, v.modelo, v.capacidad_max_unidades
+                    ORDER BY ce.id ASC
+                ");
+                $stEnv->execute([$csgId]);
+                $enviosList = $stEnv->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            }
 
             $stmtFac = $pdo->prepare("
                 SELECT f.id, f.numero_factura, f.tipo_ncf, f.ncf, f.monto_subtotal, f.monto_impuestos, f.monto_total, f.fecha_emision, f.estado
@@ -963,7 +1159,808 @@ try {
                     'almacen_origen_id' => $almacenOrigenId,
                     'factura' => $factura,
                     'pagos_garantia' => $pagosGarantia,
+                    'envios' => $enviosList,
                 ],
+            ]);
+            break;
+
+        // ====================================================================
+        // 3B. OPCIONES Y SALDOS PARA PROGRAMAR VIAJE (DESPACHO O RETORNO)
+        // ====================================================================
+        case 'obtener_opciones_viaje':
+            $csgId = (int) ($datos['consignacion_id'] ?? 0);
+            $tipoViaje = strtoupper(trim((string) ($datos['tipo_viaje'] ?? 'DESPACHO')));
+            $iniciarRetorno = !empty($datos['iniciar_retorno']);
+
+            if ($csgId <= 0 || !in_array($tipoViaje, ['DESPACHO', 'RETORNO'], true)) {
+                throw new Exception('Parámetros de programación de viaje inválidos.');
+            }
+
+            $stCsg = $pdo->prepare("
+                SELECT c.*, p.nombre_razon_social AS cliente_nombre,
+                       zd.nombre AS zona_nombre
+                FROM ventas.consignaciones c
+                JOIN identidad.clientes cl ON cl.persona_id = c.cliente_id
+                JOIN identidad.personas p ON p.persona_id = cl.persona_id
+                LEFT JOIN ventas.zonas_delivery zd ON zd.id = c.zona_id
+                WHERE c.id = ?
+                LIMIT 1
+            ");
+            $stCsg->execute([$csgId]);
+            $csg = $stCsg->fetch(PDO::FETCH_ASSOC);
+            if (!$csg) {
+                throw new Exception("Consignación #{$csgId} no encontrada.");
+            }
+            if (!esBoolPg($csg['es_a_domicilio'])) {
+                throw new Exception('Esta consignación no es a domicilio.');
+            }
+
+            $zonaId = (int) ($csg['zona_id'] ?? 0);
+            if ($zonaId <= 0) {
+                throw new Exception('La consignación no tiene una Zona de Envío asignada.');
+            }
+
+            if ($tipoViaje === 'DESPACHO') {
+                if (!in_array($csg['estado'], ['PENDIENTE_DESPACHO', 'DESPACHO_PARCIAL'], true)) {
+                    throw new Exception("No se pueden programar nuevos viajes de despacho en estado {$csg['estado']}.");
+                }
+            } else {
+                // RETORNO: verificar que no existan despachos activos en ruta y que exista al menos 1 despacho entregado
+                $stActDesp = $pdo->prepare("
+                    SELECT COUNT(*) FILTER (WHERE tipo_viaje = 'DESPACHO' AND estado IN ('PROGRAMADO', 'EN_RUTA')) AS desp_activos,
+                           COUNT(*) FILTER (WHERE tipo_viaje = 'DESPACHO' AND estado = 'ENTREGADO') AS desp_entregados
+                    FROM ventas.consignacion_envios
+                    WHERE consignacion_id = ?
+                ");
+                $stActDesp->execute([$csgId]);
+                $chkDesp = $stActDesp->fetch(PDO::FETCH_ASSOC);
+                if ((int) ($chkDesp['desp_activos'] ?? 0) > 0) {
+                    throw new Exception('Aún hay viajes de DESPACHO en ruta sin confirmar. Confírmalos antes de iniciar el retorno.');
+                }
+                if ((int) ($chkDesp['desp_entregados'] ?? 0) <= 0) {
+                    throw new Exception('No se ha confirmado ningún viaje de despacho entregado al cliente todavía.');
+                }
+                if (!in_array($csg['estado'], ['DESPACHADA', 'EN_RETORNO', 'DESPACHO_PARCIAL'], true)) {
+                    throw new Exception("La consignación en estado {$csg['estado']} no admite viajes de retorno.");
+                }
+
+                // Al pulsar Registrar Retorno cambia la consignación a EN_RETORNO
+                if ($iniciarRetorno && in_array($csg['estado'], ['DESPACHADA', 'DESPACHO_PARCIAL'], true)) {
+                    $pdo->prepare("UPDATE ventas.consignaciones SET estado = 'EN_RETORNO' WHERE id = ?")->execute([$csgId]);
+                    $csg['estado'] = 'EN_RETORNO';
+                }
+            }
+
+            // Filtro de Choferes: activos + DISPONIBLE + asignados a la zona de la consignación en ventas.repartidor_zonas
+            $stChoferes = $pdo->prepare("
+                SELECT ch.empleado_id, ch.numero_licencia, ch.categoria_licencia, ch.telefono_movil,
+                       e.codigo_empleado, p.nombre_razon_social, rz.es_ruta_principal
+                FROM identidad.choferes ch
+                JOIN identidad.empleados e ON e.empleado_id = ch.empleado_id
+                JOIN identidad.personas p ON p.persona_id = e.persona_id
+                JOIN ventas.repartidor_zonas rz ON rz.repartidor_id = ch.empleado_id
+                WHERE rz.zona_id = ?
+                  AND e.estado_laboral = 'ACTIVO'
+                  AND ch.estado_logistico = 'DISPONIBLE'
+                ORDER BY rz.es_ruta_principal DESC, p.nombre_razon_social ASC
+            ");
+            $stChoferes->execute([$zonaId]);
+            $choferesDisp = $stChoferes->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            // Filtro de Vehículos: activos + CONSIGNACION o AMBOS + DISPONIBLE + NO ocupados por repartidor en turno horario actual
+            $stVehiculos = $pdo->query("
+                SELECT v.id, v.tipo_vehiculo, v.marca, v.modelo, v.anio, v.placa, v.color,
+                       v.capacidad_max_unidades, v.tipo_uso
+                FROM ventas.vehiculos v
+                WHERE v.activo = TRUE
+                  AND v.tipo_uso IN ('CONSIGNACION', 'AMBOS')
+                  AND v.estado = 'DISPONIBLE'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM identidad.repartidores r
+                      JOIN identidad.empleados er ON er.empleado_id = r.empleado_id
+                      JOIN ventas.repartidor_horarios rh ON rh.repartidor_id = r.empleado_id
+                      WHERE r.vehiculo_id = v.id
+                        AND er.estado_laboral = 'ACTIVO'
+                        AND r.estado_logistico <> 'INACTIVO'
+                        AND rh.dia_semana = EXTRACT(ISODOW FROM CURRENT_TIMESTAMP)::int
+                        AND CURRENT_TIME BETWEEN rh.hora_inicio AND rh.hora_fin
+                  )
+                ORDER BY v.capacidad_max_unidades DESC, v.placa ASC
+            ");
+            $vehiculosDisp = $stVehiculos ? ($stVehiculos->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+
+            // Detalles y saldos pendientes por enviar o recoger
+            $stDet = $pdo->prepare("
+                SELECT cd.producto_maestro_id, cd.lote_id, cd.cantidad_despachada,
+                       cd.presentacion_usada, cd.precio_pactado_unitario,
+                       pm.sku,
+                       COALESCE(NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'), pm.sku) AS producto_nombre,
+                       CASE WHEN cd.lote_id = 0 THEN 'SIN LOTE (GENÉRICO)' ELSE COALESCE(l.numero_lote, 'LOTE #' || cd.lote_id) END AS numero_lote
+                FROM ventas.consignaciones_detalle cd
+                JOIN inventario.productos_maestro pm ON pm.id = cd.producto_maestro_id
+                LEFT JOIN inventario.lotes l ON l.id = cd.lote_id
+                WHERE cd.consignacion_id = ?
+                ORDER BY pm.nombre ASC, cd.lote_id ASC
+            ");
+            $stDet->execute([$csgId]);
+            $detRows = $stDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $metricas = obtenerMetricasDomicilioPorDetalle($pdo, $csgId);
+
+            $itemsViaje = [];
+            foreach ($detRows as $dr) {
+                $k = ((int) $dr['producto_maestro_id']) . ':' . ((int) $dr['lote_id']);
+                $m = $metricas[$k] ?? [
+                    'despacho_en_ruta' => 0,
+                    'despacho_entregado' => 0,
+                    'despacho_merma' => 0,
+                    'retorno_en_ruta' => 0,
+                    'retorno_sano' => 0,
+                    'retorno_merma' => 0,
+                ];
+
+                if ($tipoViaje === 'DESPACHO') {
+                    $yaComprometido = (int) $m['despacho_en_ruta'] + (int) $m['despacho_entregado'] + (int) $m['despacho_merma'];
+                    $saldo = max(0, (int) $dr['cantidad_despachada'] - $yaComprometido);
+                    if ($saldo > 0) {
+                        $dr['ya_gestionado'] = $yaComprometido;
+                        $dr['saldo_disponible_viaje'] = $saldo;
+                        $itemsViaje[] = $dr;
+                    }
+                } else {
+                    $entregadoCli = (int) $m['despacho_entregado'];
+                    $yaRetorno = (int) $m['retorno_en_ruta'] + (int) $m['retorno_sano'] + (int) $m['retorno_merma'];
+                    $maxRecoger = max(0, $entregadoCli - $yaRetorno);
+                    if ($maxRecoger > 0) {
+                        $dr['entregado_cliente'] = $entregadoCli;
+                        $dr['ya_gestionado'] = $yaRetorno;
+                        $dr['saldo_disponible_viaje'] = $maxRecoger;
+                        $itemsViaje[] = $dr;
+                    }
+                }
+            }
+
+            $stNextNum = $pdo->prepare("
+                SELECT COALESCE(MAX(numero_viaje), 0) + 1
+                FROM ventas.consignacion_envios
+                WHERE consignacion_id = ? AND tipo_viaje = ?
+            ");
+            $stNextNum->execute([$csgId, $tipoViaje]);
+            $nextViaje = (int) $stNextNum->fetchColumn();
+
+            responderCsg(true, 'OK', [
+                'data' => [
+                    'consignacion' => $csg,
+                    'tipo_viaje' => $tipoViaje,
+                    'siguiente_numero_viaje' => $nextViaje,
+                    'choferes' => $choferesDisp,
+                    'vehiculos' => $vehiculosDisp,
+                    'items' => $itemsViaje,
+                ],
+            ]);
+            break;
+
+        // ====================================================================
+        // 3C. PROGRAMAR Y DESPACHAR VIAJE (DESPACHO O RETORNO -> EN_RUTA)
+        // ====================================================================
+        case 'programar_viaje_consignacion':
+            $csgId = (int) ($datos['consignacion_id'] ?? 0);
+            $tipoViaje = strtoupper(trim((string) ($datos['tipo_viaje'] ?? 'DESPACHO')));
+            $choferId = trim((string) ($datos['chofer_id'] ?? ''));
+            $vehiculoId = (int) ($datos['vehiculo_id'] ?? 0);
+            $observaciones = trim((string) ($datos['observaciones'] ?? ''));
+            $itemsIn = is_array($datos['items'] ?? null) ? $datos['items'] : [];
+
+            if ($csgId <= 0 || !in_array($tipoViaje, ['DESPACHO', 'RETORNO'], true)) {
+                throw new Exception('Datos de viaje inválidos.');
+            }
+            if ($choferId === '' || $vehiculoId <= 0) {
+                throw new Exception('Debe seleccionar un Chofer disponible y un Vehículo disponible.');
+            }
+
+            $pdo->beginTransaction();
+
+            // 1. Bloquear consignación
+            $stCsg = $pdo->prepare("SELECT * FROM ventas.consignaciones WHERE id = ? FOR UPDATE");
+            $stCsg->execute([$csgId]);
+            $csg = $stCsg->fetch(PDO::FETCH_ASSOC);
+            if (!$csg || !esBoolPg($csg['es_a_domicilio'])) {
+                throw new Exception('Consignación a domicilio no válida.');
+            }
+            $zonaId = (int) ($csg['zona_id'] ?? 0);
+
+            if ($tipoViaje === 'DESPACHO' && !in_array($csg['estado'], ['PENDIENTE_DESPACHO', 'DESPACHO_PARCIAL'], true)) {
+                throw new Exception("La consignación se encuentra en estado {$csg['estado']} y no admite más viajes de despacho.");
+            }
+            if ($tipoViaje === 'RETORNO' && !in_array($csg['estado'], ['DESPACHADA', 'EN_RETORNO', 'DESPACHO_PARCIAL'], true)) {
+                throw new Exception("La consignación en estado {$csg['estado']} no admite viajes de retorno.");
+            }
+
+            // 2. Bloquear y validar Chofer (DISPONIBLE + cargo activo + asignado a zona_id)
+            $stCho = $pdo->prepare("
+                SELECT ch.empleado_id, ch.estado_logistico,
+                       e.estado_laboral, p.nombre_razon_social
+                FROM identidad.choferes ch
+                JOIN identidad.empleados e ON e.empleado_id = ch.empleado_id
+                JOIN identidad.personas p ON p.persona_id = e.persona_id
+                WHERE ch.empleado_id = ?
+                FOR UPDATE OF ch
+            ");
+            $stCho->execute([$choferId]);
+            $choRow = $stCho->fetch(PDO::FETCH_ASSOC);
+            if (!$choRow || strtoupper((string) $choRow['estado_laboral']) !== 'ACTIVO') {
+                throw new Exception('El chofer seleccionado no está activo.');
+            }
+            if ($choRow['estado_logistico'] !== 'DISPONIBLE') {
+                throw new Exception("El chofer {$choRow['nombre_razon_social']} ya no está DISPONIBLE (estado actual: {$choRow['estado_logistico']}).");
+            }
+            $stChoZona = $pdo->prepare("SELECT 1 FROM ventas.repartidor_zonas WHERE repartidor_id = ? AND zona_id = ? LIMIT 1");
+            $stChoZona->execute([$choferId, $zonaId]);
+            if (!$stChoZona->fetchColumn()) {
+                throw new Exception("El chofer {$choRow['nombre_razon_social']} no tiene asignada la zona de esta consignación.");
+            }
+
+            // 3. Bloquear y validar Vehículo (DISPONIBLE + CONSIGNACION/AMBOS + sin turno activo de repartidor ahora)
+            $stVeh = $pdo->prepare("SELECT * FROM ventas.vehiculos WHERE id = ? FOR UPDATE");
+            $stVeh->execute([$vehiculoId]);
+            $vehRow = $stVeh->fetch(PDO::FETCH_ASSOC);
+            if (!$vehRow || !esBoolPg($vehRow['activo'])) {
+                throw new Exception('El vehículo seleccionado no existe o está inactivo.');
+            }
+            if (!in_array(strtoupper((string) $vehRow['tipo_uso']), ['CONSIGNACION', 'AMBOS'], true)) {
+                throw new Exception("El vehículo {$vehRow['placa']} no está habilitado para Consignaciones.");
+            }
+            if ($vehRow['estado'] !== 'DISPONIBLE') {
+                throw new Exception("El vehículo {$vehRow['placa']} no está DISPONIBLE (estado actual: {$vehRow['estado']}).");
+            }
+
+            $stTurnoRep = $pdo->prepare("
+                SELECT p.nombre_razon_social, TO_CHAR(rh.hora_inicio, 'HH24:MI') AS ini, TO_CHAR(rh.hora_fin, 'HH24:MI') AS fin
+                FROM identidad.repartidores r
+                JOIN identidad.empleados er ON er.empleado_id = r.empleado_id
+                JOIN identidad.personas p ON p.persona_id = er.persona_id
+                JOIN ventas.repartidor_horarios rh ON rh.repartidor_id = r.empleado_id
+                WHERE r.vehiculo_id = ?
+                  AND er.estado_laboral = 'ACTIVO'
+                  AND r.estado_logistico <> 'INACTIVO'
+                  AND rh.dia_semana = EXTRACT(ISODOW FROM CURRENT_TIMESTAMP)::int
+                  AND CURRENT_TIME BETWEEN rh.hora_inicio AND rh.hora_fin
+                LIMIT 1
+            ");
+            $stTurnoRep->execute([$vehiculoId]);
+            if ($repOcup = $stTurnoRep->fetch(PDO::FETCH_ASSOC)) {
+                throw new Exception("El vehículo {$vehRow['placa']} está reservado en el turno activo del repartidor {$repOcup['nombre_razon_social']} ({$repOcup['ini']} - {$repOcup['fin']}).");
+            }
+
+            // 4. Validar carga y capacidad máxima del vehículo
+            $stDetCsg = $pdo->prepare("
+                SELECT producto_maestro_id, lote_id, cantidad_despachada
+                FROM ventas.consignaciones_detalle
+                WHERE consignacion_id = ?
+            ");
+            $stDetCsg->execute([$csgId]);
+            $mapaDetCsg = [];
+            foreach ($stDetCsg->fetchAll(PDO::FETCH_ASSOC) as $dc) {
+                $mapaDetCsg[((int) $dc['producto_maestro_id']) . ':' . ((int) $dc['lote_id'])] = (int) $dc['cantidad_despachada'];
+            }
+            $metricas = obtenerMetricasDomicilioPorDetalle($pdo, $csgId);
+
+            $lineasCarga = [];
+            $totalCargaUnidades = 0;
+            foreach ($itemsIn as $it) {
+                $pmId = (int) ($it['producto_maestro_id'] ?? 0);
+                $loteId = (int) ($it['lote_id'] ?? 0);
+                $cant = (int) ($it['cantidad_enviada'] ?? 0);
+                if ($cant <= 0) {
+                    continue;
+                }
+                $k = $pmId . ':' . $loteId;
+                if (!isset($mapaDetCsg[$k])) {
+                    throw new Exception("El artículo #{$pmId} (lote #{$loteId}) no pertenece a esta consignación.");
+                }
+                $m = $metricas[$k] ?? [
+                    'despacho_en_ruta' => 0,
+                    'despacho_entregado' => 0,
+                    'despacho_merma' => 0,
+                    'retorno_en_ruta' => 0,
+                    'retorno_sano' => 0,
+                    'retorno_merma' => 0,
+                ];
+
+                if ($tipoViaje === 'DESPACHO') {
+                    $saldoMax = max(0, $mapaDetCsg[$k] - ((int) $m['despacho_en_ruta'] + (int) $m['despacho_entregado'] + (int) $m['despacho_merma']));
+                } else {
+                    $saldoMax = max(0, (int) $m['despacho_entregado'] - ((int) $m['retorno_en_ruta'] + (int) $m['retorno_sano'] + (int) $m['retorno_merma']));
+                }
+
+                if ($cant > $saldoMax) {
+                    throw new Exception("La cantidad indicada ({$cant}) supera el saldo disponible ({$saldoMax}) para el producto #{$pmId}.");
+                }
+
+                if (isset($lineasCarga[$k])) {
+                    $lineasCarga[$k]['cantidad_enviada'] += $cant;
+                    if ($lineasCarga[$k]['cantidad_enviada'] > $saldoMax) {
+                        throw new Exception("La cantidad acumulada supera el saldo pendiente para el producto #{$pmId}.");
+                    }
+                } else {
+                    $lineasCarga[$k] = [
+                        'producto_maestro_id' => $pmId,
+                        'lote_id' => $loteId,
+                        'cantidad_enviada' => $cant,
+                    ];
+                }
+                $totalCargaUnidades += $cant;
+            }
+
+            if ($totalCargaUnidades <= 0 || empty($lineasCarga)) {
+                throw new Exception('Debe asignar al menos 1 unidad de mercancía para programar el viaje.');
+            }
+
+            $capMax = (int) $vehRow['capacidad_max_unidades'];
+            if ($totalCargaUnidades > $capMax) {
+                throw new Exception("Capacidad excedida: estás cargando {$totalCargaUnidades} unidades y el vehículo {$vehRow['placa']} soporta máximo {$capMax} unidades.");
+            }
+
+            // 5. Calcular numero_viaje e insertar viaje en EN_RUTA
+            $stNum = $pdo->prepare("
+                SELECT COALESCE(MAX(numero_viaje), 0) + 1
+                FROM ventas.consignacion_envios
+                WHERE consignacion_id = ? AND tipo_viaje = ?
+            ");
+            $stNum->execute([$csgId, $tipoViaje]);
+            $numViaje = (int) $stNum->fetchColumn();
+
+            $stInsEnv = $pdo->prepare("
+                INSERT INTO ventas.consignacion_envios (
+                    consignacion_id, numero_viaje, tipo_viaje, chofer_id, vehiculo_id,
+                    estado, fecha_salida, observaciones
+                ) VALUES (?, ?, ?, ?, ?, 'EN_RUTA', CURRENT_TIMESTAMP, ?)
+                RETURNING id
+            ");
+            $stInsEnv->execute([
+                $csgId,
+                $numViaje,
+                $tipoViaje,
+                $choferId,
+                $vehiculoId,
+                $observaciones !== '' ? $observaciones : null
+            ]);
+            $envioId = (int) $stInsEnv->fetchColumn();
+
+            $stInsEnvDet = $pdo->prepare("
+                INSERT INTO ventas.consignacion_envio_detalles (
+                    envio_id, producto_maestro_id, lote_id,
+                    cantidad_enviada, cantidad_entregada, cantidad_rota_merma
+                ) VALUES (?, ?, ?, ?, 0, 0)
+            ");
+            foreach ($lineasCarga as $lc) {
+                $stInsEnvDet->execute([
+                    $envioId,
+                    $lc['producto_maestro_id'],
+                    $lc['lote_id'],
+                    $lc['cantidad_enviada']
+                ]);
+            }
+
+            // 6. Pasar Chofer y Vehículo automáticamente a EN_RUTA
+            $pdo->prepare("UPDATE identidad.choferes SET estado_logistico = 'EN_RUTA' WHERE empleado_id = ?")->execute([$choferId]);
+            $pdo->prepare("UPDATE ventas.vehiculos SET estado = 'EN_RUTA' WHERE id = ?")->execute([$vehiculoId]);
+
+            // 7. Actualizar estado de la consignación
+            if ($tipoViaje === 'DESPACHO') {
+                $metricasPost = obtenerMetricasDomicilioPorDetalle($pdo, $csgId);
+                $pendienteRestante = 0;
+                foreach ($mapaDetCsg as $k => $cantTotalDet) {
+                    $mp = $metricasPost[$k] ?? ['despacho_en_ruta' => 0, 'despacho_entregado' => 0, 'despacho_merma' => 0];
+                    $pendienteRestante += max(0, $cantTotalDet - ((int) $mp['despacho_en_ruta'] + (int) $mp['despacho_entregado'] + (int) $mp['despacho_merma']));
+                }
+                $nuevoEstadoCsg = ($pendienteRestante > 0) ? 'DESPACHO_PARCIAL' : 'DESPACHADA';
+            } else {
+                $nuevoEstadoCsg = 'EN_RETORNO';
+            }
+
+            $pdo->prepare("UPDATE ventas.consignaciones SET estado = ? WHERE id = ?")->execute([$nuevoEstadoCsg, $csgId]);
+
+            registrarAuditoria(
+                $pdo,
+                $usuarioId,
+                $csg['supervisor_id'],
+                'PROGRAMAR_VIAJE_CONSIGNACION',
+                'ventas.consignacion_envios',
+                ['estado_consignacion' => $csg['estado']],
+                [
+                    'envio_id' => $envioId,
+                    'consignacion_id' => $csgId,
+                    'numero_consignacion' => $csg['numero_consignacion'],
+                    'tipo_viaje' => $tipoViaje,
+                    'numero_viaje' => $numViaje,
+                    'chofer_id' => $choferId,
+                    'vehiculo_id' => $vehiculoId,
+                    'unidades_cargadas' => $totalCargaUnidades,
+                    'nuevo_estado_consignacion' => $nuevoEstadoCsg,
+                ]
+            );
+
+            $pdo->commit();
+
+            responderCsg(
+                true,
+                "Viaje #{$numViaje} de {$tipoViaje} en ruta con {$choRow['nombre_razon_social']} ({$vehRow['placa']} • {$totalCargaUnidades} uds.). Estado consignación: {$nuevoEstadoCsg}.",
+                [
+                    'envio_id' => $envioId,
+                    'nuevo_estado' => $nuevoEstadoCsg,
+                    'numero_viaje' => $numViaje,
+                    'tipo_viaje' => $tipoViaje,
+                ]
+            );
+            break;
+
+        // ====================================================================
+        // 3D. DETALLE DE UN VIAJE PARA CONFIRMAR ENTREGA / INCIDENCIAS
+        // ====================================================================
+        case 'obtener_detalle_viaje':
+            $envioId = (int) ($datos['envio_id'] ?? 0);
+            if ($envioId <= 0) {
+                throw new Exception('Identificador de viaje inválido.');
+            }
+
+            $stEnv = $pdo->prepare("
+                SELECT ce.*,
+                       c.numero_consignacion, c.nombre_evento, c.responsable_evento,
+                       c.direccion_entrega, c.estado AS consignacion_estado,
+                       pc.nombre_razon_social AS cliente_nombre,
+                       zd.nombre AS zona_nombre,
+                       pch.nombre_razon_social AS chofer_nombre, ech.codigo_empleado AS chofer_codigo,
+                       ch.telefono_movil AS chofer_telefono, ch.categoria_licencia,
+                       v.placa AS vehiculo_placa, v.tipo_vehiculo, v.marca AS vehiculo_marca,
+                       v.modelo AS vehiculo_modelo, v.capacidad_max_unidades
+                FROM ventas.consignacion_envios ce
+                JOIN ventas.consignaciones c ON c.id = ce.consignacion_id
+                JOIN identidad.clientes cl ON cl.persona_id = c.cliente_id
+                JOIN identidad.personas pc ON pc.persona_id = cl.persona_id
+                LEFT JOIN ventas.zonas_delivery zd ON zd.id = c.zona_id
+                JOIN identidad.choferes ch ON ch.empleado_id = ce.chofer_id
+                JOIN identidad.empleados ech ON ech.empleado_id = ch.empleado_id
+                JOIN identidad.personas pch ON pch.persona_id = ech.persona_id
+                JOIN ventas.vehiculos v ON v.id = ce.vehiculo_id
+                WHERE ce.id = ?
+                LIMIT 1
+            ");
+            $stEnv->execute([$envioId]);
+            $envio = $stEnv->fetch(PDO::FETCH_ASSOC);
+            if (!$envio) {
+                throw new Exception('Viaje no encontrado.');
+            }
+
+            $stDet = $pdo->prepare("
+                SELECT ced.producto_maestro_id, ced.lote_id,
+                       ced.cantidad_enviada, ced.cantidad_entregada,
+                       ced.cantidad_rota_merma, ced.observacion_incidencia,
+                       pm.sku,
+                       COALESCE(NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'), pm.sku) AS producto_nombre,
+                       CASE WHEN ced.lote_id = 0 THEN 'SIN LOTE (GENÉRICO)' ELSE COALESCE(l.numero_lote, 'LOTE #' || ced.lote_id) END AS numero_lote
+                FROM ventas.consignacion_envio_detalles ced
+                JOIN inventario.productos_maestro pm ON pm.id = ced.producto_maestro_id
+                LEFT JOIN inventario.lotes l ON l.id = ced.lote_id
+                WHERE ced.envio_id = ?
+                ORDER BY pm.nombre ASC, ced.lote_id ASC
+            ");
+            $stDet->execute([$envioId]);
+            $items = $stDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            responderCsg(true, 'OK', [
+                'data' => [
+                    'envio' => $envio,
+                    'items' => $items,
+                ],
+            ]);
+            break;
+
+        // ====================================================================
+        // 3E. CONFIRMAR ENTREGA / LLEGADA DE VIAJE Y REGISTRAR MERMA_ROTURA
+        // ====================================================================
+        case 'confirmar_viaje_consignacion':
+            $envioId = (int) ($datos['envio_id'] ?? 0);
+            $detallesIn = is_array($datos['items'] ?? null) ? $datos['items'] : [];
+
+            if ($envioId <= 0 || empty($detallesIn)) {
+                throw new Exception('Datos de confirmación de viaje incompletos.');
+            }
+
+            $pdo->beginTransaction();
+
+            $stEnv = $pdo->prepare("SELECT * FROM ventas.consignacion_envios WHERE id = ? FOR UPDATE");
+            $stEnv->execute([$envioId]);
+            $envio = $stEnv->fetch(PDO::FETCH_ASSOC);
+            if (!$envio) {
+                throw new Exception('Viaje no encontrado.');
+            }
+            if (!in_array($envio['estado'], ['EN_RUTA', 'PROGRAMADO'], true)) {
+                throw new Exception("Este viaje ya fue procesado (estado actual: {$envio['estado']}).");
+            }
+
+            $csgId = (int) $envio['consignacion_id'];
+            $tipoViaje = strtoupper((string) $envio['tipo_viaje']);
+            $numViaje = (int) $envio['numero_viaje'];
+            $choferId = (string) $envio['chofer_id'];
+            $vehiculoId = (int) $envio['vehiculo_id'];
+
+            $stCsg = $pdo->prepare("SELECT * FROM ventas.consignaciones WHERE id = ? FOR UPDATE");
+            $stCsg->execute([$csgId]);
+            $csg = $stCsg->fetch(PDO::FETCH_ASSOC);
+            if (!$csg) {
+                throw new Exception('Consignación asociada no encontrada.');
+            }
+
+            $stOrigDet = $pdo->prepare("
+                SELECT ced.producto_maestro_id, ced.lote_id, ced.cantidad_enviada,
+                       pm.sku, pm.costo_promedio,
+                       COALESCE(NULLIF(NULLIF(TRIM(pm.nombre), ''), 'Producto sin nombre asignado'), pm.sku) AS producto_nombre
+                FROM ventas.consignacion_envio_detalles ced
+                JOIN inventario.productos_maestro pm ON pm.id = ced.producto_maestro_id
+                WHERE ced.envio_id = ?
+                ORDER BY ced.producto_maestro_id ASC, ced.lote_id ASC
+                FOR UPDATE OF ced
+            ");
+            $stOrigDet->execute([$envioId]);
+            $origRows = $stOrigDet->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $mapaOrig = [];
+            foreach ($origRows as $or) {
+                $mapaOrig[((int) $or['producto_maestro_id']) . ':' . ((int) $or['lote_id'])] = $or;
+            }
+
+            $mapaInput = [];
+            foreach ($detallesIn as $din) {
+                $k = ((int) ($din['producto_maestro_id'] ?? 0)) . ':' . ((int) ($din['lote_id'] ?? 0));
+                $mapaInput[$k] = $din;
+            }
+
+            $stUpdEnvDet = $pdo->prepare("
+                UPDATE ventas.consignacion_envio_detalles
+                SET cantidad_entregada = ?,
+                    cantidad_rota_merma = ?,
+                    observacion_incidencia = ?
+                WHERE envio_id = ? AND producto_maestro_id = ? AND lote_id = ?
+            ");
+
+            $lineasMerma = [];
+            $lineasRetornoSano = [];
+            $totalEntregadasViaje = 0;
+            $totalMermasViaje = 0;
+
+            foreach ($mapaOrig as $k => $orig) {
+                if (!isset($mapaInput[$k])) {
+                    throw new Exception("Falta el conteo de confirmación para {$orig['producto_nombre']}.");
+                }
+                $in = $mapaInput[$k];
+                $enviada = (int) $orig['cantidad_enviada'];
+                $entregada = (int) ($in['cantidad_entregada'] ?? 0);
+                $rota = (int) ($in['cantidad_rota_merma'] ?? 0);
+                $obsInc = trim((string) ($in['observacion_incidencia'] ?? ''));
+
+                if ($entregada < 0 || $rota < 0) {
+                    throw new Exception("Las cantidades no pueden ser negativas en {$orig['producto_nombre']}.");
+                }
+                if (($entregada + $rota) > $enviada) {
+                    throw new Exception("En {$orig['producto_nombre']}: entregadas ({$entregada}) + rotas ({$rota}) no puede superar lo enviado ({$enviada}).");
+                }
+                if ($rota > 0 && $obsInc === '') {
+                    throw new Exception("Debe especificar la observación de incidencia para las {$rota} unidades rotas de {$orig['producto_nombre']}.");
+                }
+
+                $stUpdEnvDet->execute([
+                    $entregada,
+                    $rota,
+                    $obsInc !== '' ? $obsInc : null,
+                    $envioId,
+                    (int) $orig['producto_maestro_id'],
+                    (int) $orig['lote_id']
+                ]);
+
+                $totalEntregadasViaje += $entregada;
+                $totalMermasViaje += $rota;
+
+                if ($rota > 0) {
+                    $lineasMerma[] = [
+                        'producto_maestro_id' => (int) $orig['producto_maestro_id'],
+                        'lote_id' => (int) $orig['lote_id'],
+                        'cantidad' => $rota,
+                        'costo' => round((float) ($orig['costo_promedio'] ?? 0), 2),
+                        'obs' => $obsInc,
+                        'sku' => $orig['sku'],
+                    ];
+                }
+
+                if ($tipoViaje === 'RETORNO' && $entregada > 0) {
+                    $lineasRetornoSano[] = [
+                        'producto_maestro_id' => (int) $orig['producto_maestro_id'],
+                        'lote_id' => (int) $orig['lote_id'],
+                        'cantidad' => $entregada,
+                    ];
+                }
+            }
+
+            // Marcar viaje como ENTREGADO y liberar inmediatamente Chofer y Vehículo a DISPONIBLE
+            $pdo->prepare("
+                UPDATE ventas.consignacion_envios
+                SET estado = 'ENTREGADO', fecha_confirmacion = CURRENT_TIMESTAMP
+                WHERE id = ?
+            ")->execute([$envioId]);
+
+            $pdo->prepare("UPDATE identidad.choferes SET estado_logistico = 'DISPONIBLE' WHERE empleado_id = ? AND estado_logistico = 'EN_RUTA'")
+                ->execute([$choferId]);
+            $pdo->prepare("UPDATE ventas.vehiculos SET estado = 'DISPONIBLE' WHERE id = ? AND estado = 'EN_RUTA'")
+                ->execute([$vehiculoId]);
+
+            // Obtener detalles de la consignación para detectar almacén y sincronizar
+            $stDetCsg = $pdo->prepare("SELECT * FROM ventas.consignaciones_detalle WHERE consignacion_id = ? ORDER BY producto_maestro_id ASC, lote_id ASC");
+            $stDetCsg->execute([$csgId]);
+            $csgDetalles = $stDetCsg->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $almacenOrigenId = detectarAlmacenOrigenConsignacion($pdo, $csg, $csgDetalles);
+
+            // Si hubo roturas en ruta -> registrar MERMA_ROTURA en Kardex y rebajar físico + comprometido + lote
+            $movMermaId = null;
+            if (!empty($lineasMerma)) {
+                $obsResumen = implode('; ', array_map(fn($lm) => "{$lm['sku']} (-{$lm['cantidad']}): {$lm['obs']}", $lineasMerma));
+                $justMerma = mb_substr(
+                    "Merma por rotura en ruta ({$tipoViaje} Viaje #{$numViaje}) • Consignación {$csg['numero_consignacion']}. {$obsResumen}",
+                    0,
+                    500,
+                    'UTF-8'
+                );
+
+                $colsMov = obtenerColumnasTabla($pdo, 'inventario', 'movimientos_inventario');
+                $mCols = ['tipo_movimiento', 'justificacion', 'supervisor_id', 'documento_referencia_id'];
+                $mVals = ['MERMA_ROTURA', $justMerma, $csg['supervisor_id'], $csgId];
+                if (isset($colsMov['almacen_id'])) {
+                    $mCols[] = 'almacen_id';
+                    $mVals[] = $almacenOrigenId;
+                }
+                if (isset($colsMov['usuario_id'])) {
+                    $mCols[] = 'usuario_id';
+                    $mVals[] = $usuarioId;
+                }
+                $phM = implode(', ', array_fill(0, count($mCols), '?'));
+                $stMovCab = $pdo->prepare("INSERT INTO inventario.movimientos_inventario (" . implode(', ', $mCols) . ") VALUES ({$phM}) RETURNING id");
+                $stMovCab->execute($mVals);
+                $movMermaId = (int) $stMovCab->fetchColumn();
+
+                $stMovDet = $pdo->prepare("
+                    INSERT INTO inventario.movimiento_inventario_detalles (
+                        movimiento_id, producto_maestro_id, lote_id, cantidad_unidades, costo_unitario_referencia
+                    ) VALUES (?, ?, ?, ?, ?)
+                ");
+                $stLockStkMerma = $pdo->prepare("
+                    SELECT id, stock_fisico_unidades, stock_comprometido
+                    FROM inventario.inventario_stock
+                    WHERE producto_maestro_id = ? AND lote_id = ? AND stock_fisico_unidades >= ?
+                    ORDER BY CASE WHEN almacen_id = ? THEN 0 ELSE 1 END, id ASC
+                    LIMIT 1
+                    FOR UPDATE
+                ");
+                $stUpdStkMerma = $pdo->prepare("
+                    UPDATE inventario.inventario_stock
+                    SET stock_fisico_unidades = stock_fisico_unidades - ?,
+                        stock_comprometido = GREATEST(0, stock_comprometido - ?)
+                    WHERE id = ?
+                ");
+                $stUpdLoteMerma = $pdo->prepare("
+                    UPDATE inventario.lotes
+                    SET cantidad_actual = GREATEST(0, cantidad_actual - ?)
+                    WHERE id = ?
+                ");
+
+                foreach ($lineasMerma as $lm) {
+                    $stMovDet->execute([
+                        $movMermaId,
+                        $lm['producto_maestro_id'],
+                        $lm['lote_id'],
+                        $lm['cantidad'],
+                        $lm['costo']
+                    ]);
+
+                    $stLockStkMerma->execute([
+                        $lm['producto_maestro_id'],
+                        $lm['lote_id'],
+                        $lm['cantidad'],
+                        $almacenOrigenId
+                    ]);
+                    $stkRow = $stLockStkMerma->fetch(PDO::FETCH_ASSOC);
+                    if (!$stkRow) {
+                        throw new Exception("Stock físico insuficiente en almacén para asentar la merma de {$lm['sku']}.");
+                    }
+                    $stUpdStkMerma->execute([$lm['cantidad'], $lm['cantidad'], (int) $stkRow['id']]);
+                    $stUpdLoteMerma->execute([$lm['cantidad'], $lm['lote_id']]);
+                }
+            }
+
+            // Si es RETORNO y regresó mercancía sana -> liberar inmediatamente al stock disponible
+            if ($tipoViaje === 'RETORNO' && !empty($lineasRetornoSano)) {
+                $stLockStkRet = $pdo->prepare("
+                    SELECT id, stock_comprometido
+                    FROM inventario.inventario_stock
+                    WHERE producto_maestro_id = ? AND lote_id = ? AND stock_comprometido > 0
+                    ORDER BY CASE WHEN almacen_id = ? THEN 0 ELSE 1 END, id ASC
+                    LIMIT 1
+                    FOR UPDATE
+                ");
+                $stLibStkRet = $pdo->prepare("
+                    UPDATE inventario.inventario_stock
+                    SET stock_comprometido = GREATEST(0, stock_comprometido - ?)
+                    WHERE id = ?
+                ");
+
+                foreach ($lineasRetornoSano as $lrs) {
+                    $stLockStkRet->execute([$lrs['producto_maestro_id'], $lrs['lote_id'], $almacenOrigenId]);
+                    if ($stkR = $stLockStkRet->fetch(PDO::FETCH_ASSOC)) {
+                        $stLibStkRet->execute([$lrs['cantidad'], (int) $stkR['id']]);
+                    }
+                }
+            }
+
+            // Recalcular métricas y sincronizar estado de consignación / cantidad_devuelta
+            $metricasFin = obtenerMetricasDomicilioPorDetalle($pdo, $csgId);
+            if ($tipoViaje === 'DESPACHO') {
+                $pendienteDesp = 0;
+                foreach ($csgDetalles as $cd) {
+                    $k = ((int) $cd['producto_maestro_id']) . ':' . ((int) $cd['lote_id']);
+                    $m = $metricasFin[$k] ?? ['despacho_en_ruta' => 0, 'despacho_entregado' => 0, 'despacho_merma' => 0];
+                    $pendienteDesp += max(0, (int) $cd['cantidad_despachada'] - ((int) $m['despacho_en_ruta'] + (int) $m['despacho_entregado'] + (int) $m['despacho_merma']));
+                }
+                if (in_array($csg['estado'], ['PENDIENTE_DESPACHO', 'DESPACHO_PARCIAL', 'DESPACHADA'], true)) {
+                    $nuevoEstCsg = ($pendienteDesp > 0) ? 'DESPACHO_PARCIAL' : 'DESPACHADA';
+                    $pdo->prepare("UPDATE ventas.consignaciones SET estado = ? WHERE id = ?")->execute([$nuevoEstCsg, $csgId]);
+                }
+            } else {
+                $stSyncDev = $pdo->prepare("
+                    UPDATE ventas.consignaciones_detalle
+                    SET cantidad_devuelta = ?
+                    WHERE consignacion_id = ? AND producto_maestro_id = ? AND lote_id = ?
+                ");
+                foreach ($csgDetalles as $cd) {
+                    $k = ((int) $cd['producto_maestro_id']) . ':' . ((int) $cd['lote_id']);
+                    $m = $metricasFin[$k] ?? ['retorno_sano' => 0, 'retorno_merma' => 0];
+                    $devSync = min((int) $cd['cantidad_despachada'], (int) $m['retorno_sano'] + (int) $m['retorno_merma']);
+                    $stSyncDev->execute([$devSync, $csgId, (int) $cd['producto_maestro_id'], (int) $cd['lote_id']]);
+                }
+            }
+
+            $stViajesAct = $pdo->prepare("
+                SELECT COUNT(*) FROM ventas.consignacion_envios
+                WHERE consignacion_id = ? AND estado IN ('PROGRAMADO', 'EN_RUTA')
+            ");
+            $stViajesAct->execute([$csgId]);
+            $quedanViajesActivos = ((int) $stViajesAct->fetchColumn() > 0);
+
+            registrarAuditoria(
+                $pdo,
+                $usuarioId,
+                $csg['supervisor_id'],
+                'CONFIRMAR_VIAJE_CONSIGNACION',
+                'ventas.consignacion_envios',
+                ['estado' => $envio['estado']],
+                [
+                    'envio_id' => $envioId,
+                    'consignacion_id' => $csgId,
+                    'tipo_viaje' => $tipoViaje,
+                    'numero_viaje' => $numViaje,
+                    'unidades_sanas' => $totalEntregadasViaje,
+                    'unidades_merma_rotura' => $totalMermasViaje,
+                    'movimiento_merma_id' => $movMermaId,
+                ]
+            );
+
+            $pdo->commit();
+
+            $msgConf = ($tipoViaje === 'RETORNO')
+                ? "Retorno Viaje #{$numViaje} confirmado en almacén ({$totalEntregadasViaje} uds. sanas liberadas al stock" . ($totalMermasViaje > 0 ? ", {$totalMermasViaje} uds. en MERMA_ROTURA" : '') . "). Chofer y vehículo DISPONIBLES."
+                : "Entrega Viaje #{$numViaje} confirmada ({$totalEntregadasViaje} uds. entregadas al cliente" . ($totalMermasViaje > 0 ? ", {$totalMermasViaje} uds. registradas en MERMA_ROTURA" : '') . "). Chofer y vehículo DISPONIBLES.";
+
+            responderCsg(true, $msgConf, [
+                'consignacion_id' => $csgId,
+                'tipo_viaje' => $tipoViaje,
+                'merma_registrada' => $totalMermasViaje,
+                'listo_para_liquidar' => ($tipoViaje === 'RETORNO' && !$quedanViajesActivos),
             ]);
             break;
 
@@ -1089,8 +2086,30 @@ try {
 
             if (!$csg)
                 throw new Exception("Consignación #{$csgId} no encontrada.");
-            if ($csg['estado'] !== 'DESPACHADA') {
-                throw new Exception("Esta consignación ya fue liquidada o cancelada (Estado: {$csg['estado']}).");
+
+            $esDomLiq = esBoolPg($csg['es_a_domicilio'] ?? false);
+            if ($esDomLiq) {
+                if (!in_array($csg['estado'], ['DESPACHADA', 'EN_RETORNO', 'DESPACHO_PARCIAL'], true)) {
+                    throw new Exception("Esta consignación a domicilio no puede liquidarse en estado {$csg['estado']}.");
+                }
+                $stChkEnvLiq = $pdo->prepare("
+                    SELECT COUNT(*) FILTER (WHERE estado IN ('PROGRAMADO', 'EN_RUTA')) AS activos,
+                           COUNT(*) FILTER (WHERE tipo_viaje = 'DESPACHO' AND estado = 'ENTREGADO') AS desp_entregados
+                    FROM ventas.consignacion_envios
+                    WHERE consignacion_id = ?
+                ");
+                $stChkEnvLiq->execute([$csgId]);
+                $envLiqRow = $stChkEnvLiq->fetch(PDO::FETCH_ASSOC);
+                if ((int) ($envLiqRow['activos'] ?? 0) > 0) {
+                    throw new Exception('Existen viajes EN RUTA o PROGRAMADOS pendientes de confirmar en Seguimiento antes de liquidar.');
+                }
+                if ((int) ($envLiqRow['desp_entregados'] ?? 0) <= 0) {
+                    throw new Exception('No se puede liquidar una consignación a domicilio sin haber entregado al menos un viaje de despacho.');
+                }
+            } else {
+                if ($csg['estado'] !== 'DESPACHADA') {
+                    throw new Exception("Esta consignación ya fue liquidada o cancelada (Estado: {$csg['estado']}).");
+                }
             }
 
             $montoFianza = round((float) $csg['monto_deposito_garantia'], 2);
@@ -1118,7 +2137,8 @@ try {
             }
 
             $almacenOrigenId = ($almacenIdIn > 0) ? $almacenIdIn : detectarAlmacenOrigenConsignacion($pdo, $csg, $detalles);
-            $fiscal = calcularResumenFiscalConsignacion($pdo, $detalles);
+            $metricasDomLiq = $esDomLiq ? obtenerMetricasDomicilioPorDetalle($pdo, $csgId) : [];
+            $fiscal = calcularResumenFiscalConsignacion($pdo, $detalles, $esDomLiq, $metricasDomLiq);
 
             $subtotalConsumo = $fiscal['subtotal_consumo'];
             $impuestosConsumo = $fiscal['impuestos_consumo'];
@@ -1534,12 +2554,19 @@ try {
                     ) VALUES (?, ?, ?, ?, ?)
                 ");
                 foreach ($detalles as $d) {
-                    $cons = max(0, (int) $d['cantidad_despachada'] - (int) $d['cantidad_devuelta']);
+                    $pmK = (int) $d['producto_maestro_id'];
+                    $ltK = (int) $d['lote_id'];
+                    if ($esDomLiq) {
+                        $mK = $metricasDomLiq[$pmK . ':' . $ltK] ?? ['despacho_entregado' => 0, 'retorno_sano' => 0, 'retorno_merma' => 0];
+                        $cons = max(0, (int) $mK['despacho_entregado'] - ((int) $mK['retorno_sano'] + (int) $mK['retorno_merma']));
+                    } else {
+                        $cons = max(0, (int) $d['cantidad_despachada'] - (int) $d['cantidad_devuelta']);
+                    }
                     if ($cons > 0) {
                         $stKDet->execute([
                             $kardexId,
-                            (int) $d['producto_maestro_id'],
-                            (int) $d['lote_id'],
+                            $pmK,
+                            $ltK,
                             $cons,
                             round((float) $d['costo_promedio'], 2)
                         ]);
@@ -1598,21 +2625,40 @@ try {
                 $prodId = (int) $d['producto_maestro_id'];
                 $loteId = (int) $d['lote_id'];
                 $desp = (int) $d['cantidad_despachada'];
-                $dev = (int) $d['cantidad_devuelta'];
-                $cons = max(0, $desp - $dev);
 
-                $stLockAlm->execute([$prodId, $loteId, $desp, $almacenOrigenId]);
+                if ($esDomLiq) {
+                    // En domicilio: las mermas ya se rebajaron de físico/comprometido/lote (MERMA_ROTURA)
+                    // y el retorno sano ya se liberó de stock_comprometido al llegar al almacén.
+                    $mD = $metricasDomLiq[$prodId . ':' . $loteId] ?? [
+                        'despacho_entregado' => 0,
+                        'despacho_merma' => 0,
+                        'retorno_sano' => 0,
+                        'retorno_merma' => 0,
+                    ];
+                    $cons = max(0, (int) $mD['despacho_entregado'] - ((int) $mD['retorno_sano'] + (int) $mD['retorno_merma']));
+                    $yaLiberadoOMermado = (int) $mD['despacho_merma'] + (int) $mD['retorno_merma'] + (int) $mD['retorno_sano'];
+                    $compALiberar = max(0, $desp - $yaLiberadoOMermado);
+                } else {
+                    $dev = (int) $d['cantidad_devuelta'];
+                    $cons = max(0, $desp - $dev);
+                    $compALiberar = $desp;
+                }
+
+                if ($cons <= 0 && $compALiberar <= 0) {
+                    continue;
+                }
+
+                $stLockAlm->execute([$prodId, $loteId, $compALiberar, $almacenOrigenId]);
                 $stkRow = $stLockAlm->fetch(PDO::FETCH_ASSOC);
 
                 if (!$stkRow) {
-                    throw new Exception("No se encontró el stock comprometido ({$desp} uds.) del producto #{$prodId} (lote #{$loteId}) para liberar/descargar.");
+                    throw new Exception("No se encontró el stock comprometido ({$compALiberar} uds.) del producto #{$prodId} (lote #{$loteId}) para liberar/descargar.");
                 }
                 if ($cons > (int) $stkRow['stock_fisico_unidades']) {
                     throw new Exception("Stock físico insuficiente en almacén #{$stkRow['almacen_id']} para descargar {$cons} uds. del producto #{$prodId}.");
                 }
 
-                // Se resta $cons del físico y $desp completo ($cons + $dev) del comprometido
-                $stUpdStock->execute([$cons, $desp, (int) $stkRow['id']]);
+                $stUpdStock->execute([$cons, $compALiberar, (int) $stkRow['id']]);
                 if ($cons > 0 && $loteId > 0) {
                     $stUpdLote->execute([$cons, $loteId]);
                 }

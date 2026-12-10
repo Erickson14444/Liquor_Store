@@ -1,6 +1,6 @@
-﻿<?php
+<?php
 /**
- * Mantenimiento de Zonas de Delivery
+ * Mantenimiento de Zonas de Envío
  * House & Ice • Sistema Administrativo
  * Tabla afectada: ventas.zonas_delivery
  */
@@ -20,7 +20,7 @@ if ($pdo) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>House &amp; Ice • Zonas de Delivery</title>
+  <title>House &amp; Ice • Zonas de Envío</title>
   <link rel="stylesheet" href="../styles.css?v=13" />
 </head>
 <body>
@@ -59,7 +59,7 @@ if ($pdo) {
     <main class="main-content">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Zonas de Delivery</h1>
+          <h1 class="page-title">Zonas de Envío</h1>
           <p class="page-subtitle">Sectores geográficos, tarifas de envío y tiempos estimados de entrega (Santiago de los Caballeros)</p>
         </div>
         <button type="button" class="btn btn-gold" onclick="abrirModal()">+ Nueva Zona de Envío</button>
@@ -94,7 +94,7 @@ if ($pdo) {
   <div id="modalZona" class="modal-overlay">
     <div class="modal-box">
       <div class="modal-header">
-        <h2 id="modalTitulo" class="modal-title">Nueva Zona de Delivery</h2>
+        <h2 id="modalTitulo" class="modal-title">Nueva Zona de Envío</h2>
       </div>
       <form id="formZona" onsubmit="guardarZona(event)">
         <div class="modal-body">

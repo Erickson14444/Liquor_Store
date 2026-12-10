@@ -30,7 +30,7 @@ try {
             $stmtDup->execute([$nombre]);
         }
         if ($stmtDup->fetchColumn()) {
-            throw new Exception("Ya existe una zona de delivery registrada con el nombre '{$nombre}'. Usa un nombre diferente o edita la existente.");
+            throw new Exception("Ya existe una zona de envío registrada con el nombre '{$nombre}'. Usa un nombre diferente o edita la existente.");
         }
 
         if ($id) {
@@ -66,8 +66,8 @@ try {
 } catch (PDOException $e) {
     http_response_code(400);
     $msg = ((string) $e->getCode() === '23505')
-        ? 'Ya existe una zona de delivery registrada con ese mismo nombre.'
-        : 'Error al guardar la zona de delivery en la base de datos.';
+        ? 'Ya existe una zona de envío registrada con ese mismo nombre.'
+        : 'Error al guardar la zona de envío en la base de datos.';
     echo json_encode(['status' => 'error', 'message' => $msg]);
     exit;
 } catch (Exception $e) {

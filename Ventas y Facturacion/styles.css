@@ -2659,5 +2659,96 @@ body {
   }
 }
 
+/* ============================================================================
+   DELIVERY • MATRIZ DE ZONAS DE ENVÍO Y RUTA PRINCIPAL
+   ============================================================================ */
+.deliv-zonas-matrix {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  max-height: 235px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid #e5dccf;
+  border-radius: 8px;
+  background: #fcfaf7;
+}
+
+@media (max-width: 600px) {
+  .deliv-zonas-matrix {
+    grid-template-columns: 1fr;
+  }
+}
+
+.deliv-zona-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #e8dfd2;
+  border-radius: 7px;
+  transition: all 0.14s ease;
+}
+
+.deliv-zona-card.activa {
+  background: #fdf7ec;
+  border-color: #dab785;
+}
+
+.deliv-zona-card.es-principal {
+  background: #fff6e3;
+  border-color: #c88b3a;
+  box-shadow: 0 0 0 1px rgba(200, 139, 58, 0.25);
+}
+
+.deliv-btn-star-principal {
+  border: 1px solid #dfd3c2;
+  background: #f8f4ed;
+  color: #8a7b6c;
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s ease;
+}
+
+.deliv-btn-star-principal:hover {
+  border-color: #c88b3a;
+  color: #7c4d15;
+}
+
+.deliv-btn-star-principal.activa {
+  background: #c88b3a;
+  border-color: #b07628;
+  color: #ffffff;
+}
+
+.deliv-zone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #f5f0e8;
+  color: #4c3b2b;
+  border: 1px solid #dfd3c2;
+  margin: 1px 2px;
+}
+
+.deliv-zone-chip.principal {
+  background: #fff8e6;
+  color: #8c581c;
+  border-color: #e2be7e;
+  font-weight: 700;
+}
+
+
+
 
 

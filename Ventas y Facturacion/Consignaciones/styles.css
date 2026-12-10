@@ -567,3 +567,253 @@
     font-family: var(--font-mono);
     white-space: nowrap;
 }
+
+/* =========================================================================
+ * CONSIGNACIONES A DOMICILIO, AVISO COMPACTO Y SEGUIMIENTO DE VIAJES
+ * ========================================================================= */
+.csg-dom-btn {
+    height: 30px;
+    padding: 0 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border-radius: 6px;
+    border: 1.5px solid #d5c1a5;
+    background: #ffffff;
+    color: #4a3522;
+    font-size: 0.77rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.csg-dom-btn:hover {
+    border-color: #a66e2e;
+    background: #fdf6ec;
+}
+
+.csg-dom-btn.activo {
+    background: #eef6ff;
+    border-color: #1e6091;
+    color: #15496e;
+    box-shadow: 0 1px 4px rgba(30, 96, 145, 0.16);
+}
+
+.csg-dom-btn .dom-pill-state {
+    font-size: 0.65rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #efe9df;
+    color: #6f6256;
+    font-weight: 800;
+}
+
+.csg-dom-btn.activo .dom-pill-state {
+    background: #1e6091;
+    color: #ffffff;
+}
+
+/* Aviso horizontal compacto ("chiquito y largo") debajo de la cabecera */
+.csg-domicilio-summary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: linear-gradient(90deg, #eff6fd 0%, #faf6ee 100%);
+    border: 1.5px solid #b9d7f0;
+    border-left: 4px solid #1e6091;
+    border-radius: 7px;
+    padding: 5px 12px;
+    margin-bottom: 8px;
+    min-height: 33px;
+    font-size: 0.78rem;
+}
+
+.csg-domicilio-summary-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+}
+
+.csg-domicilio-summary-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #251c16;
+}
+
+.csg-domicilio-summary-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.csg-zona-pick-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 6px;
+    max-height: 165px;
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid #e6ddd0;
+    border-radius: 8px;
+    background: #fcfaf7;
+}
+
+.csg-zona-pick-btn {
+    text-align: left;
+    padding: 7px 10px;
+    border: 1px solid #e2d8c8;
+    border-radius: 7px;
+    background: #ffffff;
+    cursor: pointer;
+    transition: all 0.12s;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.csg-zona-pick-btn:hover {
+    border-color: #a66e2e;
+    background: #fdf8f0;
+}
+
+.csg-zona-pick-btn.selected {
+    border-color: #1e6091;
+    background: #edf5fc;
+    box-shadow: 0 0 0 1px #1e6091;
+}
+
+/* Badges de estados de consignación y viajes */
+.csg-state-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+}
+
+.csg-state-PENDIENTE_DESPACHO { background: #fff3e0; color: #b25e09; border: 1px solid #ffe082; }
+.csg-state-DESPACHO_PARCIAL { background: #e8f4fd; color: #0277bd; border: 1px solid #b3e5fc; }
+.csg-state-DESPACHADA { background: #fef9e7; color: #9c6b05; border: 1px solid #f7dc88; }
+.csg-state-EN_RETORNO { background: #f3e8fd; color: #6a1b9a; border: 1px solid #d9b8f7; }
+.csg-state-LIQUIDADA { background: #eef8f2; color: #2e7d52; border: 1px solid #c2e5d1; }
+.csg-state-CANCELADA { background: #fbe9e7; color: #c62828; border: 1px solid #f5c0b8; }
+
+.viaje-tipo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-size: 0.70rem;
+    font-weight: 800;
+}
+.viaje-tipo-DESPACHO { background: #fdf5ea; color: #8c581c; border: 1px solid #e6c89c; }
+.viaje-tipo-RETORNO { background: #f3e8fd; color: #6a1b9a; border: 1px solid #d9b8f7; }
+
+.viaje-est-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.71rem;
+    font-weight: 800;
+}
+.viaje-est-PROGRAMADO { background: #fff3e0; color: #b25e09; border: 1px solid #ffe082; }
+.viaje-est-EN_RUTA { background: #e8f4fd; color: #0277bd; border: 1px solid #9ad7f8; }
+.viaje-est-ENTREGADO { background: #eef8f2; color: #2e7d52; border: 1px solid #c2e5d1; }
+.viaje-est-CANCELADO { background: #fbe9e7; color: #c62828; border: 1px solid #f5c0b8; }
+
+/* Barra de capacidad vehicular */
+.cap-meter-wrap {
+    background: #f5efe6;
+    border: 1px solid #dfcaa4;
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+}
+
+.cap-progress-track {
+    width: 100%;
+    height: 9px;
+    background: #e6ddd0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 6px;
+}
+
+.cap-progress-fill {
+    height: 100%;
+    background: #2e7d52;
+    border-radius: 999px;
+    transition: width 0.18s ease, background 0.18s ease;
+}
+
+.cap-progress-fill.warn { background: #d9822b; }
+.cap-progress-fill.over { background: #c62828; }
+
+/* Switch estilizado para modal de domicilio */
+.csg-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: #faf6ef;
+    border: 1px solid #e5d5bc;
+    border-radius: 8px;
+    margin-bottom: 12px;
+}
+
+.csg-switch-toggle {
+    position: relative;
+    display: inline-block;
+    width: 46px;
+    height: 25px;
+    flex-shrink: 0;
+}
+
+.csg-switch-toggle input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.csg-switch-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: #cfc5b8;
+    transition: .2s;
+    border-radius: 25px;
+}
+
+.csg-switch-slider:before {
+    position: absolute;
+    content: "";
+    height: 19px;
+    width: 19px;
+    left: 3px;
+    bottom: 3px;
+    background-color: white;
+    transition: .2s;
+    border-radius: 50%;
+}
+
+.csg-switch-toggle input:checked + .csg-switch-slider {
+    background-color: #1e6091;
+}
+
+.csg-switch-toggle input:checked + .csg-switch-slider:before {
+    transform: translateX(21px);
+}

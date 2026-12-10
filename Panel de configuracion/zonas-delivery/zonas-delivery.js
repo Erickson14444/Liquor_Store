@@ -7,7 +7,7 @@ let zonas = _datosZonas ? JSON.parse(_datosZonas.dataset.zonas || '[]') : [];
       tbody.innerHTML = '';
 
       if (zonas.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 28px; color: var(--text-muted);">No hay zonas de delivery registradas. Haz clic en <strong>+ Nueva Zona de Envío</strong> para registrar una.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 28px; color: var(--text-muted);">No hay zonas de envío registradas. Haz clic en <strong>+ Nueva Zona de Envío</strong> para registrar una.</td></tr>';
         const fc = document.getElementById('footerCount');
         if (fc) fc.textContent = 'Mostrando 0 zonas';
         return;
@@ -55,13 +55,13 @@ let zonas = _datosZonas ? JSON.parse(_datosZonas.dataset.zonas || '[]') : [];
       if (id) {
         const z = zonas.find(i => i.id === id);
         if (z) {
-          document.getElementById('modalTitulo').textContent = 'Editar Zona de Delivery';
+          document.getElementById('modalTitulo').textContent = 'Editar Zona de Envío';
           document.getElementById('nombre_zona').value = z.nombre;
           document.getElementById('tarifa_envio').value = z.tarifa_envio;
           document.getElementById('tiempo_promedio_min').value = z.tiempo_promedio_min;
         }
       } else {
-        document.getElementById('modalTitulo').textContent = 'Nueva Zona de Delivery';
+        document.getElementById('modalTitulo').textContent = 'Nueva Zona de Envío';
       }
       document.getElementById('modalZona').classList.add('open');
     }
@@ -95,7 +95,7 @@ let zonas = _datosZonas ? JSON.parse(_datosZonas.dataset.zonas || '[]') : [];
           showToast('Zona guardada en PostgreSQL.');
           renderizarTabla();
         } else {
-          showToast(data.message || 'No se pudo guardar la zona de delivery.');
+          showToast(data.message || 'No se pudo guardar la zona de envío.');
         }
       } catch (e) {
         showToast('Error de conexión.');
