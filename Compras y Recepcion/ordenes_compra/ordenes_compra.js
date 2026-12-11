@@ -714,11 +714,13 @@ async function guardarNuevaOrden(event) {
         }
 
         try {
+            const enviarCorreo = Boolean(document.getElementById('chkEnviarCorreoNuevaOrden')?.checked);
             const payload = {
                 accion: 'crear_orden',
                 proveedor_id: proveedorId,
                 numero_orden: numeroOrden,
                 fecha_esperada: fechaEsperada || null,
+                enviar_correo: enviarCorreo,
                 detalles: detalles
             };
 
@@ -734,12 +736,18 @@ async function guardarNuevaOrden(event) {
 
             if (data && data.ok) {
                 let detalleMsg = '';
-                if (data.correo && data.correo.ok) {
+                if (data.correo && data.correo.omitido) {
+                    detalleMsg = 'ℹ️ Correo no enviado (opcional). Puedes enviarlo luego desde Ver.';
+                } else if (data.correo && data.correo.ok) {
                     detalleMsg = '📧 Correo enviado exitosamente al proveedor.';
                 } else if (data.correo && data.correo.correo_destinatario) {
                     detalleMsg = 'ℹ️ Nota: Para que el correo salga automáticamente al proveedor, activa tu cuenta en config/correo_config.php';
+                } else if (enviarCorreo && data.correo && data.correo.mensaje) {
+                    detalleMsg = 'ℹ️ ' + data.correo.mensaje;
                 }
 
+                const chkEnv = document.getElementById('chkEnviarCorreoNuevaOrden');
+                if (chkEnv) chkEnv.checked = false;
                 cerrarModalNuevaOrden();
                 mostrarMensajeModal({
                     tipo: 'exito',

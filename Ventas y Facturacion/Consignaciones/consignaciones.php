@@ -16,19 +16,31 @@ require_once __DIR__ . '/../../config/auditoria_helper.php';
 $usuarioId = requerirSesionActiva(false, '../../Login y Menu/login.php');
 
 $esAdmin = function_exists('usuarioEsAdministrador') && usuarioEsAdministrador();
-$puedeCsg = $esAdmin || (function_exists('usuarioPuedeAccederConsignaciones') && usuarioPuedeAccederConsignaciones());
+$puedeGestionarCsg = $esAdmin || (function_exists('usuarioPuedeAccederConsignaciones') && usuarioPuedeAccederConsignaciones());
+$puedeVerSegCsg = $puedeGestionarCsg || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('CONSIGNACIONES_SEGUIMIENTO_VER'));
+$puedeConfirmarViajeCsg = $puedeGestionarCsg || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('CONSIGNACIONES_VIAJES_CONFIRMAR'));
+$esSoloChoferCsg = !$puedeGestionarCsg && ($puedeVerSegCsg || $puedeConfirmarViajeCsg);
 
-if (!$puedeCsg) {
+if (!$puedeGestionarCsg && !$puedeVerSegCsg && !$puedeConfirmarViajeCsg) {
     header("Location: ../../Login y Menu/menu.php?error=" . urlencode("Acceso restringido: no posees permisos para Consignaciones."));
     exit;
 }
 
-$tabInicial = $_GET['tab'] ?? 'activas';
+$tabInicial = $esSoloChoferCsg ? 'seguimiento' : ($_GET['tab'] ?? 'activas');
 if (!in_array($tabInicial, ['activas', 'seguimiento', 'pendientes', 'liquidadas'], true)) {
-    $tabInicial = 'activas';
+    $tabInicial = $esSoloChoferCsg ? 'seguimiento' : 'activas';
 }
 
 $personaId = $_SESSION['usuario']['persona_id'] ?? null;
+$choferEmpleadoIdActual = null;
+if ($esSoloChoferCsg && $pdo && !empty($personaId)) {
+    try {
+        $stEmpCh = $pdo->prepare("SELECT empleado_id FROM identidad.empleados WHERE persona_id = ? LIMIT 1");
+        $stEmpCh->execute([$personaId]);
+        $choferEmpleadoIdActual = $stEmpCh->fetchColumn() ?: null;
+    } catch (Throwable $e) {
+    }
+}
 
 $kpiActivasCnt = 0;
 $kpiComprometidasCnt = 0;
@@ -214,7 +226,8 @@ if ($pdo) {
 
     // 5. Seguimiento en Vivo de Viajes (DESPACHO y RETORNO)
     try {
-        $listaEnvios = $pdo->query("
+        $whereChoferSeg = $esSoloChoferCsg ? 'WHERE ce.chofer_id = ?' : '';
+        $sqlEnviosSeg = "
             SELECT ce.id, ce.consignacion_id, ce.numero_viaje, ce.tipo_viaje, ce.estado,
                    ce.fecha_salida, ce.fecha_confirmacion, ce.observaciones,
                    c.numero_consignacion, c.nombre_evento, c.direccion_entrega, c.estado AS consignacion_estado,
@@ -238,6 +251,7 @@ if ($pdo) {
             JOIN identidad.personas pch ON pch.persona_id = ech.persona_id
             JOIN ventas.vehiculos v ON v.id = ce.vehiculo_id
             LEFT JOIN ventas.consignacion_envio_detalles ced ON ced.envio_id = ce.id
+            {$whereChoferSeg}
             GROUP BY ce.id, c.numero_consignacion, c.nombre_evento, c.direccion_entrega, c.estado,
                      pc.nombre_razon_social, zd.nombre, pch.nombre_razon_social, ech.codigo_empleado,
                      ch.categoria_licencia, ch.telefono_movil, v.placa, v.tipo_vehiculo,
@@ -245,7 +259,18 @@ if ($pdo) {
             ORDER BY CASE WHEN ce.estado IN ('EN_RUTA', 'PROGRAMADO') THEN 0 ELSE 1 END ASC,
                      ce.id DESC
             LIMIT 120
-        ")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        ";
+        if ($esSoloChoferCsg) {
+            if (!empty($choferEmpleadoIdActual)) {
+                $stSegCh = $pdo->prepare($sqlEnviosSeg);
+                $stSegCh->execute([$choferEmpleadoIdActual]);
+                $listaEnvios = $stSegCh->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            } else {
+                $listaEnvios = [];
+            }
+        } else {
+            $listaEnvios = $pdo->query($sqlEnviosSeg)->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
 
         foreach ($listaEnvios as $ev) {
             if (in_array($ev['estado'], ['EN_RUTA', 'PROGRAMADO'], true)) {
@@ -329,16 +354,19 @@ if ($pdo) {
         <main class="main-content">
             <div class="page-header" style="align-items: center;">
                 <div>
-                    <h1 class="page-title">🍾 Control de Consignaciones (Eventos y Bodas)</h1>
-                    <p class="page-subtitle">Préstamos de mercancía en custodia, envíos a domicilio en múltiples viajes, control de roturas en ruta y liquidación fiscal DGII.</p>
+                    <h1 class="page-title"><?= $esSoloChoferCsg ? '🚚 Mis Viajes de Consignación (Seguimiento)' : '🍾 Control de Consignaciones (Eventos y Bodas)' ?></h1>
+                    <p class="page-subtitle"><?= $esSoloChoferCsg ? 'Consulta tus despachos y retornos asignados, y confirma la entrega o incidencias en ruta.' : 'Préstamos de mercancía en custodia, envíos a domicilio en múltiples viajes, control de roturas en ruta y liquidación fiscal DGII.' ?></p>
                 </div>
+                <?php if (!$esSoloChoferCsg): ?>
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                     <button type="button" class="btn btn-primary" onclick="abrirModalNuevaConsignacion()">
                         <span>➕</span> Nueva Consignación (Despacho)
                     </button>
                 </div>
+                <?php endif; ?>
             </div>
 
+            <?php if (!$esSoloChoferCsg): ?>
             <!-- KPIs -->
             <div class="csg-kpi-container">
                 <div class="csg-kpi-card">
@@ -377,19 +405,30 @@ if ($pdo) {
 
             <!-- TABS -->
             <div class="csg-tabs">
+                <?php if (!$esSoloChoferCsg): ?>
                 <button type="button" class="csg-tab-btn <?= $tabInicial === 'activas' ? 'active' : '' ?>" onclick="cambiarTabConsignacion('activas', this)">
                     📋 En Curso / Activas (<?= count($listaActivas) ?>)
                 </button>
+                <?php endif; ?>
                 <button type="button" class="csg-tab-btn <?= $tabInicial === 'seguimiento' ? 'active' : '' ?>" onclick="cambiarTabConsignacion('seguimiento', this)">
                     🚚 Seguimiento en Vivo (<?= $enviosEnRutaCnt ?> activos)
                 </button>
+                <?php if (!$esSoloChoferCsg): ?>
                 <button type="button" class="csg-tab-btn <?= $tabInicial === 'pendientes' ? 'active' : '' ?>" onclick="cambiarTabConsignacion('pendientes', this)">
                     ⚠️ Retornos Próximos / En Mora (<?= count($listaPendientes) ?>)
                 </button>
                 <button type="button" class="csg-tab-btn <?= $tabInicial === 'liquidadas' ? 'active' : '' ?>" onclick="cambiarTabConsignacion('liquidadas', this)">
                     📜 Historial de Liquidadas (<?= count($listaLiquidadas) ?>)
                 </button>
+                <?php endif; ?>
             </div>
+            <?php else: ?>
+            <div class="csg-tabs">
+                <button type="button" class="csg-tab-btn active" onclick="cambiarTabConsignacion('seguimiento', this)">
+                    🚚 Mis Viajes Asignados (<?= $enviosEnRutaCnt ?> activos)
+                </button>
+            </div>
+            <?php endif; ?>
 
             <!-- TAB 1: ACTIVAS -->
             <div id="tab-activas" class="csg-tab-content <?= $tabInicial === 'activas' ? 'active' : '' ?>">
@@ -621,10 +660,10 @@ if ($pdo) {
                                                 <div class="cell-sub" style="margin-top: 3px; font-size: 0.72rem;"><?= htmlspecialchars($horaRef) ?></div>
                                             </td>
                                             <td class="text-right" style="white-space: nowrap;">
-                                                <?php if (in_array($estEv, ['EN_RUTA', 'PROGRAMADO'], true)): ?>
+                                                <?php if (in_array($estEv, ['EN_RUTA', 'PROGRAMADO'], true) && $puedeConfirmarViajeCsg): ?>
                                                     <button type="button" class="btn btn-sm btn-primary"
                                                         onclick="abrirModalConfirmarViaje(<?= (int) $ev['id'] ?>)">
-                                                        ✓ <?= $tipoEv === 'RETORNO' ? 'Confirmar' : 'Confirmar' ?>
+                                                        ✓ Confirmar
                                                     </button>
                                                 <?php else: ?>
                                                     <button type="button" class="btn btn-sm btn-outline" onclick="abrirModalConfirmarViaje(<?= (int) $ev['id'] ?>, true)">
@@ -930,9 +969,15 @@ if ($pdo) {
                     </div>
                 </div>
 
-                <div class="modal-footer" style="padding: 9px 16px;">
-                    <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalNuevaConsignacion')">Cancelar</button>
-                    <button type="submit" class="btn btn-primary" id="btnGuardarNuevaConsignacion" style="padding: 7px 20px;">📦 Despachar y Reservar Stock</button>
+                <div class="modal-footer" style="padding: 9px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 700; color: #5a3818; background: #fff8eb; border: 1.5px solid #d9b67e; padding: 6px 13px; border-radius: 8px; user-select: none;">
+                        <input type="checkbox" id="chkEnviarCorreoNuevaCsg" style="width: 17px; height: 17px; accent-color: #a66e2e; cursor: pointer;" />
+                        <span>📧 Enviar comprobante PDF por correo al cliente (Opcional)</span>
+                    </label>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalNuevaConsignacion')">Cancelar</button>
+                        <button type="submit" class="btn btn-primary" id="btnGuardarNuevaConsignacion" style="padding: 7px 20px;">📦 Despachar y Reservar Stock</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -1429,9 +1474,54 @@ if ($pdo) {
                 <button type="button" class="modal-close-btn" onclick="cerrarModal('modalDetalleConsignacion')">&times;</button>
             </div>
             <div class="modal-body" id="bodyDetalleConsignacion"></div>
-            <div class="modal-footer">
+            <div class="modal-footer" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <a id="btnVerPdfDetalleCsg" href="#" target="_blank" class="btn btn-outline" title="Abrir comprobante en formato Carta (PDF)">📄 Ver PDF</a>
+                    <button type="button" id="btnImprimirDetalleCsg" class="btn btn-outline" onclick="imprimirPdfConsignacion()" title="Imprimir comprobante en formato Carta">🖨️ Imprimir</button>
+                    <a id="btnVerTicketDetalleCsg" href="#" target="_blank" class="btn btn-outline" style="display: none;" title="Imprimir ticket térmico 80mm de la factura">🧾 Ticket</a>
+                    <button type="button" id="btnAbrirCorreoDetalleCsg" class="btn btn-gold" onclick="abrirModalCorreoConsignacion()" title="Enviar comprobante PDF por correo (opcional)">📧 Correo</button>
+                </div>
                 <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalDetalleConsignacion')">Cerrar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL 5: ENVIAR CORREO OPCIONAL DE CONSIGNACIÓN (CON NOTA ADICIONAL) -->
+    <div class="modal-overlay" id="modalCorreoConsignacion" style="z-index: 2250;">
+        <div class="modal-dialog" style="max-width: 560px; width: 95vw;">
+            <div class="modal-header">
+                <h3><span>📧</span> Enviar Consignación por Correo</h3>
+                <button type="button" class="modal-close-btn" onclick="cerrarModal('modalCorreoConsignacion')">&times;</button>
+            </div>
+            <form id="formCorreoConsignacion" onsubmit="enviarCorreoConsignacion(event)">
+                <input type="hidden" id="correoCsgId" value="" />
+                <div class="modal-body">
+                    <div id="correoCsgResumen" style="background: #faf6ef; border: 1px solid #e5d5bc; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.84rem; color: #3b2a1c;"></div>
+
+                    <div class="form-group" style="margin-bottom: 10px;">
+                        <label class="form-label" style="font-weight: 700;">Correo Destinatario <span style="color:red;">*</span></label>
+                        <input type="email" id="correoCsgDestinatario" class="form-control" required placeholder="cliente@correo.com" />
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 10px;">
+                        <label class="form-label" style="font-weight: 700;">Asunto</label>
+                        <input type="text" id="correoCsgAsunto" class="form-control" maxlength="160" placeholder="Consignación CSG-... - House & Ice" />
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 8px;">
+                        <label class="form-label" style="font-weight: 700;">Mensaje Adicional (Opcional)</label>
+                        <textarea id="correoCsgNota" class="form-control" rows="4" maxlength="1000" placeholder="Escribe aquí alguna indicación adicional para el cliente (ej. horario de entrega, instrucciones de recepción o firma)..." style="resize: vertical; font-size: 0.85rem;"></textarea>
+                    </div>
+
+                    <div style="font-size: 0.77rem; color: #7a6b5d; background: #fdfaf5; border: 1px dashed #dcc7a8; border-radius: 6px; padding: 7px 10px;">
+                        📎 Se adjuntará automáticamente el <strong>PDF en formato Carta</strong> con los artículos, fianza y líneas de firma.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="cerrarModal('modalCorreoConsignacion')">Cancelar</button>
+                    <button type="submit" class="btn btn-gold" id="btnEnviarCorreoCsg">📧 Enviar Correo</button>
+                </div>
+            </form>
         </div>
     </div>
 

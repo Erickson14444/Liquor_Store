@@ -47,11 +47,8 @@ function actualizarControlesDinamicos() {
   if (labelBeneficioMonto) labelBeneficioMonto.textContent = 'o Rebaja / Monto Fijo (RD$)';
 
   if (tipo === 'VOLUMEN') {
-    grupoMarca.style.display = 'none';
-    document.getElementById('regla_marca_id').value = '';
-    if (filaAlcance) filaAlcance.className = 'form-row-2';
-    hintTipo.textContent = 'Descuento automático al comprar X o más unidades';
-    labelProductoA.textContent = 'Producto por Volumen';
+    hintTipo.textContent = 'Descuento automático al comprar X o más unidades (por Producto, Marca o Categoría)';
+    labelProductoA.textContent = 'Producto por Volumen (o elegir Marca / Categoría)';
     labelCantidad.textContent = 'Cantidad Mínima (Ej. 3 o más) *';
     if (parseInt(document.getElementById('regla_cantidad').value, 10) < 2) {
       document.getElementById('regla_cantidad').value = '3';
@@ -62,14 +59,10 @@ function actualizarControlesDinamicos() {
     labelProductoA.textContent = 'Producto (o dejar en Todos si es por Marca)';
     document.getElementById('regla_cantidad').value = '1';
   } else if (tipo === 'CROSS_SELLING') {
-    grupoMarca.style.display = 'none';
-    grupoCategoria.style.display = 'none';
     grupoProductoB.style.display = '';
-    document.getElementById('regla_marca_id').value = '';
-    document.getElementById('regla_categoria_id').value = '';
-    hintTipo.textContent = 'Combo / Venta Cruzada: Compra Producto A y recibe descuento en Producto B';
-    labelProductoA.textContent = 'Producto A (Condición de Compra) *';
-    labelCantidad.textContent = 'Cantidad de Producto A *';
+    hintTipo.textContent = 'Combo / Venta Cruzada: Compra Producto A, Marca o Categoría y recibe descuento en Producto B';
+    labelProductoA.textContent = 'Producto A (o elegir Marca / Categoría)';
+    labelCantidad.textContent = 'Cantidad Mínima de Condición *';
     document.getElementById('regla_cantidad').value = '1';
   } else if (tipo === 'FECHAS') {
     hintTipo.textContent = 'Oferta de temporada orientada a Marcas completas, Categorías o Productos';
@@ -154,7 +147,7 @@ function agregarReglaAlCarrito(silencioso = false) {
   const prodAId = esCupon ? 0 : parseInt(selProdA.value || '0', 10);
   const prodATexto = prodAId > 0 ? obtenerTextoProductoPromo(prodAId) : '';
 
-  const marcaId = (!esCupon && tipo !== 'VOLUMEN' && tipo !== 'CROSS_SELLING' && selMarca.value) ? parseInt(selMarca.value, 10) : null;
+  const marcaId = (!esCupon && selMarca.value) ? parseInt(selMarca.value, 10) : null;
   const marcaTexto = marcaId ? (selMarca.options[selMarca.selectedIndex]?.dataset?.texto || selMarca.options[selMarca.selectedIndex]?.text || '') : '';
 
   const categoriaId = (!esCupon && selCat.value) ? parseInt(selCat.value, 10) : null;
@@ -180,8 +173,8 @@ function agregarReglaAlCarrito(silencioso = false) {
   }
 
   if (tipo === 'CROSS_SELLING') {
-    if (!prodAId || prodAId <= 0) {
-      if (!silencioso) mostrarToastSistema('En Cross-Selling debes seleccionar el Producto A (Condición de Compra).');
+    if ((!prodAId || prodAId <= 0) && (!marcaId || marcaId <= 0) && (!categoriaId || categoriaId <= 0)) {
+      if (!silencioso) mostrarToastSistema('En Cross-Selling debes seleccionar al menos un Producto A, una Marca o una Categoría como condición.');
       return false;
     }
     if (!prodBId || prodBId <= 0) {

@@ -110,7 +110,9 @@ $pControlCaja = function_exists('usuarioPuedeAccederControlCaja') ? usuarioPuede
 $pFacturacion = function_exists('usuarioPuedeAccederFacturacion') ? usuarioPuedeAccederFacturacion() : true;
 $pDelivery = function_exists('usuarioPuedeAccederDelivery') ? usuarioPuedeAccederDelivery() : $esAdmin;
 $pCotizaciones = function_exists('usuarioPuedeAccederCotizaciones') ? usuarioPuedeAccederCotizaciones() : $esAdmin;
-$pConsignaciones = function_exists('usuarioPuedeAccederConsignaciones') ? usuarioPuedeAccederConsignaciones() : $esAdmin;
+$pConsignaciones = (function_exists('usuarioPuedeAccederConsignaciones') ? usuarioPuedeAccederConsignaciones() : $esAdmin)
+  || $tienePermiso('CONSIGNACIONES_SEGUIMIENTO_VER')
+  || $tienePermiso('CONSIGNACIONES_VIAJES_CONFIRMAR');
 $pDevoluciones = function_exists('usuarioPuedeAccederDevoluciones') ? usuarioPuedeAccederDevoluciones() : $esAdmin;
 $pCxc = function_exists('usuarioPuedeAccederCxc') ? usuarioPuedeAccederCxc() : $esAdmin;
 $pNotaDebito = $esAdmin || $tienePermiso('EMITIR_NOTA_DEBITO') || $tienePermiso('GESTIONAR_CXC');

@@ -35,9 +35,12 @@ try {
 }
 
 $esAdmin = function_exists('usuarioEsAdministrador') && usuarioEsAdministrador();
-$puedeCsg = $esAdmin || (function_exists('usuarioPuedeAccederConsignaciones') && usuarioPuedeAccederConsignaciones());
+$puedeGestionarCsg = $esAdmin || (function_exists('usuarioPuedeAccederConsignaciones') && usuarioPuedeAccederConsignaciones());
+$puedeVerSegCsg = $puedeGestionarCsg || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('CONSIGNACIONES_SEGUIMIENTO_VER'));
+$puedeConfirmarViajeCsg = $puedeGestionarCsg || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('CONSIGNACIONES_VIAJES_CONFIRMAR'));
+$esSoloChoferCsg = !$puedeGestionarCsg && ($puedeVerSegCsg || $puedeConfirmarViajeCsg);
 
-if (!$puedeCsg) {
+if (!$puedeGestionarCsg && !$puedeVerSegCsg && !$puedeConfirmarViajeCsg) {
     responderCsg(false, 'No posee permisos para operar en el módulo de Consignaciones.', [], 403);
 }
 
@@ -46,6 +49,25 @@ $jsonBody = !empty($rawInput) ? json_decode($rawInput, true) : null;
 $datos = is_array($jsonBody) ? array_merge($_GET, $jsonBody) : array_merge($_GET, $_POST);
 $accion = trim((string) ($datos['accion'] ?? $_POST['accion'] ?? $_GET['accion'] ?? ''));
 $personaId = $_SESSION['usuario']['persona_id'] ?? null;
+
+$choferEmpleadoIdActual = null;
+if ($esSoloChoferCsg) {
+    $accionesPermitidasChofer = ['obtener_detalle_viaje'];
+    if ($puedeConfirmarViajeCsg) {
+        $accionesPermitidasChofer[] = 'confirmar_viaje_consignacion';
+    }
+    if (!in_array($accion, $accionesPermitidasChofer, true)) {
+        responderCsg(false, 'Tu rol de Chofer solo permite ver y confirmar tus viajes asignados en Seguimiento.', [], 403);
+    }
+    if ($pdo && !empty($personaId)) {
+        $stEmpCh = $pdo->prepare("SELECT empleado_id FROM identidad.empleados WHERE persona_id = ? LIMIT 1");
+        $stEmpCh->execute([$personaId]);
+        $choferEmpleadoIdActual = $stEmpCh->fetchColumn() ?: null;
+    }
+    if (empty($choferEmpleadoIdActual)) {
+        responderCsg(false, 'Tu usuario no está vinculado a un perfil de chofer activo.', [], 403);
+    }
+}
 
 // ============================================================================
 // FUNCIONES AUXILIARES (IMPUESTOS DINÁMICOS, BANCOS TRIGGER-SAFE, CAJA)
@@ -1057,15 +1079,33 @@ try {
 
             $pdo->commit();
 
+            // Envío opcional de correo electrónico al cliente (solo si el usuario marcó el check)
+            $enviarCorreoCsg = filter_var($datos['enviar_correo'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $resCorreoCsg = ['ok' => false, 'omitido' => true];
+            if ($enviarCorreoCsg) {
+                try {
+                    require_once __DIR__ . '/correo/enviar_correo_consignacion.php';
+                    $resCorreoCsg = enviarCorreoConsignacionAlCliente($pdo, $seqId);
+                } catch (Throwable $eMail) {
+                    $resCorreoCsg = ['ok' => false, 'mensaje' => $eMail->getMessage()];
+                }
+            }
+
             $msgCreacion = $esADomicilio
                 ? "Consignación a domicilio {$numConsignacion} creada en estado PENDIENTE_DESPACHO y stock comprometido. Ya puedes programar sus viajes de despacho."
                 : "Consignación {$numConsignacion} despachada y stock comprometido exitosamente.";
+            if ($enviarCorreoCsg && !empty($resCorreoCsg['ok'])) {
+                $msgCreacion .= " 📧 Correo enviado a {$resCorreoCsg['correo_destinatario']}.";
+            } elseif ($enviarCorreoCsg && !empty($resCorreoCsg['mensaje'])) {
+                $msgCreacion .= " (Aviso correo: {$resCorreoCsg['mensaje']})";
+            }
 
             responderCsg(true, $msgCreacion, [
                 'consignacion_id' => $seqId,
                 'numero_consignacion' => $numConsignacion,
                 'es_a_domicilio' => $esADomicilio,
                 'estado' => $estadoInicialCsg,
+                'correo' => $resCorreoCsg,
             ]);
             break;
 
@@ -1084,6 +1124,7 @@ try {
                        p.documento_identidad AS cliente_rnc,
                        p.tipo_documento AS cliente_tipo_doc,
                        p.telefono_principal AS cliente_telefono,
+                       COALESCE(p.email, '') AS cliente_email,
                        u.username AS supervisor_username,
                        m.simbolo AS moneda_simbolo,
                        zd.nombre AS zona_nombre,
@@ -1758,6 +1799,7 @@ try {
 
             $pdo->prepare("UPDATE ventas.consignaciones SET estado = ? WHERE id = ?")->execute([$nuevoEstadoCsg, $csgId]);
 
+            // Auditoría Momento 1: Programación de viaje (DESPACHO o RETORNO)
             registrarAuditoria(
                 $pdo,
                 $usuarioId,
@@ -1766,15 +1808,40 @@ try {
                 'ventas.consignacion_envios',
                 ['estado_consignacion' => $csg['estado']],
                 [
+                    'usuario_programo' => $usuarioId,
                     'envio_id' => $envioId,
                     'consignacion_id' => $csgId,
                     'numero_consignacion' => $csg['numero_consignacion'],
                     'tipo_viaje' => $tipoViaje,
                     'numero_viaje' => $numViaje,
                     'chofer_id' => $choferId,
+                    'chofer_nombre' => $choRow['nombre_razon_social'],
                     'vehiculo_id' => $vehiculoId,
+                    'vehiculo_placa' => $vehRow['placa'],
                     'unidades_cargadas' => $totalCargaUnidades,
                     'nuevo_estado_consignacion' => $nuevoEstadoCsg,
+                ]
+            );
+
+            // Auditoría Momento 2: Inicio de ruta (EN_RUTA) dentro de la misma transacción
+            registrarAuditoria(
+                $pdo,
+                $usuarioId,
+                $csg['supervisor_id'],
+                'INICIAR_RUTA_CONSIGNACION',
+                'ventas.consignacion_envios',
+                ['estado' => 'PROGRAMADO'],
+                [
+                    'usuario_inicio_ruta' => $usuarioId,
+                    'envio_id' => $envioId,
+                    'consignacion_id' => $csgId,
+                    'numero_consignacion' => $csg['numero_consignacion'],
+                    'tipo_viaje' => $tipoViaje,
+                    'numero_viaje' => $numViaje,
+                    'estado' => 'EN_RUTA',
+                    'fecha_hora_salida' => date('Y-m-d H:i:s'),
+                    'chofer_id' => $choferId,
+                    'vehiculo_placa' => $vehRow['placa'],
                 ]
             );
 
@@ -1827,6 +1894,9 @@ try {
             $envio = $stEnv->fetch(PDO::FETCH_ASSOC);
             if (!$envio) {
                 throw new Exception('Viaje no encontrado.');
+            }
+            if ($esSoloChoferCsg && (string) $envio['chofer_id'] !== (string) $choferEmpleadoIdActual) {
+                throw new Exception('Solo puedes consultar viajes asignados a ti.');
             }
 
             $stDet = $pdo->prepare("
@@ -1883,6 +1953,9 @@ try {
             $envio = $stEnv->fetch(PDO::FETCH_ASSOC);
             if (!$envio) {
                 throw new Exception('Viaje no encontrado.');
+            }
+            if ($esSoloChoferCsg && (string) $envio['chofer_id'] !== (string) $choferEmpleadoIdActual) {
+                throw new Exception('Solo puedes confirmar viajes asignados a ti.');
             }
             if (!in_array($envio['estado'], ['EN_RUTA', 'PROGRAMADO'], true)) {
                 throw new Exception("Este viaje ya fue procesado (estado actual: {$envio['estado']}).");
@@ -2145,6 +2218,7 @@ try {
             $stViajesAct->execute([$csgId]);
             $quedanViajesActivos = ((int) $stViajesAct->fetchColumn() > 0);
 
+            // Auditoría Momento 3: Confirmación de entrega / incidencias (ENTREGADO)
             registrarAuditoria(
                 $pdo,
                 $usuarioId,
@@ -2153,11 +2227,15 @@ try {
                 'ventas.consignacion_envios',
                 ['estado' => $envio['estado']],
                 [
+                    'usuario_confirmo' => $usuarioId,
                     'envio_id' => $envioId,
                     'consignacion_id' => $csgId,
                     'tipo_viaje' => $tipoViaje,
                     'numero_viaje' => $numViaje,
+                    'estado' => 'ENTREGADO',
+                    'fecha_hora_confirmacion' => date('Y-m-d H:i:s'),
                     'unidades_sanas' => $totalEntregadasViaje,
+                    'hubo_merma_rotura' => ($totalMermasViaje > 0),
                     'unidades_merma_rotura' => $totalMermasViaje,
                     'movimiento_merma_id' => $movMermaId,
                     'recibido_por' => $recibidoPor,
@@ -2919,6 +2997,47 @@ try {
                 'ncf' => $ncfGenerado,
                 'factura_id' => $facturaIdGenerada,
             ]);
+            break;
+
+        // ====================================================================
+        // 6. ENVÍO OPCIONAL DE CORREO ELECTRÓNICO CON PDF CARTA ADJUNTO
+        // ====================================================================
+        case 'enviar_correo_consignacion':
+            $csgId = (int) ($datos['consignacion_id'] ?? $datos['id'] ?? 0);
+            $emailDest = trim((string) ($datos['email'] ?? ''));
+            $asuntoPer = trim((string) ($datos['asunto'] ?? ''));
+            $notaAdic  = trim((string) ($datos['nota_adicional'] ?? ''));
+
+            if ($csgId <= 0) {
+                throw new Exception('Identificador de consignación inválido.');
+            }
+
+            require_once __DIR__ . '/correo/enviar_correo_consignacion.php';
+            $resMail = enviarCorreoConsignacionAlCliente($pdo, $csgId, $emailDest, $asuntoPer, $notaAdic);
+
+            if (!empty($resMail['ok'])) {
+                registrarAuditoria(
+                    $pdo,
+                    $usuarioId,
+                    null,
+                    'ENVIAR_CORREO_CONSIGNACION',
+                    'ventas.consignaciones',
+                    null,
+                    [
+                        'consignacion_id' => $csgId,
+                        'correo_destinatario' => $resMail['correo_destinatario'] ?? $emailDest,
+                        'asunto' => $asuntoPer,
+                        'tiene_nota' => ($notaAdic !== '')
+                    ]
+                );
+                responderCsg(true, $resMail['mensaje'] ?? 'Correo enviado exitosamente.', [
+                    'correo_destinatario' => $resMail['correo_destinatario'] ?? $emailDest
+                ]);
+            }
+
+            responderCsg(false, $resMail['mensaje'] ?? 'No se pudo enviar el correo.', [
+                'correo_destinatario' => $resMail['correo_destinatario'] ?? $emailDest
+            ], 400);
             break;
 
         default:

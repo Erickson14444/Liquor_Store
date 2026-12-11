@@ -536,7 +536,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 <div style="position: relative; display: flex; align-items: center;">
                   <input type="text" id="buscar_producto_a" class="form-control" autocomplete="off"
                     placeholder="🔍 Buscar producto por nombre, SKU, marca o código..."
-                    style="padding-right: 32px; width: 400px;" onfocus="mostrarResultadosProductoPromo('a')"
+                    style="padding-right: 32px; width: 100%;" onfocus="mostrarResultadosProductoPromo('a')"
                     oninput="filtrarProductosPromo('a')" />
                   <button type="button" id="btn_clear_producto_a" onclick="limpiarProductoBuscadorPromo('a')"
                     title="Quitar producto seleccionado"
@@ -587,7 +587,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
                 <input type="hidden" id="regla_producto_b" value="" />
                 <div style="position: relative; display: flex; align-items: center;">
                   <input type="text" id="buscar_producto_b" class="form-control" autocomplete="off"
-                    placeholder="🔍 Buscar producto beneficio por nombre, SKU o marca..." style="padding-right: 32px;"
+                    placeholder="🔍 Buscar producto beneficio por nombre, SKU o marca..." style="padding-right: 32px; width: 100%;"
                     onfocus="mostrarResultadosProductoPromo('b')" oninput="filtrarProductosPromo('b')" />
                   <button type="button" id="btn_clear_producto_b" onclick="limpiarProductoBuscadorPromo('b')"
                     title="Quitar producto seleccionado"
@@ -679,7 +679,7 @@ $tipoMsg = $_GET['tipo'] ?? 'exito';
   <script>
     window.CATALOGO_PRODUCTOS_PROMO = <?= json_encode($productos, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
   </script>
-  <script src="promociones.js?v=10"></script>
+  <script src="promociones.js?v=11"></script>
 </body>
 
 </html>

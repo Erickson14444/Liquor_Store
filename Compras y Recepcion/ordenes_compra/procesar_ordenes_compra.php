@@ -465,13 +465,16 @@ try {
 
             $pdo->commit();
 
-            // Intento de envío de correo al proveedor (en archivo modular separado)
-            $resCorreo = ['ok' => false, 'mensaje' => 'Servicio de correo desactivado'];
-            try {
-                require_once __DIR__ . '/correo/enviar_correo_orden.php';
-                $resCorreo = enviarCorreoOrdenAlProveedor($pdo, $ordenId);
-            } catch (Throwable $eMail) {
-                $resCorreo = ['ok' => false, 'mensaje' => $eMail->getMessage()];
+            // Envío opcional de correo al proveedor (solo si el usuario marcó el check)
+            $enviarCorreoOrden = filter_var($datos['enviar_correo'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $resCorreo = ['ok' => false, 'omitido' => true, 'mensaje' => 'Envío de correo omitido por el usuario.'];
+            if ($enviarCorreoOrden) {
+                try {
+                    require_once __DIR__ . '/correo/enviar_correo_orden.php';
+                    $resCorreo = enviarCorreoOrdenAlProveedor($pdo, $ordenId);
+                } catch (Throwable $eMail) {
+                    $resCorreo = ['ok' => false, 'mensaje' => $eMail->getMessage()];
+                }
             }
 
             echo json_encode([

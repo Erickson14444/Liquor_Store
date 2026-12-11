@@ -636,10 +636,19 @@ $badgesEstado = [
 
                     <!-- 1. Cabecera Compacta -->
                     <div
-                        style="background: #faf8f5; border: 1px solid #eae3d5; border-radius: 8px; padding: 7px 12px; margin-bottom: 8px;">
+                        style="background: #faf8f5; border: 1px solid #eae3d5; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px;">
                         <div
-                            style="font-size: 0.68rem; font-weight: 700; color: var(--accent-gold); text-transform: uppercase; margin-bottom: 4px;">
-                            1. Datos de Cabecera
+                            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px;">
+                            <div
+                                style="font-size: 0.72rem; font-weight: 700; color: var(--accent-gold); text-transform: uppercase;">
+                                1. Datos de Cabecera
+                            </div>
+                            <label
+                                style="display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-size: 0.88rem; font-weight: 700; color: #5a3818; background: #fff8eb; border: 1.5px solid #d9b67e; padding: 6px 14px; border-radius: 8px; user-select: none; box-shadow: 0 1px 3px rgba(166,110,46,0.12);">
+                                <input type="checkbox" id="chkEnviarCorreoNuevaOrden"
+                                    style="width: 18px; height: 18px; accent-color: #a66e2e; cursor: pointer;" />
+                                <span>📧 Enviar orden por correo al proveedor (Opcional)</span>
+                            </label>
                         </div>
                         <div style="display: grid; grid-template-columns: 2fr 1.2fr 1fr; gap: 8px; align-items: start;">
                             <div class="form-group" style="margin: 0; position: relative;">
@@ -838,7 +847,7 @@ $badgesEstado = [
         const CATALOGO_PRODUCTOS = <?= json_encode($productos, JSON_UNESCAPED_UNICODE) ?>;
         window.PROVEEDORES_LISTA = <?= json_encode($proveedores, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     </script>
-    <script src="ordenes_compra.js?v=52"></script>
+    <script src="ordenes_compra.js?v=53"></script>
 </body>
 
 </html>

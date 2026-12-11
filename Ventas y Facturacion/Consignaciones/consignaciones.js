@@ -917,6 +917,7 @@ async function guardarNuevaConsignacion(e) {
                 direccion_entrega: DOMICILIO_CSG_CONFIG.activo ? DOMICILIO_CSG_CONFIG.direccion : '',
                 chofer_preferido_id: DOMICILIO_CSG_CONFIG.activo ? (DOMICILIO_CSG_CONFIG.chofer_id || null) : null,
                 vehiculo_preferido_id: DOMICILIO_CSG_CONFIG.activo ? (DOMICILIO_CSG_CONFIG.vehiculo_id || null) : null,
+                enviar_correo: Boolean(document.getElementById('chkEnviarCorreoNuevaCsg')?.checked),
                 items: CARRITO_DESPACHO.map(i => {
                     const factor = Math.max(1, parseInt(i.factor || 1, 10));
                     const udsBase = i.cantidad * factor;
@@ -2234,6 +2235,8 @@ async function guardarLiquidacionFinanciera(e) {
 // ============================================================================
 // MODAL DETALLE / EXPEDIENTE
 // ============================================================================
+let DETALLE_CSG_ACTUAL = null;
+
 async function abrirModalDetalle(csgId) {
     try {
         const resp = await fetch(`procesar_consignaciones.php?accion=obtener_detalle_consignacion&id=${encodeURIComponent(csgId)}`);
@@ -2367,8 +2370,107 @@ async function abrirModalDetalle(csgId) {
             </div>
             ${enviosHtml}`;
 
+        DETALLE_CSG_ACTUAL = { csg, factura: fac };
+
+        const btnPdf = document.getElementById('btnVerPdfDetalleCsg');
+        if (btnPdf) btnPdf.href = `PDF/ver_pdf_consignacion.php?id=${encodeURIComponent(csg.id)}`;
+
+        const btnTicket = document.getElementById('btnVerTicketDetalleCsg');
+        if (btnTicket) {
+            if (fac && fac.id) {
+                btnTicket.href = `../Facturacion/ticket/ver_ticket_factura.php?id=${encodeURIComponent(fac.id)}`;
+                btnTicket.style.display = 'inline-flex';
+            } else {
+                btnTicket.href = '#';
+                btnTicket.style.display = 'none';
+            }
+        }
+
         abrirModal('modalDetalleConsignacion');
     } catch (err) {
         mostrarToast('No se pudo abrir el detalle: ' + err.message);
+    }
+}
+
+function imprimirPdfConsignacion() {
+    if (!DETALLE_CSG_ACTUAL || !DETALLE_CSG_ACTUAL.csg) {
+        mostrarToast('Abra primero el expediente de la consignación.');
+        return;
+    }
+    const url = `PDF/ver_pdf_consignacion.php?id=${encodeURIComponent(DETALLE_CSG_ACTUAL.csg.id)}`;
+    const win = window.open(url, '_blank');
+    if (win) {
+        win.addEventListener('load', () => {
+            try { win.focus(); win.print(); } catch (_) {}
+        });
+    }
+}
+
+function abrirModalCorreoConsignacion() {
+    if (!DETALLE_CSG_ACTUAL || !DETALLE_CSG_ACTUAL.csg) {
+        mostrarToast('Abra primero el expediente de la consignación.');
+        return;
+    }
+    const csg = DETALLE_CSG_ACTUAL.csg;
+    document.getElementById('correoCsgId').value = String(csg.id);
+    document.getElementById('correoCsgDestinatario').value = csg.cliente_email || '';
+    document.getElementById('correoCsgAsunto').value = `Consignación ${csg.numero_consignacion} • ${csg.nombre_evento} - House & Ice`;
+    document.getElementById('correoCsgNota').value = '';
+    document.getElementById('correoCsgResumen').innerHTML = `
+        <strong>${escHtml(csg.numero_consignacion)}</strong> • ${escHtml(csg.nombre_evento)}<br />
+        <span style="color:#6f6256;">Cliente: ${escHtml(csg.cliente_nombre)}</span>
+    `;
+    abrirModal('modalCorreoConsignacion');
+}
+
+async function enviarCorreoConsignacion(e) {
+    e.preventDefault();
+    if (procesandoAccionCsg) return;
+
+    const csgId = parseInt(document.getElementById('correoCsgId')?.value || '0', 10);
+    const email = (document.getElementById('correoCsgDestinatario')?.value || '').trim();
+    const asunto = (document.getElementById('correoCsgAsunto')?.value || '').trim();
+    const nota = (document.getElementById('correoCsgNota')?.value || '').trim();
+
+    if (!csgId || !email) {
+        mostrarToast('Debe indicar un correo destinatario válido.');
+        return;
+    }
+
+    const btn = document.getElementById('btnEnviarCorreoCsg');
+    const txtOrig = btn ? btn.textContent : '📧 Enviar Correo';
+    procesandoAccionCsg = true;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Enviando correo...';
+    }
+
+    try {
+        const resp = await fetch('procesar_consignaciones.php?accion=enviar_correo_consignacion', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                accion: 'enviar_correo_consignacion',
+                consignacion_id: csgId,
+                email,
+                asunto,
+                nota_adicional: nota
+            })
+        });
+        const res = await leerJsonSeguro(resp);
+        if (res.ok) {
+            mostrarToast(res.mensaje || 'Correo enviado exitosamente.', 'exito');
+            cerrarModal('modalCorreoConsignacion');
+        } else {
+            mostrarToast(res.mensaje || 'No se pudo enviar el correo.');
+        }
+    } catch (err) {
+        mostrarToast('Error al enviar el correo: ' + err.message);
+    } finally {
+        procesandoAccionCsg = false;
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = txtOrig;
+        }
     }
 }
