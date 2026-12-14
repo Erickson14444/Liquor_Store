@@ -7,8 +7,10 @@
 require_once __DIR__ . '/../../config/conexion.php';
 header('Content-Type: application/json; charset=utf-8');
 
-if (function_exists('requerirAccesoModulo') && function_exists('usuarioPuedeAccederConfigInfraestructura')) {
-    requerirAccesoModulo(usuarioPuedeAccederConfigInfraestructura(), true, 'No tienes permisos para gestionar vehículos.');
+if (function_exists('requerirAccesoModulo')) {
+    $puedeVehiculos = (function_exists('usuarioPuedeAccederConfigInfraestructura') && usuarioPuedeAccederConfigInfraestructura())
+        || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('GESTIONAR_VEHICULOS'));
+    requerirAccesoModulo($puedeVehiculos, true, 'No tienes permiso GESTIONAR_VEHICULOS para gestionar vehículos.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

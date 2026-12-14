@@ -7,8 +7,10 @@
 
 require_once __DIR__ . '/../../config/conexion.php';
 
-if (function_exists('requerirAccesoModulo') && function_exists('usuarioPuedeAccederConfigInfraestructura')) {
-    requerirAccesoModulo(usuarioPuedeAccederConfigInfraestructura(), false, 'Acceso restringido: solo Administradores pueden gestionar la flota de vehículos.');
+if (function_exists('requerirAccesoModulo')) {
+    $puedeVehiculos = (function_exists('usuarioPuedeAccederConfigInfraestructura') && usuarioPuedeAccederConfigInfraestructura())
+        || (function_exists('usuarioTienePermiso') && usuarioTienePermiso('GESTIONAR_VEHICULOS'));
+    requerirAccesoModulo($puedeVehiculos, false, 'Acceso restringido: no posees permiso GESTIONAR_VEHICULOS para gestionar la flota.');
 }
 
 $vehiculosDb = [];

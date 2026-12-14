@@ -165,7 +165,8 @@ $pCfgRetenciones = function_exists('usuarioPuedeAccederRetenciones') ? usuarioPu
 $pCfgMetodosPago = function_exists('usuarioPuedeAccederMetodosPago') ? usuarioPuedeAccederMetodosPago() : $esAdmin;
 $pCfgBancos = function_exists('usuarioPuedeAccederBancos') ? usuarioPuedeAccederBancos() : $esAdmin;
 $pCfgTicket = function_exists('usuarioPuedeAccederConfigTicket') ? usuarioPuedeAccederConfigTicket() : $esAdmin;
-$verConfig = $pCfgProductos || $pCfgInfra || $pCfgSecuencias || $pCfgMonedas || $pCfgImpuestos || $pCfgRetenciones || $pCfgBancos || $pCfgMetodosPago || $pCfgTicket;
+$pCfgVehiculos = $pCfgInfra || $tienePermiso('GESTIONAR_VEHICULOS');
+$verConfig = $pCfgProductos || $pCfgInfra || $pCfgVehiculos || $pCfgSecuencias || $pCfgMonedas || $pCfgImpuestos || $pCfgRetenciones || $pCfgBancos || $pCfgMetodosPago || $pCfgTicket;
 
 // Lista de páginas pertenecientes al panel de configuración
 $configPages = [
@@ -504,6 +505,8 @@ $isConfigActive = $isConfigOnlyActive;
             <li><a href="<?= $cfgPfx ?>zonas-delivery/zonas-delivery.php"
                 class="sidebar-sublink <?= ($currentPage === 'zonas-delivery.php') ? 'active' : '' ?>"><span>📍</span> Zonas
                 de Envío</a></li>
+          <?php endif; ?>
+          <?php if ($pCfgVehiculos): ?>
             <li><a href="<?= $cfgPfx ?>vehiculos/vehiculos.php"
                 class="sidebar-sublink <?= ($currentPage === 'vehiculos.php') ? 'active' : '' ?>"><span>🚚</span>
                 Vehículos</a></li>
